@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { MANDATORY_HOLIDAY } from "../attendance-data";
 import { compOffCredit, compOffExpiry } from "@/features/leave/leave-rules";
 import { reverseGeocode } from "@/lib/reverse-geocode";
+import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
 import { ROUTES } from "@/constants/routes";
 import { canManageUser, isSelfAction } from "../team-scope";
 import { approverIdsFor, loadRequester, notify } from "@/features/leave/approval-flow";
@@ -215,6 +216,8 @@ export async function checkInAction(payload?: {
   });
 
   revalidateAttendance();
+  // Today's DSMB is ready (and reset from yesterday) when they land on the standup. Best effort.
+  await ensurePersonalDsmb(user.id);
   return { success: true as const, record, redirectTo };
 }
 

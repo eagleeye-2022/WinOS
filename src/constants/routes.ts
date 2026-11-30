@@ -7,6 +7,8 @@ export const ROUTES = {
   dsm: "/dsm",
   dsmMy: "/dsm/my",
   dsmAll: "/dsm/all",
+  /** Managers: who finished their daily DSMB (personal-dsmb.ts). */
+  dsmDsmb: "/dsm/dsmb",
   dsmMember: (userId: string) => `/dsm/member/${userId}` as const,
   // The end-of-day DSR is now "Daily Progress Report" (UI + URLs). Keys keep the `dsr` prefix because the
   // DsrEntry model/feature folder are unchanged; old /dsr URLs redirect via next.config.ts.

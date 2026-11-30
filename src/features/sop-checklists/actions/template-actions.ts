@@ -22,6 +22,7 @@ import { sopDepartmentFor } from "../utils";
 import { deleteListShares, deleteSopShares, filterSopsForViewer, renameListShares } from "../sharing";
 import { toSopSnapshot, type SopVersionSnapshot } from "../sop-versions";
 import EED_SOP_LIBRARY from "../data/eed-sop-library.json";
+import { attachDsmbSopToAll } from "@/features/dsm/personal-dsmb";
 
 const d = db as any;
 
@@ -285,6 +286,8 @@ export async function createSopTemplateAction(input: SopTemplateInput): Promise<
     templateName: row.name,
     details: { steps: parsed.value.items.length, category: row.category },
   });
+  // The "DSMB" SOP goes on everyone's daily DSMB straight away.
+  await attachDsmbSopToAll(row.name, user);
   revalidatePath(SOP_PATH);
   return { success: true, template: toSopTemplate(row) };
 }
@@ -473,6 +476,8 @@ export async function updateSopTemplateAction(
       },
     });
   }
+  // Renamed to "DSMB": it goes on everyone's daily DSMB straight away.
+  if (existing.name !== v.name) await attachDsmbSopToAll(v.name, user);
   revalidatePath(SOP_PATH);
   return { success: true, template: toSopTemplate(row) };
 }
