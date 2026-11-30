@@ -146,7 +146,10 @@ function actorLabelFor(title: string): string {
 
 // TEMPORARY: every email meant for an approver (leave / comp-off / regularization "to review") goes
 // to this one address instead of the real reporting manager(s). Set to null to use the real managers.
-const MANAGER_EMAIL_OVERRIDE: string | null = "m.thakre@eagleeyedigital.io";
+const MANAGER_EMAIL_OVERRIDE: string | null = "mohit@eagleeyedigital.io";
+
+// Copied (CC) on every approver email (leave / comp-off / regularization "to review").
+const APPROVER_EMAIL_CC = ["seo@eagleeyedigital.io", "hr@eagleeyedigital.io"];
 
 /** Approver-bound notifications ("Leave request to review", "Regularization to review", …). */
 const isForApprover = (title: string) => /to review/i.test(title);
@@ -198,6 +201,8 @@ async function sendNotificationEmails(
 
     // With the override, several approvers collapse into one address — send that email once.
     const sent = new Set<string>();
+    // With several approvers, CC only the first of their emails so the CC list gets one copy.
+    const ccSent = new Set<string>();
     const results = await Promise.allSettled(
       rows.map((r) => {
         const to = byId.get(r.userId);
@@ -210,8 +215,12 @@ async function sendNotificationEmails(
         // Approvers open the request under Team Leave; the member under My Leaves.
         const path = link && isForApprover(r.title) ? teamLeaveLink(link) : link;
         const url = path ? `${base}${path}` : null;
+        const ccKey = `${r.title}\n${r.message}`;
+        const cc = isForApprover(r.title) && !ccSent.has(ccKey) ? APPROVER_EMAIL_CC : undefined;
+        if (cc) ccSent.add(ccKey);
         return sendRequestUpdateEmail({
           to: address,
+          cc,
           recipientName: overridden ? null : to.name,
           title: r.title,
           message: r.message,
