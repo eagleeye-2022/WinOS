@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getDayEffort } from "@/features/dsm/queries";
 import { getReportSubmitBlockers } from "../submit-requirements";
 import { postToCliq, getAppBaseUrl } from "@/lib/zoho-cliq";
+import { istDateKey } from "@/features/attendance/utils";
 import {
   buildCliqReportMessage,
   getAllowedRecordingHosts,
@@ -350,7 +351,10 @@ export async function saveDsr(
   revalidatePath(`/report/member/${user.id}`);
 
   if (action === "submit") {
-    redirect(`${selfPath}?submitted=1`);
+    // First submit of today's report → the top bar opens Check-out (if still checked in; see
+    // CheckInChip). Not for an edit, or yesterday's report sent before the morning cut-off.
+    const offerCheckout = !wasSubmitted && dateStr === istDateKey();
+    redirect(`${selfPath}?submitted=1${offerCheckout ? "&checkout=1" : ""}`);
   }
 
   return { message: "saved" };

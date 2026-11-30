@@ -234,7 +234,23 @@ export interface MyCheckInStatus {
   liveSince: string | null;
   /** A day the person is expected to check in: not a weekend, holiday or full-day approved leave. */
   isWorkday: boolean;
+  /** Today's end-of-day report is submitted — required before checking out. */
+  reportSubmitted: boolean;
+  /** Where they submit it (managers have their own report page). */
+  reportHref: string;
 }
+
+/** A report counts as submitted once it's past draft (submitted, pending review, reviewed). */
+async function isReportSubmitted(userId: string, day: Date): Promise<boolean> {
+  const dsr = await db.dsrEntry.findUnique({
+    where: { userId_date: { userId, date: day } },
+    select: { status: true },
+  });
+  return Boolean(dsr && dsr.status !== "DRAFT" && dsr.status !== "MISSED");
+}
+
+/** Shown when someone tries to check out before submitting today's report. */
+const REPORT_REQUIRED_MESSAGE = "You haven't submitted today's report. Submit your report before checking out.";
 
 /** The signed-in user's check-in state today; null when signed out. Read-only. */
 export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null> {
@@ -243,7 +259,7 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
 
   const todayKey = istDateKey();
   const today = dateFromKey(todayKey)!;
-  const [att, holiday, fullDayLeave] = await Promise.all([
+  const [att, holiday, fullDayLeave, reportSubmitted] = await Promise.all([
     db.dailyAttendance.findUnique({
       where: { userId_date: { userId: user.id, date: today } },
       select: { checkInTime: true, checkOutTime: true, isLive: true, workMode: true, workedMinutes: true, liveSince: true },
@@ -253,6 +269,7 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
       where: { userId: user.id, status: "APPROVED", durationType: "FULL_DAY", fromDate: { lte: today }, toDate: { gte: today } },
       select: { id: true },
     }),
+    isReportSubmitted(user.id, today),
   ]);
 
   const isLive = Boolean(att?.isLive);
@@ -265,6 +282,8 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
     bankedMinutes: att?.workedMinutes ?? 0,
     liveSince: isLive && att?.liveSince ? att.liveSince.toISOString() : null,
     isWorkday: !isWeekendKey(todayKey, user.saturdaysOff) && !holiday && !fullDayLeave,
+    reportSubmitted,
+    reportHref: user.role === "MANAGER" ? "/report/my" : "/report",
   };
 }
 
@@ -272,7 +291,7 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
 
 export async function checkOutAction(payload?: {
   source?: string;
-  /** Optional: where the employee is when checking out (saved as "Not recorded" when left out). */
+  /** Required: where the employee is when checking out. */
   location?: CheckInLocation;
   /** Required: selfie URL from POST /api/uploads. */
   photo?: string;
@@ -282,6 +301,10 @@ export async function checkOutAction(payload?: {
 
   const invalid = captureError(payload, "check out");
   if (invalid || !payload?.photo) return fail(invalid ?? "Take a photo to check out.");
+  // Location is compulsory for checking out too.
+  if (!validLocation(payload.location)) {
+    return fail("Share your location to check out. Allow location for this site in your browser, then try again.");
+  }
 
   const now = new Date();
   const today = dateFromKey(istDateKey(now))!;
@@ -293,6 +316,11 @@ export async function checkOutAction(payload?: {
 
   if (!existing?.checkInTime || !existing.isLive) {
     return fail("You are not checked in today.");
+  }
+
+  // Today's end-of-day report must be submitted before checking out.
+  if (!(await isReportSubmitted(user.id, today))) {
+    return { success: false as const, message: REPORT_REQUIRED_MESSAGE, code: "REPORT_NOT_SUBMITTED" as const };
   }
 
   const sessionMinutes = existing.liveSince

@@ -27,6 +27,7 @@ import { AttendanceDetailsDrawer } from "./attendance-details-drawer";
 import { RegularizeAttendanceModal } from "./regularize-attendance-modal";
 import { ApplyLeaveModal } from "./apply-leave-modal";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
+import { useCheckOutReportGate } from "./check-out-report-gate";
 import { CompensatoryRequestModal } from "./compensatory-request-modal";
 import { RegularizationRequestsList } from "./regularization-requests-list";
 import { RegularizationRequestDetails } from "./regularization-request-details";
@@ -219,8 +220,10 @@ export function AttendanceWorkspace({
   // Check-in needs a selfie and the GPS location, so it goes through the capture modal.
   const handleCheckIn = (record: AttendanceRecord) => setCheckInRecord(record);
 
-  // Check-out also needs a selfie and the GPS location.
-  const handleCheckOut = () => setIsCheckOutOpen(true);
+  // Check-out also needs a selfie and the GPS location — and today's report submitted first
+  // (else the "submit your report" popup).
+  const checkOutGate = useCheckOutReportGate();
+  const handleCheckOut = () => void checkOutGate.requestCheckOut(() => setIsCheckOutOpen(true));
 
   const handleRegularizeDay = (record: AttendanceRecord) => {
     const item: ActionRequiredItem = {
@@ -555,12 +558,14 @@ export function AttendanceWorkspace({
           mode="check-out"
           onConfirm={async ({ photo, location }) => {
             const res = await checkOutAction({ source: "Web", photo, location });
+            if (checkOutGate.handleRefusal(res)) return null;
             if (!res.success) return res.message || "Check-out failed. Please try again.";
             setPunchError(null);
             fetchAttendance();
             return null;
           }}
         />
+        {checkOutGate.dialog}
 
         {/* Slide-over Drawer for Attendance Details */}
         <AttendanceDetailsDrawer

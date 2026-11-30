@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, LogIn, LogOut, X } from "lucide-react";
 import {
   checkInAction,
@@ -10,6 +10,7 @@ import {
   type MyCheckInStatus,
 } from "../actions/attendance-actions";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
+import { useCheckOutReportGate } from "./check-out-report-gate";
 import { cn } from "@/lib/utils";
 
 /** How often the "you haven't checked in" reminder comes back. */
@@ -52,6 +53,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
   const [workMode, setWorkMode] = useState<"OFFICE" | "REMOTE">("REMOTE");
   const [reminderOpen, setReminderOpen] = useState(false);
   const [, startRefresh] = useTransition();
+  const gate = useCheckOutReportGate();
 
   const loadStatus = useCallback(async () => {
     const next = await getMyCheckInStatusAction().catch(() => null);
@@ -101,6 +103,28 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
     };
   }, [remind, status, loadStatus]);
 
+  // Just submitted today's report (saveDsr redirects with ?checkout=1): open Check-out straight
+  // away if still checked in. The param is dropped so a refresh doesn't open it again.
+  const searchParams = useSearchParams();
+  const offerCheckout = remind && searchParams.get("checkout") === "1";
+  const offeredRef = useRef(false);
+  useEffect(() => {
+    if (!offerCheckout) {
+      offeredRef.current = false;
+      return;
+    }
+    if (offeredRef.current) return;
+    offeredRef.current = true;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("checkout");
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    // Fresh status: the redirect can land on the same path, so the loaded one may predate the submit.
+    void loadStatus().then((fresh) => {
+      if (fresh?.isLive && fresh.reportSubmitted) setCaptureMode("check-out");
+    });
+  }, [offerCheckout, searchParams, pathname, router, loadStatus]);
+
   // Esc dismisses the reminder.
   useEffect(() => {
     if (!reminderOpen) return;
@@ -117,7 +141,8 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
     setCaptureMode("check-in");
   };
 
-  const openCheckOut = () => setCaptureMode("check-out");
+  // Check-out needs today's report submitted first (else the "submit your report" popup).
+  const openCheckOut = () => void gate.requestCheckOut(() => setCaptureMode("check-out"));
 
   return (
     <>
@@ -206,6 +231,8 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
             captureMode === "check-out"
               ? await checkOutAction({ source: "Web", photo, location })
               : await checkInAction({ workMode, source: "Web", photo, location });
+          // Report not submitted: close the capture step and show the "submit your report" popup.
+          if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           await loadStatus();
           window.dispatchEvent(new Event(CHECKIN_CHANGED_EVENT));
@@ -220,6 +247,8 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
           return null;
         }}
       />
+
+      {gate.dialog}
 
       {reminderOpen && (
         <div
