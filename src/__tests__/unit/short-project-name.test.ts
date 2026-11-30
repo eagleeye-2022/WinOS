@@ -7,16 +7,19 @@ describe("projectPillName (DSM project column)", () => {
     expect(projectPillName("ALS : Ayurveda Labs")).toBe("ALS");
   });
 
-  it("without a colon, shows the first 5 characters and a dot", () => {
-    expect(projectPillName("Kosmetics")).toBe("Kosme.");
+  it("without a short name (no colon), shows the full project name", () => {
+    expect(projectPillName("Kosmetics")).toBe("Kosmetics");
     expect(projectPillName("Pamas")).toBe("Pamas");
     expect(projectPillName("7Dots")).toBe("7Dots");
+    expect(projectPillName("  NES HRMS ")).toBe("NES HRMS");
     expect(projectPillName("WhyFi School")).toBe("WhyFi School");
     expect(projectPillName("WFS")).toBe("WhyFi School");
   });
 
-  it("with nothing before the colon, falls back to the 5-character rule", () => {
-    expect(projectPillName(": Untitled")).toBe(": Unt.");
+  it("with nothing before the colon, shows the full project name", () => {
+    expect(projectPillName(": Untitled")).toBe(": Untitled");
+    expect(projectPillName("")).toBe("");
+    expect(projectPillName(null)).toBe("");
   });
 });
 

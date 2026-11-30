@@ -55,13 +55,17 @@ const SopDocView = dynamic(() => import("../editor/sop-doc-view"), {
 
 interface TaskChecklistTabProps {
   taskId: string;
+  /** The task is done: the checklist is view-only (reopen the task to change it). */
+  locked?: boolean;
 }
 
-export function TaskChecklistTab({ taskId }: TaskChecklistTabProps) {
+export function TaskChecklistTab({ taskId, locked = false }: TaskChecklistTabProps) {
   const { confirm, ConfirmDialog } = useConfirm();
   const [checklists, setChecklists] = useState<TaskChecklistView[]>([]);
-  const [canManage, setCanManage] = useState(false);
-  const [canCheck, setCanCheck] = useState(false);
+  const [canManageRaw, setCanManage] = useState(false);
+  const [canCheckRaw, setCanCheck] = useState(false);
+  const canManage = canManageRaw && !locked;
+  const canCheck = canCheckRaw && !locked;
   const [isLoading, setIsLoading] = useState(true);
 
   const [pickerOpen, setPickerOpen] = usePageViewState("TaskChecklistTab:pickerOpen", false);
@@ -328,7 +332,9 @@ export function TaskChecklistTab({ taskId }: TaskChecklistTabProps) {
           <ClipboardCheck size={28} className="mx-auto opacity-40" />
           <p className="font-semibold text-foreground">No checklist on this task yet.</p>
           <p>
-            {canCheck
+            {locked
+              ? "This task is done — reopen it to add a checklist."
+              : canCheck
               ? "Select an SOP checklist above (pick a department to narrow the list). The task can't be closed until its checklist is complete."
               : "Only this task's owners, project users and managers can add a checklist."}
           </p>
@@ -340,6 +346,7 @@ export function TaskChecklistTab({ taskId }: TaskChecklistTabProps) {
             checklist={c}
             canManage={canManage}
             canCheck={canCheck}
+            locked={locked}
             onItemChange={(item) => replaceItem(c.id, item)}
             onChecklistChange={replaceChecklist}
             onDetach={() => handleDetach(c)}
@@ -363,6 +370,7 @@ function ChecklistCard({
   checklist,
   canManage,
   canCheck,
+  locked = false,
   onItemChange,
   onChecklistChange,
   onDetach,
@@ -372,6 +380,7 @@ function ChecklistCard({
   checklist: TaskChecklistView;
   canManage: boolean;
   canCheck: boolean;
+  locked?: boolean;
   onItemChange: (item: TaskChecklistItemView) => void;
   onChecklistChange: (c: TaskChecklistView) => void;
   onDetach: () => void;
@@ -446,7 +455,11 @@ function ChecklistCard({
     const item = itemBySource.get(sourceId);
     if (!item) return false;
     if (!canCheck) {
-      toast.info("Only this task's owners and project users can tick its checklist");
+      toast.info(
+        locked
+          ? "This task is done — reopen it to change its checklist"
+          : "Only this task's owners and project users can tick its checklist"
+      );
       return false;
     }
     if (checked && item.requiresEvidence && !item.evidenceUrl) {

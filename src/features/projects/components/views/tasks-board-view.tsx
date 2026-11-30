@@ -27,7 +27,7 @@ import {
   useSmoothSensors,
 } from "@/components/shared/sortable";
 import { useModuleViewState, useUrlState, writeSearchParam, usePageViewState } from "@/lib/navigation/use-url-state";
-import { useRouter, useParams } from "next/navigation";
+import { useRouter, useParams, useSearchParams } from "next/navigation";
 import {
   Columns,
   RotateCw,
@@ -126,6 +126,8 @@ const BOARD_SUB_TABS = ["TASKS", "DASHBOARD", "PHASES", "TIME_LOGS", "CHECKLIST"
 type BoardSubTab = (typeof BOARD_SUB_TABS)[number];
 const TASK_SCOPES = ["MY_TASKS", "ALL_TASKS"] as const;
 const NO_COLLAPSED_PHASES: string[] = [];
+/** `?phase=&focus=` board focus already applied in this page session (see TasksBoardView). */
+const handledBoardFocusKeys = new Set<string>();
 const NO_EXPANDED_SUBTASK_CARDS: string[] = [];
 
 // Fallback initial tasks for rich rendering matching reference design
@@ -1245,6 +1247,49 @@ export function TasksBoardView({
     tasks: col.tasks,
   }));
 
+  // `?phase=<code>&focus=<task code>` (a task page's Back from a tab opened via the DSM's ⓘ link): scroll
+  // the board to that task list — expanded if it was collapsed — with the task's card in view and
+  // briefly highlighted. Once per URL in this page session, so switching tabs back doesn't repeat it.
+  const searchParams = useSearchParams();
+  const focusPhaseCode = searchParams.get("phase");
+  // Not ?task= — that one opens the task drawer (openTaskId above).
+  const focusTaskCode = searchParams.get("focus");
+  const boardScrollRef = useRef<HTMLDivElement>(null);
+  const [highlightTaskCode, setHighlightTaskCode] = useState<string | null>(null);
+  const focusColumnCode =
+    (focusTaskCode && phaseColumns.find((c) => c.tasks.some((t) => t.code === focusTaskCode))?.code) ||
+    (focusPhaseCode && phaseColumns.some((c) => c.code === focusPhaseCode) ? focusPhaseCode : null);
+  const focusKey = focusColumnCode ? `${realProjectId ?? "all"}|${focusPhaseCode}|${focusTaskCode}` : null;
+  useEffect(() => {
+    if (!focusKey || !focusColumnCode || handledBoardFocusKeys.has(focusKey)) return;
+    if (collapsedPhaseCodes.has(focusColumnCode)) {
+      setCollapsedPhaseList((prev) => prev.filter((c) => c !== focusColumnCode));
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // After the expanded column has rendered.
+    const frame = requestAnimationFrame(() => {
+      const scroller = boardScrollRef.current;
+      const col = scroller?.querySelector<HTMLElement>(`[data-col-key="phase-${CSS.escape(focusColumnCode)}"]`);
+      if (!scroller || !col) return;
+      handledBoardFocusKeys.add(focusKey);
+      scroller.scrollLeft += col.getBoundingClientRect().left - scroller.getBoundingClientRect().left - 16;
+      const card = focusTaskCode
+        ? col.querySelector<HTMLElement>(`[data-task-code="${CSS.escape(focusTaskCode)}"]`)
+        : null;
+      const body = col.querySelector<HTMLElement>("[data-scroll-key]");
+      if (card && body) {
+        body.scrollTop += card.getBoundingClientRect().top - body.getBoundingClientRect().top - 24;
+        setHighlightTaskCode(focusTaskCode);
+        timer = setTimeout(() => setHighlightTaskCode(null), 2500);
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey]);
+
   // Kanban card drag (dnd-kit) — dragging reorders cards within a phase column, and dragging a
   // card over a *different* column's cards (or empty body) moves it into that phase. The phase
   // move applies live to localTasks as the drag passes over a column (so the other cards slide
@@ -2215,6 +2260,7 @@ export function TasksBoardView({
             // data-scroll-key: stable ids so returning from a task restores these scroll positions
             // even when expanded/collapsed cards change the structure (see NavigationStateTracker).
             <div
+              ref={boardScrollRef}
               data-scroll-key={`tasks-board-${realProjectId ?? "all"}`}
               className="dsm-columns-scrollbar flex-1 min-h-0 overflow-x-auto p-4.5 bg-slate-50/50 dark:bg-background/40"
             >
@@ -2466,7 +2512,16 @@ export function TasksBoardView({
                                 disabled={!isCardDraggable(task)}
                                 data={{ type: "card", columnCode: col.code }}
                               >
-                                {renderTaskCard(task, false, col.code)}
+                                {/* data-task-code: found by the ?phase=&focus= focus above. */}
+                                <div
+                                  data-task-code={task.code}
+                                  className={cn(
+                                    "rounded-xl transition-shadow duration-500",
+                                    highlightTaskCode === task.code && "ring-2 ring-primary ring-offset-2 ring-offset-background"
+                                  )}
+                                >
+                                  {renderTaskCard(task, false, col.code)}
+                                </div>
                               </SortableBlock>
                             ))}
                           </SortableContext>
