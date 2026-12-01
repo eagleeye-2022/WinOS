@@ -180,6 +180,17 @@ the Zoho recording link and the ⓘ task info icon (`TaskInfoLink`, used app-wid
 server console), `REPORT_CUTOFF_HHMM`, `REPORT_CUTOFF_DAY_OFFSET`, `REPORT_RECORDING_ALLOWED_HOSTS` (default: Zoho domains),
 `APP_BASE_URL` (for the "Full report" link). Pure helpers are in `src/features/dsr/reporting.ts`.
 
+**Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
+non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &
+Core Things"), created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`). The library
+SOP named "DSMB" is attached to every one automatically (on each ensure, and to all at once when that SOP is
+created / renamed — `attachDsmbSopToAll`); nobody picks it. Unlike the shared
+DSM/DSMA/DSMB tasks — needs that SOP ticked before it can close (`isChecklistExemptTask`). Daily reset is lazy, no
+cron: `ensurePersonalDsmb` (DSM panel load, `checkInAction`) syncs the SOP copy to the latest version, clears ticks
+made before today (IST) and reopens it if its last close event was before today. The shared DSMB never auto-closes
+when all subtasks are done (`parent-auto-close.ts` / `status-rollup.ts`). Managers see who finished it at
+**Standup → DSMB Status** (`/dsm/dsmb`). No schema change: plain `ProjectTask` + `TaskChecklist` rows.
+
 **Dual mention storage**: blockers and support-needs store @mentions both as a legacy
 `mentionedUserId`/CSV `mentionedUserIds` string pair *and* as a proper join table
 (`StandupBlockerMention`, `StandupSupportNeedMention`). Code reading mentions must check both.

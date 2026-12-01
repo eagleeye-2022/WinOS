@@ -217,7 +217,7 @@ export function TaskIdChip({ code, title, href }: { code: string; title?: string
  * (pass `whyfi`; a project labelled "WhyFi School" is recognised by name too).
  */
 export function ProjectPill({ name, whyfi = false }: { name: string; whyfi?: boolean }) {
-  // "MGM : MalavGram" → "MGM"; no ":" → first 5 chars + "." ("Kosmetics" → "Kosme.").
+  // "MGM : MalavGram" → "MGM"; no short name (no ":") → the full name ("Kosmetics").
   const displayName = projectPillName(name);
   const isWhyfi = whyfi || name === WHYFI_PROJECT_LABEL;
   return (

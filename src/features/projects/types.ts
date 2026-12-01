@@ -542,6 +542,7 @@ export interface TimeLogEntry {
   project: string; // e.g. EED Core
   projectId?: string;
   taskCode?: string; // e.g. WI1-T70 — links the log to a specific ProjectTask
+  taskTitle?: string; // title of that task (a parent's Log Hours also lists its subtasks' logs)
   duration: string; // e.g. 00:08
   timePeriod: string; // e.g. 10:52 AM - 11:00 AM
   startTime?: string;

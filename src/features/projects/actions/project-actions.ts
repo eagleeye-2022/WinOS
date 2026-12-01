@@ -5424,14 +5424,31 @@ export async function getTaskTimeLogsAction(taskCodeOrId: string): Promise<TimeL
 
   const ownershipFilter = canViewAll ? {} : { userId: session.user.id };
 
+  // A parent task's Log Hours shows its own logs plus every subtask's, any depth (children point at
+  // their parent's id, or on older rows its code — same walk as moving a task between projects).
+  const taskIds = [task.id];
+  const seen = new Set<string>([task.id]);
+  let frontier: string[] = [task.id, task.code];
+  while (frontier.length > 0) {
+    const children: { id: string; code: string }[] = await d.projectTask.findMany({
+      where: { parentTaskId: { in: frontier }, projectId: task.projectId },
+      select: { id: true, code: true },
+    });
+    const fresh = children.filter((c) => !seen.has(c.id));
+    fresh.forEach((c) => seen.add(c.id));
+    taskIds.push(...fresh.map((c) => c.id));
+    frontier = fresh.flatMap((c) => [c.id, c.code]);
+  }
+
   const logs = await d.projectTimeLog.findMany({
     where: {
-      taskId: task.id,
+      taskId: { in: taskIds },
       ...ownershipFilter,
     },
     include: {
       user: { select: { id: true, name: true } },
       project: { select: { id: true, name: true } },
+      task: { select: { code: true, title: true } },
     },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
   });
@@ -5445,6 +5462,7 @@ export async function getTaskTimeLogsAction(taskCodeOrId: string): Promise<TimeL
     return {
       id: log.id,
       code: displayCode,
+      taskTitle: log.task?.title || undefined,
       title: remarks || log.task?.title || "Logged Work",
       project: log.project?.name || "Project",
       projectId: log.projectId || undefined,

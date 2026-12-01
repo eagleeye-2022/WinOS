@@ -90,6 +90,7 @@ import { cn } from "@/lib/utils";
 import { TimerWidget } from "../timer-widget";
 import { ActiveTimerProvider } from "../../context/active-timer-context";
 import { NewTimeLogModal } from "../modals/new-time-log-modal";
+import { canGoBackInApp } from "@/lib/navigation/in-app-back";
 import { AddSubtaskDrawer } from "../modals/add-subtask-drawer";
 import { MoveTaskToProjectDialog } from "../modals/move-task-to-project-dialog";
 import { TimerStoppedModal } from "../modals/timer-stopped-modal";
@@ -415,8 +416,9 @@ export function SingleTaskWorkspaceView({
         (taskOwnerNames.length === 0 && activeTask.authorId === currentUser.id))
   );
 
-  // A done task is read-only: title, dates, priority, owners, project, subtasks and the timer are
-  // locked. Only the status (to reopen it) and the description stay editable.
+  // A done task is read-only: title, dates, priority, owners, project, the timer, its SOP checklist
+  // and the Subtasks tab (add, status, dates, delete, reorder) are locked. Only the status (to
+  // reopen it) and the description stay editable.
   const isTaskLocked = isTaskDone(activeTask.status, undefined, activeTask.completionPercentage);
   const canEditFields = canEditTask && !isTaskLocked;
   const lockedTaskMessage = "This task is done — reopen it to change this.";
@@ -840,6 +842,10 @@ export function SingleTaskWorkspaceView({
 
   /** Resolves `true` once saved (the drawer's Create button spins until then). */
   const handleCreateSubtask = async (data: Partial<TaskSubtask>): Promise<boolean> => {
+    if (!canEditFields) {
+      toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.");
+      return false;
+    }
     try {
       const created = await createSubtaskAction(activeTask.id, data);
       if (!created) {
@@ -858,7 +864,7 @@ export function SingleTaskWorkspaceView({
 
   const handleAddSubtaskSubmit = async (customTitle?: string) => {
     const titleToUse = (customTitle || newSubtaskTitle).trim();
-    if (!titleToUse) return;
+    if (!titleToUse || !canEditFields) return;
 
     setNewSubtaskTitle("");
 
@@ -916,6 +922,10 @@ export function SingleTaskWorkspaceView({
   };
 
   const handleSubtaskStatusChange = (id: string, newStatus: TaskStatus) => {
+    if (!canEditFields) {
+      toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.");
+      return;
+    }
     const isDone = isTaskDone(newStatus);
     const target = findSubtask(id);
     if (!target) return;
@@ -937,8 +947,8 @@ export function SingleTaskWorkspaceView({
 
   /** Subtasks table: pick a subtask's start or due date. Shown at once, saved, rolled back on failure. */
   const handleSubtaskDateChange = async (st: TaskSubtask, field: "startDate" | "dueDate", isoDate: string) => {
-    if (!canEditTask) {
-      toast.warning("Only the task owner can edit this task.");
+    if (!canEditFields) {
+      toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.");
       return;
     }
     const value = isoDate ? formatInputToDisplayDate(isoDate) : "--";
@@ -970,6 +980,10 @@ export function SingleTaskWorkspaceView({
   };
 
   const handleDeleteSubtask = async (id: string) => {
+    if (isTaskLocked) {
+      toast.warning(lockedTaskMessage);
+      return;
+    }
     const ok = await confirm({
       title: "Delete subtask?",
       description: "Delete this subtask? This cannot be undone.",
@@ -1540,6 +1554,20 @@ export function SingleTaskWorkspaceView({
   const isOpenTask = (item: TaskItem) =>
     item.code.toLowerCase() === taskId.toLowerCase() || item.id.toLowerCase() === taskId.toLowerCase();
 
+  // Where Back lands once this tab has no earlier page (e.g. opened from the DSM's ⓘ link): the
+  // project board, scrolled to the task list holding this task's card (its top-level parent's card
+  // for a subtask). Srijan only — WhyFi School passes its own backHref.
+  const projectReturnHref = (() => {
+    if (backHrefProp) return backHref;
+    const card = sidebarRootTask ?? foundTask;
+    const params = new URLSearchParams();
+    if (card?.phaseCode) params.set("phase", card.phaseCode);
+    // "focus", not "task" — the board's ?task= opens the task drawer instead.
+    if (card?.code) params.set("focus", card.code);
+    const qs = params.toString();
+    return qs ? `${backHref}?${qs}` : backHref;
+  })();
+
   if (isLoading || isRefetchingMissingTask || isUnsavedTask || (leavingDeletedTask && !foundTask)) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background text-foreground dark:bg-[#09090b]">
@@ -1678,12 +1706,13 @@ export function SingleTaskWorkspaceView({
         <div className="flex items-center justify-between border-b border-border px-6 py-3.5 bg-card shrink-0 dark:border-zinc-800 dark:bg-[#0c0d10]">
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-2">
-              {/* Back: the previous page (e.g. the parent task or the board); the project when opened from a link. */}
+              {/* Back: steps back through this tab's earlier pages (e.g. the parent task); once there are
+                  none (a tab opened from the DSM's ⓘ link), the project, scrolled to this task's list. */}
               <button
                 type="button"
                 onClick={() => {
-                  if (typeof window !== "undefined" && window.history.length > 1) router.back();
-                  else router.push(backHref);
+                  if (canGoBackInApp()) router.back();
+                  else router.push(projectReturnHref);
                 }}
                 className="flex h-6 w-6 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground dark:border-zinc-700"
                 title="Back"
@@ -2037,7 +2066,7 @@ export function SingleTaskWorkspaceView({
               </button>
               {checklistOpen && (
                 <div className="border-t border-border/60 dark:border-zinc-800/60">
-                  <TaskChecklistTab taskId={activeTask.id} />
+                  <TaskChecklistTab taskId={activeTask.id} locked={isTaskLocked} />
                 </div>
               )}
             </div>
@@ -2295,14 +2324,18 @@ export function SingleTaskWorkspaceView({
                 <div className="space-y-4 text-xs font-sans">
                   {/* Top Bar */}
                   <div className="flex items-center justify-between pb-2 border-b border-border dark:border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => setIsAddSubtaskDrawerOpen(true)}
-                      className="flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
-                    >
-                      <Plus size={14} />
-                      <span>Add Subtask</span>
-                    </button>
+                    {isTaskLocked ? (
+                      <span className="text-xs text-muted-foreground italic">{lockedTaskMessage}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsAddSubtaskDrawerOpen(true)}
+                        className="flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        <span>Add Subtask</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Table View */}
@@ -2356,7 +2389,7 @@ export function SingleTaskWorkspaceView({
                             <SortableRow
                               key={st.id}
                               id={st.id}
-                              disabled={!canEditTask}
+                              disabled={!canEditFields}
                               data={{ parentId }}
                               draggingClassName="relative bg-card shadow-lg ring-1 ring-primary/40 dark:bg-[#18181b]"
                               onClick={() => {
@@ -2413,10 +2446,13 @@ export function SingleTaskWorkspaceView({
                               <td className="py-2 px-3 border-r border-border dark:border-zinc-800">
                                 <select
                                   value={st.status}
+                                  disabled={!canEditFields}
+                                  title={isTaskLocked ? lockedTaskMessage : undefined}
                                   onChange={(e) => handleSubtaskStatusChange(st.id, e.target.value as TaskStatus)}
                                   onClick={(e) => e.stopPropagation()}
                                   className={cn(
-                                    "rounded px-2 py-0.5 text-xs font-semibold outline-none cursor-pointer border transition-colors",
+                                    "rounded px-2 py-0.5 text-xs font-semibold outline-none border transition-colors",
+                                    canEditFields ? "cursor-pointer" : "cursor-not-allowed opacity-80",
                                     getTaskStatusBadgeClasses(st.status)
                                   )}
                                 >
@@ -2434,7 +2470,7 @@ export function SingleTaskWorkspaceView({
                                   onClick={(e) => e.stopPropagation()}
                                   className="py-2 px-3 border-r border-border text-muted-foreground dark:border-zinc-800 dark:text-zinc-400"
                                 >
-                                  {canEditTask ? (
+                                  {canEditFields ? (
                                     <input
                                       type="date"
                                       value={parseDateForInput(st[field])}
@@ -2447,6 +2483,7 @@ export function SingleTaskWorkspaceView({
                                 </td>
                               ))}
                               <td className="py-2 px-2 text-center">
+                                {!isTaskLocked && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -2458,6 +2495,7 @@ export function SingleTaskWorkspaceView({
                                 >
                                   <Trash2 size={13} />
                                 </button>
+                                )}
                               </td>
                             </SortableRow>
                           ))}
@@ -2465,7 +2503,8 @@ export function SingleTaskWorkspaceView({
                           </DndContext>
                         )}
 
-                        {/* Inline Add Row */}
+                        {/* Inline Add Row — hidden while the task is done (locked). */}
+                        {!isTaskLocked && (
                         <tr className="bg-muted/20 dark:bg-[#141519]/60">
                           <td className="py-2.5 px-3 border-r border-border text-muted-foreground font-mono text-xs dark:border-zinc-800 dark:text-zinc-400">
                             {activeTask.code}.{subtasks.length + 1}
@@ -2497,6 +2536,7 @@ export function SingleTaskWorkspaceView({
                             </form>
                           </td>
                         </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -2670,6 +2710,15 @@ export function SingleTaskWorkspaceView({
                                           <span className="font-semibold text-foreground">
                                             {log.userName && log.userName !== "User" ? log.userName : (currentUser?.name && currentUser.name !== "User" ? currentUser.name : "System User")}
                                           </span>
+                                          {/* A subtask's log (rolled up into its parent's Log Hours) — which subtask it's on. */}
+                                          {log.taskCode && log.taskCode !== activeTask.code && (
+                                            <span
+                                              className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground"
+                                              title={[log.taskCode, log.taskTitle].filter(Boolean).join(" — ")}
+                                            >
+                                              {log.taskCode}
+                                            </span>
+                                          )}
                                         </div>
                                       </td>
 
@@ -2690,7 +2739,11 @@ export function SingleTaskWorkspaceView({
                                         <RemarksPopupCell
                                           value={log.remarks || log.title || ""}
                                           onSave={(v) => handleAutoSaveField(log.id, { remarks: v })}
-                                          subtitle={[activeTask.code, activeTask.title].filter(Boolean).join(" — ")}
+                                          subtitle={
+                                            log.taskCode && log.taskCode !== activeTask.code
+                                              ? [log.taskCode, log.taskTitle].filter(Boolean).join(" — ")
+                                              : [activeTask.code, activeTask.title].filter(Boolean).join(" — ")
+                                          }
                                         />
                                       </td>
 

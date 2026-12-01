@@ -5,6 +5,7 @@
 // and so on up the tree. Pure — used inside setTasks updaters, then checked against the codes the
 // server actually changed (reconcileRollup), since the server can refuse a close (SOP checklist).
 import { isTaskDone, type TaskItem, type TaskStatus } from "../types";
+import { isSharedDsmbTask } from "@/features/dsm/core-daily-tasks";
 
 /** A row or subtask-list entry, identified by any of its ids or its code. */
 type Ref = { id?: string; dbId?: string; code?: string; parentTaskId?: string };
@@ -83,6 +84,8 @@ export function applyStatusWithRollup(
     seen.add(parent.code);
     const parentDone = isTaskDone(parent.status, false, parent.completionPercentage);
     if (closing ? parentDone || !allSubtasksDone(next, parent) : !parentDone) break;
+    // Same as the server: the shared DSMB never closes itself (everyone's daily DSMB sits under it).
+    if (closing && isSharedDsmbTask(parent)) break;
     changes.push({ code: parent.code, status, prevStatus: parent.status, prevPercent: parent.completionPercentage });
     next = setTaskStatusInList(next, parent, status);
     child = parent;

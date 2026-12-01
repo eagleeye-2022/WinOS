@@ -16,6 +16,7 @@ import {
   type PulseTone,
 } from "@/components/pulse/pulse-ui";
 import { checkInAction, checkOutAction } from "@/features/attendance/actions/attendance-actions";
+import { useCheckOutReportGate } from "@/features/attendance/components/check-out-report-gate";
 import { ApplyLeaveModal } from "@/features/attendance/components/apply-leave-modal";
 import { CheckInCaptureModal } from "@/features/attendance/components/check-in-capture-modal";
 import { CHECKIN_CHANGED_EVENT } from "@/features/attendance/components/check-in-chip";
@@ -210,7 +211,9 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
   /** Which punch the camera + location dialog is open for (both check-in and check-out capture). */
   const [captureMode, setCaptureMode] = useState<"check-in" | "check-out" | null>(null);
   const [isRefreshing, startRefresh] = useTransition();
-  const busy = isRefreshing;
+  // Check-out needs today's report submitted first (else the "submit your report" popup).
+  const gate = useCheckOutReportGate();
+  const busy = isRefreshing || gate.checking;
 
   return (
     <section className="rounded-xl border border-border/60 bg-card p-5">
@@ -239,7 +242,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => setCaptureMode("check-out")}
+          onClick={() => void gate.requestCheckOut(() => setCaptureMode("check-out"))}
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border/70 px-4 py-2 text-sm font-medium text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50 dark:text-rose-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
@@ -288,6 +291,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
             captureMode === "check-out"
               ? await checkOutAction({ source: "Web", photo, location })
               : await checkInAction({ workMode, source: "Web", photo, location });
+          if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           setError(null);
           // Keep the top-bar button and sidebar switch in step.
@@ -302,6 +306,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
           return null;
         }}
       />
+      {gate.dialog}
     </section>
   );
 }

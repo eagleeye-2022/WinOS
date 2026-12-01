@@ -12,6 +12,7 @@ import { normalizeEvidenceUrl } from "../utils";
 import { docFromItems, isDocNode } from "../doc";
 import { ChecklistCloseBlock, TaskChecklistItemView, TaskChecklistsPayload, TaskChecklistView } from "../types";
 import { checklistCloseBlock } from "../close-gate";
+import { isOwnPersonalDsmb } from "@/features/dsm/personal-dsmb";
 
 const d = db as any;
 
@@ -253,7 +254,10 @@ export async function addChecklistItemAction(
 ): Promise<Result<{ checklist: TaskChecklistView }>> {
   const res = await accessForChecklist(checklistId);
   if ("error" in res) return { success: false, error: res.error };
-  if (!res.access.canManage) return { success: false, error: "Only managers can add checklist items" };
+  // Managers — and the owner of a personal DSMB, for their own extra steps (only on their task).
+  if (!res.access.canManage && !(await isOwnPersonalDsmb(res.checklist.taskId, res.user.id))) {
+    return { success: false, error: "Only managers can add checklist items" };
+  }
 
   const trimmed = (text || "").trim();
   if (!trimmed) return { success: false, error: "The item can't be empty" };
@@ -305,7 +309,10 @@ export async function updateChecklistItemTextAction(
 export async function deleteChecklistItemAction(itemId: string): Promise<Result> {
   const res = await accessForItem(itemId);
   if ("error" in res) return { success: false, error: res.error as string };
-  if (!res.access.canManage) return { success: false, error: "Only managers can remove checklist items" };
+  // A personal DSMB's owner may remove the steps they added themselves (never the SOP's own steps).
+  const ownStep =
+    !res.item.sourceItemId && (await isOwnPersonalDsmb(res.checklist.taskId, res.user.id));
+  if (!res.access.canManage && !ownStep) return { success: false, error: "Only managers can remove checklist items" };
 
   await d.taskChecklistItem.delete({ where: { id: itemId } });
   await recordSopEvent(res.user, { type: "ITEM_REMOVED", ...onChecklist(res.checklist), itemText: res.item.text });

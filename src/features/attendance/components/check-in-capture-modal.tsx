@@ -75,8 +75,7 @@ async function uploadSelfie(blob: Blob): Promise<string> {
 
 /**
  * Check-in capture: a live selfie from the front camera plus the browser's GPS fix.
- * The photo is required. The location is required to check in; for check-out it's optional
- * (saved when found, otherwise "Not recorded").
+ * The photo and the location are both required, for check-in and check-out.
  * Camera and location only work on HTTPS (or localhost).
  */
 export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = "check-in", extra }: CheckInCaptureModalProps) {
@@ -243,12 +242,11 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
     onClose();
   };
 
-  // Check-in needs the location (Confirm stays disabled until it's found); check-out sends it when
-  // it's ready and otherwise goes ahead without it.
+  // Both need the location (Confirm stays disabled until it's found).
   const confirm = async () => {
     if (!photo) return;
     const location = locationState.status === "ready" ? locationState.location : undefined;
-    if (mode === "check-in" && !location) return;
+    if (!location) return;
     if (locationState.status === "locating") stopLocating();
     setIsSubmitting(true);
     setSubmitError(null);
@@ -264,10 +262,9 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
     }
   };
 
-  /** Location is compulsory for checking in; check-out can go ahead without it. */
-  const locationRequired = mode === "check-in";
+  /** Location is compulsory for checking in and checking out. */
   const hasLocation = locationState.status === "ready";
-  const canConfirm = Boolean(photo) && !isSubmitting && (!locationRequired || hasLocation);
+  const canConfirm = Boolean(photo) && !isSubmitting && hasLocation;
 
   // Portalled to <body>, so it covers the whole screen even when opened from inside the sidebar
   // (whose box would otherwise clip it).
@@ -278,9 +275,7 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
           <div>
             <h3 className="text-base font-bold text-foreground">{heading}</h3>
             <p className="text-xs text-muted-foreground">
-              {mode === "check-in"
-                ? "A photo and your location are required."
-                : "A photo is required. Sharing your location is optional."}
+              A photo and your location are required.
             </p>
           </div>
           <button
@@ -400,7 +395,7 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
                 <>
                   <p className="text-rose-700 dark:text-rose-300">{locationState.message}</p>
                   <p className="mt-0.5 text-muted-foreground">
-                    {mode === "check-in" ? "Your location is required to check in." : `You can still ${verb} without it.`}
+                    {mode === "check-in" ? "Your location is required to check in." : "Your location is required to check out."}
                   </p>
                   <button type="button" onClick={locate} className="mt-1 font-semibold text-rose-700 underline dark:text-rose-300">
                     Try again

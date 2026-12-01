@@ -167,6 +167,8 @@ export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams)
 
 export type RequestUpdateEmailParams = {
   to: string;
+  /** Extra addresses copied on the email (CC). */
+  cc?: string[];
   recipientName?: string | null;
   /** Short headline, e.g. "Leave approved" — also the subject. */
   title: string;
@@ -197,11 +199,13 @@ function escapeHtml(value: string): string {
  */
 export async function sendRequestUpdateEmail(params: RequestUpdateEmailParams): Promise<void> {
   const { to } = params;
+  const cc = params.cc?.length ? params.cc : undefined;
   const { subject, text, html } = renderRequestUpdateEmail(params, `cid:${EMAIL_LOGO_CID}`);
 
   if (!process.env.SMTP_HOST && !IS_PROD) {
     console.log("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     console.log(`[REQUEST EMAIL] To: ${to}`);
+    if (cc) console.log(`CC: ${cc.join(", ")}`);
     console.log(`Subject: ${subject}`);
     console.log(text);
     console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
@@ -218,13 +222,16 @@ export async function sendRequestUpdateEmail(params: RequestUpdateEmailParams): 
   await transport.sendMail({
     from: fromEmail,
     to,
+    cc,
     subject,
     text,
     html,
     // Embedded (not a hosted URL) so the logo shows even when the app runs on localhost.
     attachments: [{ filename: "winos-logo.png", path: EMAIL_LOGO_PATH, cid: EMAIL_LOGO_CID }],
   });
-  console.log(`\n[EMAIL SENT] From: ${fromEmail} | To: ${to} | Subject: ${subject}\n`);
+  console.log(
+    `\n[EMAIL SENT] From: ${fromEmail} | To: ${to}${cc ? ` | CC: ${cc.join(", ")}` : ""} | Subject: ${subject}\n`
+  );
 }
 
 const EMAIL_LOGO_CID = "winos-logo@winos";
