@@ -11,10 +11,12 @@ import {
   log121Action,
   logReferralAction,
   setBniStageAction,
+  setDealDueDateAction,
   toggleTodoAction,
   updateMemberAction,
   updateProspectAction,
   updateReferralAction,
+  type StageGatePatch,
 } from "./actions/bni-actions";
 import { applyBniStage, tagsOf, type BniPatch, type BniStage } from "./bni";
 import { useSetuStoreApi } from "./provider";
@@ -60,14 +62,28 @@ export function useBni() {
       addTodo: (...a: Parameters<typeof addTodoAction>) => run(addTodoAction(...a)),
       toggleTodo: (...a: Parameters<typeof toggleTodoAction>) => run(toggleTodoAction(...a)),
       deleteBniNote: (...a: Parameters<typeof deleteBniNoteAction>) => run(deleteBniNoteAction(...a)),
+      setDueDate: (...a: Parameters<typeof setDealDueDateAction>) => run(setDealDueDateAction(...a)),
       /** Optimistic: the card moves at once and moves back if the server refuses. */
-      setStage: async (dealId: string, target: BniStage) => {
+      setStage: async (dealId: string, target: BniStage, gate?: StageGatePatch) => {
         const before = store.getState().deals.find((d) => d.id === dealId);
         if (!before) return;
         const next = applyBniStage({ stage: before.stage, tags: tagsOf(before) }, target);
-        store.setState((s) => ({ deals: s.deals.map((d) => (d.id === dealId ? { ...d, stage: next.stage, bni: next.tags } : d)) }));
+        store.setState((s) => ({
+          deals: s.deals.map((d) =>
+            d.id === dealId
+              ? {
+                  ...d,
+                  stage: next.stage,
+                  bni: next.tags,
+                  ...(gate?.value !== undefined ? { value: Math.round(gate.value) } : {}),
+                  ...(gate?.remark?.trim() ? { remark: gate.remark.trim() } : {}),
+                  ...(gate?.dueDate ? { dueDate: gate.dueDate } : {}),
+                }
+              : d
+          ),
+        }));
         try {
-          await run(setBniStageAction(dealId, target));
+          await run(setBniStageAction(dealId, target, gate));
         } catch (err) {
           store.setState((s) => ({ deals: s.deals.map((d) => (d.id === dealId ? before : d)) }));
           throw err;

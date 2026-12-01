@@ -17,6 +17,7 @@ import {
   decodeRole,
   encodeReferral,
   encodeRole,
+  encodeTaskBody,
   isBniStage,
   isRefIn,
   stageForNew,
@@ -165,8 +166,14 @@ export async function updateProspectAction(dealId: string, input: ProspectInput)
   });
 }
 
-/** Drag on the Sales Pipeline board: one of the 12 columns. */
-export async function setBniStageAction(dealId: string, target: BniStage): Promise<ActionResult<BniPatch>> {
+export interface StageGatePatch {
+  value?: number;
+  remark?: string;
+  dueDate?: string;
+}
+
+/** Drag on the Sales Pipeline board: one of the 12 columns (with optional Stage-Gate field patch). */
+export async function setBniStageAction(dealId: string, target: BniStage, gate?: StageGatePatch): Promise<ActionResult<BniPatch>> {
   return withSetuUser("setBniStage", async () => {
     if (!isBniStage(target)) return failure("Unknown stage.");
     const current = await db.crmDeal.findUnique({ where: { id: dealId }, select: { stage: true, dealCode: true, contactRole: true } });
@@ -174,13 +181,40 @@ export async function setBniStageAction(dealId: string, target: BniStage): Promi
     const { role, tags } = decodeRole(current.contactRole);
     if (tags.kind === "MEMBER") return failure("BNI members aren't on the pipeline — convert their referrals instead.");
     const next = applyBniStage({ stage: current.stage, tags }, target);
+    const extra: Record<string, unknown> = {};
+    if (gate?.value !== undefined) {
+      if (!Number.isFinite(gate.value) || gate.value < 0) return failure("Enter a valid deal value.");
+      extra.value = Math.round(gate.value);
+    }
+    if (typeof gate?.remark === "string" && gate.remark.trim()) {
+      extra.remark = gate.remark.trim().slice(0, 500);
+    }
+    if (typeof gate?.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(gate.dueDate)) {
+      extra.dueDate = new Date(`${gate.dueDate}T00:00:00Z`);
+    }
     const row = await withCodeRetry(async () =>
       db.crmDeal.update({
         where: { id: dealId },
-        data: { ...(await stageFields(current, next.stage)), contactRole: encodeRole(role, next.tags) },
+        data: { ...(await stageFields(current, next.stage)), contactRole: encodeRole(role, next.tags), ...extra },
         include: dealInclude,
       })
     );
+    revalidateSetu();
+    return success(patch({ deals: [toDeal(row)] }));
+  });
+}
+
+/** Sets or clears the next follow-up due date on a prospect/deal. */
+export async function setDealDueDateAction(dealId: string, dueDate: string | null): Promise<ActionResult<BniPatch>> {
+  return withSetuUser("setDealDueDate", async () => {
+    const exists = await db.crmDeal.findUnique({ where: { id: dealId }, select: { id: true } });
+    if (!exists) return failure("This record no longer exists.");
+    if (dueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return failure("Pick a valid follow-up date.");
+    const row = await db.crmDeal.update({
+      where: { id: dealId },
+      data: { dueDate: dueDate ? new Date(`${dueDate}T00:00:00Z`) : null },
+      include: dealInclude,
+    });
     revalidateSetu();
     return success(patch({ deals: [toDeal(row)] }));
   });
@@ -491,12 +525,14 @@ export async function updateReferralAction(noteId: string, details: ReferralDeta
 
 // ── To-dos ────────────────────────────────────────────────────────────────────
 
-export async function addTodoAction(memberId: string, text: string): Promise<ActionResult<BniPatch>> {
+export async function addTodoAction(dealId: string, text: string, dueDate?: string): Promise<ActionResult<BniPatch>> {
   return withSetuUser("addTodo", async (me) => {
-    const body = typeof text === "string" ? text.trim().slice(0, 500) : "";
-    if (!body) return failure("Write the to-do.");
-    if (!(await memberRow(memberId))) return failure("This member no longer exists.");
-    const row = await db.crmNote.create({ data: { dealId: memberId, category: "NOTE", title: NOTE_TODO, body, authorId: me.id }, include: noteInclude });
+    const clean = typeof text === "string" ? text.trim().slice(0, 480) : "";
+    if (!clean) return failure("Write the task.");
+    const exists = await db.crmDeal.findUnique({ where: { id: dealId }, select: { id: true } });
+    if (!exists) return failure("This record no longer exists.");
+    const body = encodeTaskBody(clean, dueDate);
+    const row = await db.crmNote.create({ data: { dealId, category: "NOTE", title: NOTE_TODO, body, authorId: me.id }, include: noteInclude });
     revalidateSetu();
     return success(patch({ notes: [toNote(row)] }));
   });

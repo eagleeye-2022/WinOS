@@ -1,4 +1,5 @@
 import { DEAL_STAGES, STAGE_BY_ID } from "./constants";
+import { NOTE_TODO, decodeTaskBody, isPipelineRecord } from "./bni";
 import type { Deal, DealCall, DealMeeting, DealNote, DealStage, DealTimeLog, ProposalVersion } from "./types";
 import { isDealStage, isoDate, logSeconds } from "./utils";
 
@@ -309,4 +310,61 @@ export function recentActivity(
     })),
   ];
   return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+}
+
+// ── Stale deals & follow-up tasks ─────────────────────────────────────────────
+
+/** Whole calendar days from `iso` (YYYY-MM-DD or ISO datetime) to `today` (YYYY-MM-DD). */
+export function daysSince(iso: string, today: string): number {
+  const day = iso.length === 10 ? iso : isoDate(iso);
+  const a = Date.parse(`${day}T00:00:00Z`);
+  const b = Date.parse(`${today}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+export interface StaleDealItem {
+  deal: Deal;
+  idleDays: number;
+}
+
+/** Open pipeline prospects with no update for at least `staleDays` days (most idle first). */
+export function staleDeals(deals: Deal[], today: string, staleDays = 7): StaleDealItem[] {
+  return deals
+    .filter((d) => isPipelineRecord(d) && isOpen(d))
+    .map((deal) => ({ deal, idleDays: daysSince(deal.updatedAt, today) }))
+    .filter((x) => x.idleDays >= staleDays)
+    .sort((a, b) => b.idleDays - a.idleDays);
+}
+
+export interface DealTaskItem {
+  note: DealNote;
+  deal: Deal;
+  text: string;
+  dueDate?: string;
+  overdue: boolean;
+}
+
+/** Open follow-up tasks (`bni:todo`) across pipeline prospects, overdue & dated first. */
+export function openDealTasks(deals: Deal[], notes: DealNote[], today: string): DealTaskItem[] {
+  const byId = new Map(deals.filter(isPipelineRecord).map((d) => [d.id, d]));
+  return notes
+    .filter((n) => n.title === NOTE_TODO && byId.has(n.dealId))
+    .map((note) => {
+      const { text, dueDate } = decodeTaskBody(note.body);
+      return {
+        note,
+        deal: byId.get(note.dealId) as Deal,
+        text,
+        dueDate,
+        overdue: Boolean(dueDate && dueDate < today),
+      };
+    })
+    .sort((a, b) => {
+      if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+      if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+      if (a.dueDate) return -1;
+      if (b.dueDate) return 1;
+      return b.note.createdAt.localeCompare(a.note.createdAt);
+    });
 }

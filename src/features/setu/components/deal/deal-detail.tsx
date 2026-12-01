@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BadgeCheck,
+  CalendarClock,
   CalendarDays,
   CircleX,
   Clock3,
   FileCheck2,
   FileText,
   Handshake,
+  ListTodo,
   Mail,
   MapPin,
   MessageCircle,
@@ -34,12 +36,15 @@ import { displayCode, formatClock, formatHoursMinutes, logSeconds, phoneDigits }
 import { ProspectDialog } from "../bni/bni-forms";
 import { StageTag } from "../bni/setu-shell";
 import { Breadcrumbs, ComingSoon, SetuButton, SetuPage } from "../setu-ui";
+import { isTodo } from "../../bni";
 import { DealCallsTab } from "./deal-calls-tab";
 import { DealMeetingsTab } from "./deal-meetings-tab";
 import { DealNegotiationsTab } from "./deal-negotiations-tab";
 import { DealClosedLostTab, DealClosedWonTab } from "./deal-closure-tabs";
+import { DealFollowUpsTab } from "./deal-follow-ups-tab";
 import { DealDiscussionsTab, DealNotesTab } from "./deal-notes-tab";
 import { DealProposalsTab } from "./deal-proposals-tab";
+import { DealTasksTab } from "./deal-tasks-tab";
 import { DealTimeLogsTab, StopTimerDialog } from "./deal-time-logs-tab";
 import { useElapsedSeconds } from "./use-elapsed-seconds";
 
@@ -47,6 +52,8 @@ const TABS = [
   { id: "calls", label: "Calls", icon: Phone },
   { id: "meetings", label: "Meetings", icon: CalendarDays },
   { id: "notes", label: "Notes", icon: FileText },
+  { id: "follow-ups", label: "Follow-ups", icon: CalendarClock },
+  { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "time-logs", label: "Effort Logs", icon: Clock3 },
   { id: "discussions", label: "Discussions", icon: MessagesSquare },
   { id: "proposals", label: "Proposals & Docs", icon: FileCheck2 },
@@ -91,7 +98,8 @@ export function DealDetail({ dealId }: { dealId: string }) {
 function DealDetailBody({ deal }: { deal: Deal }) {
   const activeTimer = useSetuStore((s) => s.activeTimer);
   const startTimer = useSetuStore((s) => s.startTimer);
-  const noteCount = useSetuStore((s) => s.notes.filter((n) => n.dealId === deal.id && n.category === "NOTE").length);
+  const noteCount = useSetuStore((s) => s.notes.filter((n) => n.dealId === deal.id && n.category === "NOTE" && !n.title.startsWith("bni:")).length);
+  const taskCount = useSetuStore((s) => s.notes.filter((n) => n.dealId === deal.id && isTodo(n) && n.title === "bni:todo").length);
   const negotiationCount = useSetuStore((s) => s.notes.filter((n) => n.dealId === deal.id && n.category === "NEGOTIATION").length);
   const discussionCount = useSetuStore((s) => s.notes.filter((n) => n.dealId === deal.id && n.category === "DISCUSSION").length);
   const proposalCount = useSetuStore((s) => s.proposals.filter((p) => p.dealId === deal.id && p.status !== "DRAFT").length);
@@ -102,9 +110,14 @@ function DealDetailBody({ deal }: { deal: Deal }) {
   const [tab, setTab] = useUrlState<TabId>("tab", "notes", { allowed: TAB_IDS });
   const [editOpen, setEditOpen] = usePageViewState("DealDetail:edit", false);
   const [stopOpen, setStopOpen] = usePageViewState("DealDetail:stopTimer", false);
+  const [activeTaskLabel, setActiveTaskLabel] = useState<string | null>(null);
 
   const runningHere = activeTimer?.dealId === deal.id;
   const elapsed = useElapsedSeconds(runningHere ? activeTimer?.startedAt : undefined);
+
+  useEffect(() => {
+    if (!runningHere) setActiveTaskLabel(null);
+  }, [runningHere]);
 
   const onTimerClick = () => {
     if (runningHere) {
@@ -115,6 +128,7 @@ function DealDetailBody({ deal }: { deal: Deal }) {
       toast.warning("Another prospect's timer is running. Stop it there first.");
       return;
     }
+    setActiveTaskLabel(null);
     startTimer(deal.id)
       .then(() => {
         setTab("time-logs");
@@ -123,10 +137,24 @@ function DealDetailBody({ deal }: { deal: Deal }) {
       .catch((err: Error) => toast.error(err.message));
   };
 
+  const onStartTaskTimer = (taskText: string) => {
+    if (activeTimer) {
+      toast.warning("A timer is already running. Stop it first.");
+      return;
+    }
+    startTimer(deal.id)
+      .then(() => {
+        setActiveTaskLabel(taskText);
+        toast.success(`Timer started for "${taskText}"`);
+      })
+      .catch((err: Error) => toast.error(err.message));
+  };
+
   const counts: Partial<Record<TabId, string | number>> = {
     calls: callCount,
     meetings: meetingCount,
     notes: noteCount,
+    tasks: taskCount || undefined,
     negotiations: negotiationCount,
     discussions: discussionCount,
     proposals: proposalCount,
@@ -258,6 +286,15 @@ function DealDetailBody({ deal }: { deal: Deal }) {
       {tab === "calls" && <DealCallsTab deal={deal} />}
       {tab === "meetings" && <DealMeetingsTab deal={deal} />}
       {tab === "notes" && <DealNotesTab dealId={deal.id} />}
+      {tab === "follow-ups" && <DealFollowUpsTab deal={deal} />}
+      {tab === "tasks" && (
+        <DealTasksTab
+          deal={deal}
+          activeTaskLabel={activeTaskLabel}
+          onStartTaskTimer={onStartTaskTimer}
+          onStopTaskTimer={() => setStopOpen(true)}
+        />
+      )}
       {tab === "time-logs" && <DealTimeLogsTab deal={deal} onStop={() => setStopOpen(true)} onStart={onTimerClick} />}
       {tab === "discussions" && <DealDiscussionsTab dealId={deal.id} />}
       {tab === "proposals" && <DealProposalsTab deal={deal} />}
@@ -267,7 +304,12 @@ function DealDetailBody({ deal }: { deal: Deal }) {
       {tab === "closed-lost" && <DealClosedLostTab key={`lost-${deal.lost ? deal.updatedAt : "new"}`} deal={deal} />}
 
       <ProspectDialog deal={deal} open={editOpen} onClose={() => setEditOpen(false)} />
-      <StopTimerDialog open={stopOpen && runningHere} onClose={() => setStopOpen(false)} elapsedSeconds={elapsed} />
+      <StopTimerDialog
+        open={stopOpen && runningHere}
+        onClose={() => setStopOpen(false)}
+        elapsedSeconds={elapsed}
+        defaultReason={activeTaskLabel ?? ""}
+      />
     </SetuPage>
   );
 }
