@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleCheck, Download, EllipsisVertical, ListFilter, Play, Timer, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/shared/toast";
@@ -217,11 +217,25 @@ function StatCard({ label, value }: { label: string; value: string; accent?: boo
 }
 
 /** "Stop & Save Session": asks what the time was spent on, then saves the session. */
-export function StopTimerDialog({ open, onClose, elapsedSeconds }: { open: boolean; onClose: () => void; elapsedSeconds: number }) {
+export function StopTimerDialog({
+  open,
+  onClose,
+  elapsedSeconds,
+  defaultReason = "",
+}: {
+  open: boolean;
+  onClose: () => void;
+  elapsedSeconds: number;
+  defaultReason?: string;
+}) {
   const stopTimer = useSetuStore((s) => s.stopTimer);
   const discardTimer = useSetuStore((s) => s.discardTimer);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(defaultReason);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) setReason(defaultReason);
+  }, [open, defaultReason]);
 
   const close = () => {
     setReason("");

@@ -1,4 +1,4 @@
-import type { Deal, DealCall, DealMeeting, DealNote, DealStage } from "./types";
+import type { Deal, DealCall, DealMeeting, DealNote, DealStage, ProposalVersion } from "./types";
 import { isoDate, plainText } from "./utils";
 
 // Setu's BNI-networking model (121 Meetings → Referrals → Sales Pipeline, WhatsApp capture,
@@ -234,6 +234,81 @@ export const isRefOut = (n: Pick<DealNote, "title">) => n.title === NOTE_REF_OUT
 export const isTodo = (n: Pick<DealNote, "title">) => n.title === NOTE_TODO || n.title === NOTE_TODO_DONE;
 /** The prospect a received referral was converted into. */
 export const convertedDealId = (n: Pick<DealNote, "title">) => (n.title.startsWith(`${NOTE_REF_IN}>`) ? n.title.slice(NOTE_REF_IN.length + 1) : undefined);
+
+const TASK_DUE_RE = /^\[due:(\d{4}-\d{2}-\d{2})\]\s*/;
+
+/** Encodes a follow-up task with an optional YYYY-MM-DD due date inside CrmNote.body. */
+export function encodeTaskBody(text: string, dueDate?: string): string {
+  const clean = text.trim();
+  return dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? `[due:${dueDate}] ${clean}` : clean;
+}
+
+/** Extracts the display text and optional YYYY-MM-DD due date from a bni:todo note body. */
+export function decodeTaskBody(body: string): { text: string; dueDate?: string } {
+  const m = TASK_DUE_RE.exec(body ?? "");
+  if (!m) return { text: body ?? "" };
+  return { text: body.slice(m[0].length), dueDate: m[1] };
+}
+
+// ── Stage-Gate Rules (Mini-Blueprint) ─────────────────────────────────────────
+
+export interface StageGateCheck {
+  ok: boolean;
+  /** Human-readable list of what is missing before entering `target`. */
+  missing: string[];
+  /** Fields the pipeline modal can collect inline to unblock the move. */
+  needValue?: boolean;
+  needRemark?: boolean;
+  /** Deal detail tab to open for full completion (e.g. "proposals", "closed-won", "closed-lost"). */
+  tab?: "proposals" | "closed-won" | "closed-lost";
+}
+
+/**
+ * Zoho-style Blueprint check before moving a prospect to `target`.
+ * Pure — evaluated in the pipeline board before calling `setStage`.
+ */
+export function checkStageGate(
+  deal: Pick<Deal, "id" | "value" | "remark" | "won" | "lost">,
+  target: BniStage,
+  proposals: Pick<ProposalVersion, "dealId" | "status">[] = []
+): StageGateCheck {
+  const hasValue = typeof deal.value === "number" && deal.value > 0;
+  const hasActiveProposal = proposals.some((p) => p.dealId === deal.id && p.status === "ACTIVE");
+
+  if (target === "ESTIMATE_SENT" && !hasActiveProposal && !hasValue) {
+    return {
+      ok: false,
+      missing: ["Publish an active proposal or enter the quoted deal value (₹)."],
+      needValue: true,
+      tab: "proposals",
+    };
+  }
+  if ((target === "NEGOTIATION" || target === "AGREEMENT") && !hasValue) {
+    return {
+      ok: false,
+      missing: ["Enter the commercial deal value (₹) before moving to this stage."],
+      needValue: true,
+      tab: "proposals",
+    };
+  }
+  if (target === "WON" && !deal.won && !hasValue) {
+    return {
+      ok: false,
+      missing: ["Enter the final won value (₹) or complete the Closed Won tab."],
+      needValue: true,
+      tab: "closed-won",
+    };
+  }
+  if (target === "LOST" && !deal.lost && !deal.remark.trim()) {
+    return {
+      ok: false,
+      missing: ["Select or enter a loss reason before marking this deal Closed Lost."],
+      needRemark: true,
+      tab: "closed-lost",
+    };
+  }
+  return { ok: true, missing: [] };
+}
 
 // ── 121 meetings ──────────────────────────────────────────────────────────────
 

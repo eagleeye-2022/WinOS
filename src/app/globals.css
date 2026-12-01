@@ -274,9 +274,15 @@ body {
   color: var(--dark-link-hover);
 }
 
-.dark :disabled,
-.dark [aria-disabled="true"] {
+.dark :disabled:not(.setu-btn-solid):not(.bg-primary),
+.dark [aria-disabled="true"]:not(.setu-btn-solid):not(.bg-primary) {
   color: var(--dark-disabled-text);
+}
+
+.dark .setu-btn-solid,
+.dark .setu-btn-solid:disabled,
+.dark .setu-btn-solid[aria-disabled="true"] {
+  color: var(--primary-foreground);
 }
 
 /* Rich text content formatting */
