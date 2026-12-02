@@ -16,6 +16,8 @@ export interface NavModule {
   prefixes: readonly string[];
   /** Values of the `?module=` query param that pin a shared route (e.g. /calendar) to this module. */
   moduleParams: readonly string[];
+  /** Optional logo shown before the label in the header switcher (served from /public). */
+  logo?: string;
 }
 
 export const NAV_MODULES: readonly NavModule[] = [
@@ -27,6 +29,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     // Everything not claimed by another module also falls back to Standup (see resolveNavModule).
     prefixes: ["/dashboard", "/dsm", "/report", "/notes", "/calendar", "/blockers", "/support", "/needs-help"],
     moduleParams: ["standup"],
+    logo: "/modules/standup.svg",
   },
   {
     id: "people",
@@ -35,6 +38,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     moduleKey: "PEOPLE",
     prefixes: ["/pulse", "/people", "/leave"],
     moduleParams: ["people", "pulse"],
+    logo: "/modules/pulse.svg",
   },
   {
     id: "projects",
@@ -43,6 +47,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     moduleKey: "PROJECTS",
     prefixes: ["/projects"],
     moduleParams: ["projects"],
+    logo: "/modules/srijan.svg",
   },
   {
     // BNI networking: 121 Meetings → Referrals → Sales Pipeline (replaces the old "Sales" placeholder; /sales redirects here).
@@ -54,6 +59,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     moduleKey: "SETU",
     prefixes: ["/setu"],
     moduleParams: ["setu"],
+    logo: "/modules/setu.svg",
   },
   {
     id: "users",

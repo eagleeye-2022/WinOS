@@ -1,0 +1,21 @@
+<svg width="200" height="170" viewBox="0 0 200 170" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Setu: an eagle's wing — three feathers fanning upward from one point, plus the "eye". -->
+<rect x="40" y="133" width="120" height="34" rx="17" transform="rotate(-69 40 150)" fill="url(#setu_f3)"/>
+<rect x="40" y="133" width="140" height="34" rx="17" transform="rotate(-42 40 150)" fill="url(#setu_f2)"/>
+<rect x="40" y="133" width="150" height="34" rx="17" transform="rotate(-15 40 150)" fill="url(#setu_f1)"/>
+<circle cx="178" cy="50" r="16" fill="#60E9E5"/>
+<defs>
+<linearGradient id="setu_f1" x1="40" y1="150" x2="190" y2="150" gradientUnits="userSpaceOnUse">
+<stop stop-color="#176DFD"/>
+<stop offset="1" stop-color="#2497FE"/>
+</linearGradient>
+<linearGradient id="setu_f2" x1="40" y1="150" x2="180" y2="150" gradientUnits="userSpaceOnUse">
+<stop stop-color="#2AA8FE"/>
+<stop offset="1" stop-color="#2ECEF9"/>
+</linearGradient>
+<linearGradient id="setu_f3" x1="40" y1="150" x2="160" y2="150" gradientUnits="userSpaceOnUse">
+<stop stop-color="#17D9E8"/>
+<stop offset="1" stop-color="#60E9E5"/>
+</linearGradient>
+</defs>
+</svg>

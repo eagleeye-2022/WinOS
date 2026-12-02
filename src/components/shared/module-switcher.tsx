@@ -68,6 +68,10 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
                   : "text-muted-foreground hover:text-foreground hover:bg-background/40"
               )}
             >
+              {m.logo && (
+                // eslint-disable-next-line @next/next/no-img-element -- tiny static SVG, no optimisation needed
+                <img src={m.logo} alt="" aria-hidden className="h-[18px] w-[18px] shrink-0 object-contain" />
+              )}
               <span>{m.label}</span>
             </button>
           );
