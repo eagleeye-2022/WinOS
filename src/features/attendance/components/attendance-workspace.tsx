@@ -35,7 +35,12 @@ import { RegularizeAttendanceFormPage } from "./regularize-attendance-form-page"
 import { TeamAttendanceView } from "./team-attendance-view";
 import { EmployeeAttendanceView } from "./employee-attendance-view";
 import { getMyAttendanceData } from "../queries/attendance-queries";
-import { checkInAction, checkOutAction, editAttendanceTimesAction } from "../actions/attendance-actions";
+import {
+  checkInAction,
+  checkOutAction,
+  editAttendanceTimesAction,
+  markAttendanceAbsentAction,
+} from "../actions/attendance-actions";
 import {
   MONTH_NAMES,
   addDaysToKey,
@@ -205,6 +210,21 @@ export function AttendanceWorkspace({
     } catch (err) {
       console.error("Failed to edit attendance times:", err);
       return "Couldn't save the times — please try again.";
+    }
+  };
+
+  // Managers can mark their own day absent too (drawer → Mark as absent).
+  const handleMarkOwnAbsent = async (record: AttendanceRecord, note: string): Promise<string | null> => {
+    if (!currentUserId) return "Couldn't tell who you are — reload the page and try again.";
+    try {
+      const res = await markAttendanceAbsentAction({ userId: currentUserId, date: record.date, note });
+      if (!res.success) return res.message;
+      toast.success("Marked absent");
+      fetchAttendance();
+      return null;
+    } catch (err) {
+      console.error("Failed to mark absent:", err);
+      return "Couldn't mark the day absent — please try again.";
     }
   };
 
@@ -594,6 +614,7 @@ export function AttendanceWorkspace({
           onApplyLeave={handleApplyLeaveDay}
           onRequestCompOff={handleRequestCompOff}
           onEditTimes={canManage && currentUserId ? handleEditOwnTimes : undefined}
+          onMarkAbsent={canManage && currentUserId ? handleMarkOwnAbsent : undefined}
           historyUserId={currentUserId}
         />
 

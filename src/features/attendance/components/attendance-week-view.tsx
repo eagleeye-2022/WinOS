@@ -54,9 +54,10 @@ function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): 
     case "HOLIDAY":
       return { label: record.holidayInfo?.name || "Holiday", tone: "violet" };
     default:
-      // resolveDay leaves a working day without a check-in as plain "ABSENT" only for today, days
-      // still to come and days before joining — missed past days are ACTION_REQUIRED (above).
-      // So none of these is a real absence.
+      // A manager marked the day absent (markAttendanceAbsentAction) — a real absence.
+      if (record.markedAbsent) return { label: "Absent", tone: "red" };
+      // Otherwise resolveDay leaves a working day without a check-in as plain "ABSENT" only for today,
+      // days still to come and days before joining — missed past days are ACTION_REQUIRED (above).
       if (isToday) return { label: "Yet to check-in", tone: "gray" };
       if (record.date > todayKey) return { label: "Upcoming", tone: "gray" };
       return { label: "Before joining", tone: "gray" };

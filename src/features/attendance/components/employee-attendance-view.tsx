@@ -19,7 +19,7 @@ import { MonthlySummaryCard } from "./monthly-summary-card";
 import { ActionRequiredSection } from "./action-required-section";
 import { AttendanceDetailsDrawer, type EditAttendanceTimes } from "./attendance-details-drawer";
 import { getMyAttendanceData } from "../queries/attendance-queries";
-import { editAttendanceTimesAction } from "../actions/attendance-actions";
+import { editAttendanceTimesAction, markAttendanceAbsentAction } from "../actions/attendance-actions";
 import { toast } from "@/components/shared/toast";
 import {
   MONTH_NAMES,
@@ -102,6 +102,20 @@ export function EmployeeAttendanceView({
     } catch (err) {
       console.error("Failed to edit attendance times:", err);
       return "Couldn't save the times — please try again.";
+    }
+  };
+
+  // Manager marks the day absent (drawer → Mark as absent).
+  const handleMarkAbsent = async (record: AttendanceRecord, note: string): Promise<string | null> => {
+    try {
+      const res = await markAttendanceAbsentAction({ userId: employee.id, date: record.date, note });
+      if (!res.success) return res.message;
+      toast.success("Marked absent");
+      setReloadKey((k) => k + 1);
+      return null;
+    } catch (err) {
+      console.error("Failed to mark absent:", err);
+      return "Couldn't mark the day absent — please try again.";
     }
   };
 
@@ -294,6 +308,7 @@ export function EmployeeAttendanceView({
         onClose={() => setIsDrawerOpen(false)}
         onRegularize={handleRegularizeDay}
         onEditTimes={handleEditTimes}
+        onMarkAbsent={handleMarkAbsent}
         historyUserId={employee.id}
       />
     </div>

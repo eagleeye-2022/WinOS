@@ -42,6 +42,8 @@ function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; 
     case "WEEKEND":
       return { label: "Weekend", tone: "gray" };
     default:
+      // A manager marked the day absent (markAttendanceAbsentAction).
+      if (record.markedAbsent) return { label: "Absent", tone: "red" };
       return isToday ? { label: "Yet to check-in", tone: "gray" } : null;
   }
 }

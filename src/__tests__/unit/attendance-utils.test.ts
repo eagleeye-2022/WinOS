@@ -194,6 +194,19 @@ describe("resolveDay", () => {
     expect(r.action?.issue).toMatch(/rejected/i);
   });
 
+  it("a day a manager marked absent counts as absent with nothing to regularize", () => {
+    const marked = { status: "ABSENT", checkInTime: null, checkOutTime: null, isLive: false };
+    const past = resolveDay(day({ attendance: marked }));
+    expect(past).toMatchObject({ status: "ABSENT", absent: 1, present: 0, note: "Marked absent" });
+    expect(past.action).toBeUndefined();
+    // Today too (otherwise today without a check-in isn't counted yet).
+    expect(resolveDay(day({ key: "2026-10-16", attendance: marked }))).toMatchObject({ status: "ABSENT", absent: 1 });
+    // Half-day leave keeps its half; the rest is absent.
+    const half = resolveDay(day({ attendance: marked, approvedLeaves: [leave({ durationType: "HALF_DAY", durationDays: 0.5 })] }));
+    expect(half).toMatchObject({ status: "HALF_DAY_LEAVE", paidLeave: 0.5, absent: 0.5 });
+    expect(half.action).toBeUndefined();
+  });
+
   it("today and future days without a punch are not absences", () => {
     expect(resolveDay(day({ key: "2026-10-16" }))).toMatchObject({ status: "ABSENT", absent: 0 });
     expect(resolveDay(day({ key: "2026-10-20" }))).toMatchObject({ status: "ABSENT", absent: 0 });

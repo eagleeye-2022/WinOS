@@ -29,6 +29,7 @@ import {
   Loader2,
   Pencil,
   History,
+  UserX,
 } from "lucide-react";
 import { AttendanceRecord, ActionRequiredItem } from "../types";
 import { istDateKey, parseTime12h } from "../utils";
@@ -273,6 +274,109 @@ function EditTimesForm({
   );
 }
 
+/** Manager-only: confirm marking the day absent, with an optional note. Resolves to an error, or null when saved. */
+function MarkAbsentForm({
+  record,
+  onSave,
+  onDone,
+}: {
+  record: AttendanceRecord;
+  onSave: (record: AttendanceRecord, note: string) => Promise<string | null>;
+  onDone: (saved: boolean) => void;
+}) {
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hasTimes = Boolean(record.checkInTime || record.checkOutTime);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    const err = await onSave(record, note);
+    setSaving(false);
+    if (err) setError(err);
+    else onDone(true);
+  };
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-rose-200 bg-card shadow-sm dark:border-rose-900/50">
+      <div className="flex items-center gap-2.5 border-b border-border bg-rose-50/60 px-4 py-3 dark:bg-rose-950/30">
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+          <UserX className="h-3.5 w-3.5" />
+        </span>
+        <h5 className="min-w-0 text-sm font-semibold text-foreground">Mark as absent</h5>
+      </div>
+
+      <div className="space-y-4 p-4">
+        <p className="text-xs text-muted-foreground">
+          {hasTimes
+            ? "The recorded check-in / check-out for this day will be cleared and the day counted as absent."
+            : "The day will be counted as absent, with nothing left to regularize."}{" "}
+          You can undo it later by adding the times again.
+        </p>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="mark-absent-note" className="text-xs font-semibold text-foreground">
+              Reason (Optional)
+            </label>
+            <span className="text-xs text-muted-foreground">{note.length} / 500</span>
+          </div>
+          <textarea
+            id="mark-absent-note"
+            value={note}
+            rows={3}
+            maxLength={500}
+            disabled={saving}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="e.g. Didn't join and wasn't reachable"
+            className="w-full resize-none rounded-xl border border-input bg-background px-3.5 py-2.5 text-xs font-normal text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+          />
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+            <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />
+            {error}
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end gap-2 border-t border-border bg-muted/30 px-4 py-3">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => onDone(false)}
+          className="h-9 rounded-xl border border-border bg-background px-4 text-xs font-semibold text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={save}
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-rose-700 disabled:opacity-60"
+        >
+          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          Mark absent
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "Time" row in the Check-in / Check-out block — same look as the Source / Location rows. */
+function TimeRow({ value, fallback }: { value?: string; fallback: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="flex items-center gap-2 text-muted-foreground">
+        <Clock className="w-3.5 h-3.5 text-muted-foreground" /> Time
+      </span>
+      <span className={value ? "font-semibold text-foreground" : "text-muted-foreground"}>{value || fallback}</span>
+    </div>
+  );
+}
+
 /** "21 Nov, 10:42 AM" in IST. */
 function formatEditedAt(iso: string): string {
   return new Date(iso).toLocaleString("en-IN", {
@@ -324,6 +428,8 @@ interface AttendanceDetailsDrawerProps {
   onRequestCompOff?: (record: AttendanceRecord) => void;
   /** Managers viewing a team member: shows "Edit times" (saves and resolves to an error, or null). */
   onEditTimes?: (record: AttendanceRecord, values: EditAttendanceTimes) => Promise<string | null>;
+  /** Managers: shows "Mark as absent" (saves and resolves to an error, or null). */
+  onMarkAbsent?: (record: AttendanceRecord, note: string) => Promise<string | null>;
   /** Whose edit history to show — the team member a manager is viewing; omitted = the signed-in user. */
   historyUserId?: string;
 }
@@ -336,11 +442,13 @@ export function AttendanceDetailsDrawer({
   onApplyLeave,
   onRequestCompOff,
   onEditTimes,
+  onMarkAbsent,
   historyUserId,
 }: AttendanceDetailsDrawerProps) {
   /** The check-in / check-out selfie open full size, if any. */
   const [photo, setPhoto] = useState<{ src: string; label: string } | null>(null);
   const [editingTimes, setEditingTimes] = useState(false);
+  const [markingAbsent, setMarkingAbsent] = useState(false);
   const [history, setHistory] = useState<AttendanceEditEntry[]>([]);
   // Bumped after a save, to reload the history.
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -349,6 +457,7 @@ export function AttendanceDetailsDrawer({
   useEffect(() => {
     setPhoto(null);
     setEditingTimes(false);
+    setMarkingAbsent(false);
   }, [record?.id, record?.date, isOpen]);
 
   // The day's manager edits (shown to the manager and to the member themselves).
@@ -404,6 +513,18 @@ export function AttendanceDetailsDrawer({
 
   // Any past day or today — also while the member is checked in — but not a future day.
   const canEditTimes = Boolean(onEditTimes) && record.date <= istDateKey();
+  const isMarkedAbsent = Boolean(record.markedAbsent);
+  const isBeforeJoining = record.status === "ABSENT" && record.actionRequiredReason === "Before joining";
+  // A working day up to today that isn't already absent, on leave, or being worked right now.
+  const canMarkAbsent =
+    Boolean(onMarkAbsent) &&
+    record.date <= istDateKey() &&
+    !isMarkedAbsent &&
+    !isBeforeJoining &&
+    !["HOLIDAY", "WEEKEND", "ON_LEAVE", "WORKING_NOW"].includes(record.status);
+  // Check-in / check-out times at a glance (not on full-day leave or a day off without work).
+  const showTimesSummary =
+    !isFullLeave && !isBeforeJoining && (!(isHoliday || record.status === "WEEKEND") || isHolidayWork || Boolean(record.checkInTime));
 
   const missingType = record.actionRequiredType || (!record.checkInTime && !record.checkOutTime ? "MISSING_BOTH" : !record.checkInTime ? "MISSING_CHECKIN" : "MISSING_CHECKOUT");
 
@@ -439,6 +560,22 @@ export function AttendanceDetailsDrawer({
               <Calendar className="w-4 h-4 text-muted-foreground" />
               <span>{record.formattedDate}</span>
             </div>
+
+            {/* Marked absent by a manager */}
+            {isMarkedAbsent && (
+              <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-100 dark:border-rose-900/50 flex items-start gap-3">
+                <div className="w-7 h-7 rounded-full bg-rose-100 dark:bg-rose-900/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <UserX className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-rose-700 dark:text-rose-300">Absent</h4>
+                  <p className="text-xs text-rose-600/90 dark:text-rose-400 mt-0.5">
+                    Marked absent by a manager. See the edit history below for who and why.
+                  </p>
+                </div>
+              </div>
+            )}
+
 
             {/* 2. Early Leave Top Banner (Batch 2 Image 3) */}
             {isEarlyLeave && (
@@ -582,112 +719,114 @@ export function AttendanceDetailsDrawer({
             )}
 
             {/* ── SECTION: Check-in / Check-out Timeline ───────────────────── */}
-            {(record.checkInTime || record.checkOutTime) && (
+            {showTimesSummary && (
               <div className="space-y-4 pt-1">
-                {/* Check In Block */}
-                {record.checkInTime && (
-                  <div className="relative pl-6 border-l-2 border-emerald-500 dark:border-emerald-600 space-y-2 py-0.5">
-                    <div className="absolute -left-[5px] top-1 w-2 h-2 rounded-full bg-emerald-500" />
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        CHECK-IN
-                      </span>
-                    </div>
-
-                    <div className="space-y-2 pt-1 text-xs">
+                {/* One block per side, each with its Time row ("Not recorded" when missing). */}
+                {(["in", "out"] as const).map((side) => {
+                  const time = side === "in" ? record.checkInTime : record.checkOutTime;
+                  const source = side === "in" ? record.checkInSource : record.checkOutSource;
+                  const location = side === "in" ? record.checkInLocation : record.checkOutLocation;
+                  const photoSrc = side === "in" ? record.checkInPhoto : record.checkOutPhoto;
+                  const label = side === "in" ? "Check-in" : "Check-out";
+                  const fallback = side === "out" && record.status === "WORKING_NOW" ? "Working now" : "Not recorded";
+                  return (
+                    <div
+                      key={side}
+                      className={`relative pl-6 border-l-2 space-y-2 py-0.5 ${
+                        time ? "border-emerald-500 dark:border-emerald-600" : "border-border"
+                      }`}
+                    >
+                      <div
+                        className={`absolute -left-[5px] top-1 w-2 h-2 rounded-full ${
+                          time ? "bg-emerald-500" : "bg-muted-foreground/40"
+                        }`}
+                      />
                       <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          {getSourceIcon(record.checkInSource)} Attendance Source
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {record.checkInSource || "Web"}
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          {label.toUpperCase()}
                         </span>
                       </div>
 
-                      <div className="flex items-start justify-between">
-                        <span className="flex items-center gap-2 text-muted-foreground pt-0.5">
-                          <MapPin className="w-3.5 h-3.5 text-muted-foreground" /> Location
-                        </span>
-                        <LocationValue location={record.checkInLocation} />
-                      </div>
+                      <div className="space-y-2 pt-1 text-xs">
+                        <TimeRow value={time} fallback={fallback} />
 
-                      {record.checkInPhoto && (
-                        <CapturedPhoto
-                          src={record.checkInPhoto}
-                          alt="Captured check-in photo"
-                          onView={() =>
-                            setPhoto({ src: record.checkInPhoto!, label: "Check-in photo" })
-                          }
-                        />
-                      )}
+                        {time && (
+                          <>
+                            <div className="flex items-center justify-between">
+                              <span className="flex items-center gap-2 text-muted-foreground">
+                                {getSourceIcon(source)} Attendance Source
+                              </span>
+                              <span className="font-semibold text-foreground">{source || "Web"}</span>
+                            </div>
+
+                            <div className="flex items-start justify-between">
+                              <span className="flex items-center gap-2 text-muted-foreground pt-0.5">
+                                <MapPin className="w-3.5 h-3.5 text-muted-foreground" /> Location
+                              </span>
+                              <LocationValue location={location} />
+                            </div>
+
+                            {photoSrc && (
+                              <CapturedPhoto
+                                src={photoSrc}
+                                alt={`Captured ${label.toLowerCase()} photo`}
+                                onView={() => setPhoto({ src: photoSrc, label: `${label} photo` })}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
-
-                {/* Check Out Block */}
-                {record.checkOutTime && (
-                  <div className="relative pl-6 border-l-2 border-emerald-500 dark:border-emerald-600 space-y-2 py-0.5 pt-2">
-                    <div className="absolute -left-[5px] top-3 w-2 h-2 rounded-full bg-emerald-500" />
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        CHECK-OUT
-                      </span>
-                    </div>
-
-                    <div className="space-y-2 pt-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          {getSourceIcon(record.checkOutSource)} Attendance Source
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {record.checkOutSource || "Web"}
-                        </span>
-                      </div>
-
-                      <div className="flex items-start justify-between">
-                        <span className="flex items-center gap-2 text-muted-foreground pt-0.5">
-                          <MapPin className="w-3.5 h-3.5 text-muted-foreground" /> Location
-                        </span>
-                        <LocationValue location={record.checkOutLocation} />
-                      </div>
-
-                      {/* Captured Image if available */}
-                      {record.checkOutPhoto && (
-                        <CapturedPhoto
-                          src={record.checkOutPhoto}
-                          alt="Captured check-out photo"
-                          onView={() =>
-                            setPhoto({ src: record.checkOutPhoto!, label: "Check-out photo" })
-                          }
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
+                  );
+                })}
               </div>
             )}
 
             {/* ── SECTION: Manager edit of the day's times ─────────────────── */}
-            {canEditTimes &&
-              (editingTimes ? (
-                <EditTimesForm
-                  record={record}
-                  onSave={onEditTimes!}
-                  onDone={(saved) => {
-                    setEditingTimes(false);
-                    if (saved) setHistoryVersion((v) => v + 1);
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setEditingTimes(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
-                >
-                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                  {record.checkInTime || record.checkOutTime ? "Edit check-in / check-out" : "Add check-in / check-out"}
-                </button>
-              ))}
+            {editingTimes && canEditTimes ? (
+              <EditTimesForm
+                record={record}
+                onSave={onEditTimes!}
+                onDone={(saved) => {
+                  setEditingTimes(false);
+                  if (saved) setHistoryVersion((v) => v + 1);
+                }}
+              />
+            ) : markingAbsent && canMarkAbsent ? (
+              <MarkAbsentForm
+                record={record}
+                onSave={onMarkAbsent!}
+                onDone={(saved) => {
+                  setMarkingAbsent(false);
+                  if (saved) setHistoryVersion((v) => v + 1);
+                }}
+              />
+            ) : (
+              (canEditTimes || canMarkAbsent) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canEditTimes && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTimes(true)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                      {record.checkInTime || record.checkOutTime ? "Edit check-in / check-out" : "Add check-in / check-out"}
+                    </button>
+                  )}
+                  {canMarkAbsent && (
+                    <button
+                      type="button"
+                      onClick={() => setMarkingAbsent(true)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 px-3 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                      Mark as absent
+                    </button>
+                  )}
+                </div>
+              )
+            )}
 
             <EditHistory entries={history} />
 
