@@ -21,14 +21,17 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const LOCATIONS = ["EagleEye Digital HQ", "Work From Home"] as const;
 
 /**
- * Extra Member Type for leave policies only (not a User Management member type): a Permanent member
- * whose profile Location is "Work From Home". See checkEligibility in features/leave/leave-rules.ts.
+ * Extra Member Types for leave policies only (not User Management member types): a Permanent member
+ * whose profile Location is "Work From Home" (WFH) or the office, "EagleEye Digital HQ" (WFO).
+ * See checkEligibility in features/leave/leave-rules.ts.
  */
 export const PERMANENT_WFH = "Permanent WFH";
+export const PERMANENT_WFO = "Permanent WFO";
 export const WFH_LOCATION: (typeof LOCATIONS)[number] = "Work From Home";
+export const OFFICE_LOCATION: (typeof LOCATIONS)[number] = "EagleEye Digital HQ";
 
 /** Member Type options in the leave policy wizard. */
-export const LEAVE_MEMBER_TYPES = [...EMPLOYMENT_TYPES, PERMANENT_WFH] as const;
+export const LEAVE_MEMBER_TYPES = [...EMPLOYMENT_TYPES, PERMANENT_WFO, PERMANENT_WFH] as const;
 
 export const GENDERS = ["Male", "Female", "Other"] as const;
 export const MARITAL_STATUSES = ["Single", "Married"] as const;

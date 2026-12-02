@@ -156,8 +156,13 @@ function EditTimesForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Checked in right now: leaving check-out empty keeps them checked in; filling it checks them out.
+  const live = record.status === "WORKING_NOW";
+
   const save = async () => {
-    if (!checkIn || !checkOut) return setError("Enter both check-in and check-out times.");
+    // Either time can be empty (= none recorded for that side), but not both.
+    if (!checkIn && !checkOut) return setError("Enter a check-in or a check-out time.");
+    if (live && !checkIn) return setError("They're checked in right now — keep a check-in time.");
     setSaving(true);
     setError(null);
     const err = await onSave(record, { checkInTime: checkIn, checkOutTime: checkOut, note });
@@ -182,7 +187,7 @@ function EditTimesForm({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="edit-times-in" className="mb-1.5 block text-xs font-semibold text-foreground">
-              Check-in <span className="text-rose-500">*</span>
+              Check-in
             </label>
             <div className="relative">
               <Clock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -198,7 +203,7 @@ function EditTimesForm({
           </div>
           <div>
             <label htmlFor="edit-times-out" className="mb-1.5 block text-xs font-semibold text-foreground">
-              Check-out <span className="text-rose-500">*</span>
+              Check-out
             </label>
             <div className="relative">
               <Clock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -213,6 +218,11 @@ function EditTimesForm({
             </div>
           </div>
         </div>
+        <p className="-mt-2 text-xs text-muted-foreground">
+          {live
+            ? "They're checked in now. Leave check-out empty to keep them checked in, or enter one to check them out at that time."
+            : "Change either time, or both. Leave a time empty if there isn't one."}
+        </p>
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
@@ -387,14 +397,13 @@ export function AttendanceDetailsDrawer({
   const isFullLeave = record.status === "ON_LEAVE";
   const isHalfDay = record.status === "HALF_DAY_LEAVE";
   const isEarlyLeave = record.status === "EARLY_LEAVE";
-  const isWorkingNow = record.status === "WORKING_NOW";
   const isPresent = record.status === "PRESENT";
   const isActionRequired = record.status === "ACTION_REQUIRED";
   const isHoliday = record.status === "HOLIDAY";
   const isHolidayWork = isHoliday && (Boolean(record.checkInTime) || Boolean(record.checkOutTime) || record.compensatoryWork?.isHolidayWork);
 
-  // Not while the member is checked in (edit after they check out), and not for a future day.
-  const canEditTimes = Boolean(onEditTimes) && !isWorkingNow && record.date <= istDateKey();
+  // Any past day or today — also while the member is checked in — but not a future day.
+  const canEditTimes = Boolean(onEditTimes) && record.date <= istDateKey();
 
   const missingType = record.actionRequiredType || (!record.checkInTime && !record.checkOutTime ? "MISSING_BOTH" : !record.checkInTime ? "MISSING_CHECKIN" : "MISSING_CHECKOUT");
 

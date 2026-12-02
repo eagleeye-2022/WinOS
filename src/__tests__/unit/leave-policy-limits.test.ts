@@ -78,6 +78,13 @@ describe("checkEligibility", () => {
     expect(checkEligibility(wfh, emp({ location: null }), "2026-10-29")).toMatch(/Permanent WFH/);
     expect(checkEligibility(wfh, emp({ employmentType: "Intern", location: "Work From Home" }), "2026-10-29")).toMatch(/Permanent WFH/);
   });
+  it("'Permanent WFO' is only for Permanent members whose profile Location is the office", () => {
+    const wfo = eligibility({ employmentTypes: ["Permanent WFO"] });
+    expect(checkEligibility(wfo, emp({ location: "EagleEye Digital HQ" }), "2026-10-29")).toBeNull();
+    expect(checkEligibility(wfo, emp({ location: "Work From Home" }), "2026-10-29")).toMatch(/Permanent WFO/);
+    expect(checkEligibility(wfo, emp({ location: null }), "2026-10-29")).toMatch(/Permanent WFO/);
+    expect(checkEligibility(wfo, emp({ employmentType: "Intern", location: "EagleEye Digital HQ" }), "2026-10-29")).toMatch(/Permanent WFO/);
+  });
   it("a member whose employment type / department isn't set gets every leave type", () => {
     expect(checkEligibility(eligibility({ departments: ["HR"] }), emp({ department: null }), "2026-10-29")).toBeNull();
     expect(checkEligibility(eligibility({ employmentTypes: ["Intern"] }), emp({ employmentType: null }), "2026-10-29")).toBeNull();
