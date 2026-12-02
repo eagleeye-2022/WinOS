@@ -8,6 +8,8 @@ import {
   Edit2,
   Calendar,
   Cloud,
+  Loader2,
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Info,
@@ -529,24 +531,8 @@ export function CreateLeaveTypeWizard({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleNext = async () => {
-    if (step1Error && (currentStep === 1 || currentStep === 6)) {
-      setSubmitError(step1Error);
-      setCurrentStep(1);
-      return;
-    }
-    setSubmitError(null);
-    if (currentStep < 6) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      setIsSubmitting(true);
-      setSubmitError(null);
-      // Same payload either way: edit saves over the existing type, create adds a new one.
-      const save = (payload: Parameters<typeof createLeaveTypeAction>[0]) =>
-        editId ? updateLeaveTypeAction(editId, payload) : createLeaveTypeAction(payload);
-      try {
-        unwrap(
-          await save({
+  // Everything the wizard saves — the same for create and edit (edit also autosaves it, below).
+  const payload: Parameters<typeof createLeaveTypeAction>[0] = {
             name: leaveTypeName.trim(),
             code: normalizedCode,
             description: description.trim() || undefined,
@@ -602,8 +588,82 @@ export function CreateLeaveTypeWizard({
             allowAdminApplyOnBehalf,
             employeeVisibility: VISIBILITY_MAP[employeeVisibility] ?? "COMPLETE_LEAVE_SUMMARY",
             balanceDisplayPref: BALANCE_DISPLAY_MAP[balanceDisplayPreference] ?? "LEAVE_REQUEST_START_DATE",
-          })
-        );
+  };
+  const payloadKey = JSON.stringify(payload);
+
+  // ── Edit mode: autosave ──────────────────────────────────────────────────────
+  // Every change is saved to the leave type ~0.8s after the last edit — no Save button. The settings
+  // as loaded are the baseline (nothing is saved just for opening). Saves run one after another so an
+  // older one can never land after a newer one. Step 1 problems (name, code, dates) hold the save.
+  const [autosave, setAutosave] = useState<{ state: "idle" | "saving" | "saved" | "error"; message?: string }>({ state: "idle" });
+  const savedKeyRef = useRef<string | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  /** JSON of the newest settings on screen — only that one's save result is shown. */
+  const latestKeyRef = useRef(payloadKey);
+  useEffect(() => {
+    latestKeyRef.current = payloadKey;
+  }, [payloadKey]);
+  /** Queues a save of the settings whose JSON is `key` (plain JSON values); resolves once done. */
+  const queueSave = (id: string, key: string) => {
+    setAutosave({ state: "saving" });
+    saveQueueRef.current = saveQueueRef.current.then(async () => {
+      if (savedKeyRef.current === key) {
+        if (latestKeyRef.current === key) setAutosave({ state: "saved" });
+        return;
+      }
+      try {
+        unwrap(await updateLeaveTypeAction(id, JSON.parse(key)));
+        savedKeyRef.current = key;
+        if (latestKeyRef.current === key) setAutosave({ state: "saved" });
+      } catch (err) {
+        setAutosave({ state: "error", message: `Not saved — ${errorMessage(err, "couldn't save the change.")}` });
+      }
+    });
+    return saveQueueRef.current;
+  };
+  useEffect(() => {
+    if (!editId || isLoadingEdit || loadError) return;
+    if (savedKeyRef.current === null) {
+      savedKeyRef.current = payloadKey;
+      return;
+    }
+    if (savedKeyRef.current === payloadKey) {
+      setAutosave((s) => (s.state === "error" ? { state: "saved" } : s));
+      return;
+    }
+    if (step1Error) {
+      setAutosave({ state: "error", message: `Not saved — ${step1Error}` });
+      return;
+    }
+    const timer = setTimeout(() => void queueSave(editId, payloadKey), 800);
+    return () => clearTimeout(timer);
+  }, [editId, isLoadingEdit, loadError, payloadKey, step1Error]);
+
+  const handleNext = async () => {
+    if (step1Error && (currentStep === 1 || currentStep === 6)) {
+      setSubmitError(step1Error);
+      setCurrentStep(1);
+      return;
+    }
+    setSubmitError(null);
+    if (currentStep < 6) {
+      setCurrentStep(currentStep + 1);
+    } else if (editId) {
+      // Edit autosaves; Done saves a change still waiting for its timer, then goes back.
+      setIsSubmitting(true);
+      await (savedKeyRef.current === payloadKey ? saveQueueRef.current : queueSave(editId, payloadKey));
+      setIsSubmitting(false);
+      if (savedKeyRef.current !== payloadKey) {
+        setSubmitError("The latest change couldn't be saved — see the message next to the buttons, fix it and try again.");
+        return;
+      }
+      if (onSuccess) onSuccess();
+      else router.push(ROUTES.pulseTeamLeavePolicy);
+    } else {
+      setIsSubmitting(true);
+      setSubmitError(null);
+      try {
+        unwrap(await createLeaveTypeAction(payload));
 
         if (onSuccess) {
           onSuccess();
@@ -1234,8 +1294,8 @@ export function CreateLeaveTypeWizard({
                   <SelectContent>
                     {/* The value stays "All Employment Types" — the wizard's "no restriction" marker. */}
                     <SelectItem value="All Employment Types">All Member Types</SelectItem>
-                    {/* A member's Member Type in User Management, plus "Permanent WFH"
-                        (Permanent + profile Location = Work From Home). */}
+                    {/* A member's Member Type in User Management, plus "Permanent WFO" / "Permanent WFH"
+                        (Permanent + profile Location = EagleEye Digital HQ / Work From Home). */}
                     {LEAVE_MEMBER_TYPES.map((t) => (
                       <SelectItem key={t} value={t}>
                         {t}
@@ -2141,10 +2201,38 @@ export function CreateLeaveTypeWizard({
           <span>Back</span>
         </Button>
 
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-          <Cloud className="w-4 h-4 text-blue-500" />
-          <span>Draft saved just now</span>
-        </div>
+        {isEdit ? (
+          // Edit autosaves every change — this says where the latest one is.
+          <div
+            aria-live="polite"
+            className={cn(
+              "flex min-w-0 items-center gap-1.5 text-xs font-medium",
+              autosave.state === "error" ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"
+            )}
+          >
+            {autosave.state === "saving" ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin text-blue-500" />
+            ) : autosave.state === "error" ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <Cloud className="w-4 h-4 shrink-0 text-blue-500" />
+            )}
+            <span className="truncate">
+              {autosave.state === "saving"
+                ? "Saving…"
+                : autosave.state === "error"
+                ? autosave.message
+                : autosave.state === "saved"
+                ? "All changes saved"
+                : "Changes save automatically"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
+            <Cloud className="w-4 h-4 text-blue-500" />
+            <span>Draft saved just now</span>
+          </div>
+        )}
 
         <Button
           type="button"
@@ -2153,14 +2241,17 @@ export function CreateLeaveTypeWizard({
           className="h-10 px-8 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 gap-1.5"
         >
           <span>
-            {isSubmitting
-              ? isEdit
+            {isEdit
+              ? // Edit autosaves — these buttons only move between steps.
+                isSubmitting
                 ? "Saving..."
-                : "Creating..."
+                : currentStep === 6
+                ? "Done"
+                : "Next"
+              : isSubmitting
+              ? "Creating..."
               : currentStep === 6
-              ? isEdit
-                ? "Save Changes"
-                : "Review & Create"
+              ? "Review & Create"
               : "Save & Next"}
           </span>
           <ArrowRight className="w-3.5 h-3.5" />

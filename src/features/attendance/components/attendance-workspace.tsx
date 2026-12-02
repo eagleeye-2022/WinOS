@@ -23,7 +23,7 @@ import { AttendanceWeekView } from "./attendance-week-view";
 import { AttendanceMonthView } from "./attendance-month-view";
 import { MonthlySummaryCard } from "./monthly-summary-card";
 import { ActionRequiredSection } from "./action-required-section";
-import { AttendanceDetailsDrawer } from "./attendance-details-drawer";
+import { AttendanceDetailsDrawer, type EditAttendanceTimes } from "./attendance-details-drawer";
 import { RegularizeAttendanceModal } from "./regularize-attendance-modal";
 import { ApplyLeaveModal } from "./apply-leave-modal";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
@@ -35,7 +35,7 @@ import { RegularizeAttendanceFormPage } from "./regularize-attendance-form-page"
 import { TeamAttendanceView } from "./team-attendance-view";
 import { EmployeeAttendanceView } from "./employee-attendance-view";
 import { getMyAttendanceData } from "../queries/attendance-queries";
-import { checkInAction, checkOutAction } from "../actions/attendance-actions";
+import { checkInAction, checkOutAction, editAttendanceTimesAction } from "../actions/attendance-actions";
 import {
   MONTH_NAMES,
   addDaysToKey,
@@ -50,6 +50,7 @@ import { PulsePage, PulseStickyTabs, PulseTabs } from "@/components/pulse/pulse-
 import { usePulseCrumbs } from "@/components/pulse/pulse-breadcrumbs";
 import { useModuleViewState, useUrlState, usePageViewState, usePathTab } from "@/lib/navigation/use-url-state";
 import { ROUTES } from "@/constants/routes";
+import { toast } from "@/components/shared/toast";
 
 type MainTab = "my-attendance" | "team-attendance" | "regularization";
 const MAIN_TABS = ["my-attendance", "team-attendance", "regularization"] as const;
@@ -177,6 +178,8 @@ export function AttendanceWorkspace({
         setActionItems(data.actionRequired);
         setMonthlySummary(data.summary);
         setTodayKey(data.todayKey);
+        // The open drawer shows the reloaded day (e.g. times a manager just edited).
+        setSelectedRecordForDrawer((open) => (open && map[open.date] ? map[open.date] : open));
       } catch (err) {
         console.error("Failed to load attendance records:", err);
       } finally {
@@ -189,6 +192,21 @@ export function AttendanceWorkspace({
     fetchAttendance();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMonthIndex, currentYear]);
+
+  // Managers can correct their own day's check-in / check-out (drawer → Edit times).
+  const handleEditOwnTimes = async (record: AttendanceRecord, values: EditAttendanceTimes): Promise<string | null> => {
+    if (!currentUserId) return "Couldn't tell who you are — reload the page and try again.";
+    try {
+      const res = await editAttendanceTimesAction({ userId: currentUserId, date: record.date, ...values });
+      if (!res.success) return res.message;
+      toast.success("Attendance times updated");
+      fetchAttendance();
+      return null;
+    } catch (err) {
+      console.error("Failed to edit attendance times:", err);
+      return "Couldn't save the times — please try again.";
+    }
+  };
 
   useEffect(() => {
     if (!canManage && activeTab === "team-attendance") setActiveTab("my-attendance");
@@ -575,6 +593,8 @@ export function AttendanceWorkspace({
           onRegularize={handleRegularizeDay}
           onApplyLeave={handleApplyLeaveDay}
           onRequestCompOff={handleRequestCompOff}
+          onEditTimes={canManage && currentUserId ? handleEditOwnTimes : undefined}
+          historyUserId={currentUserId}
         />
 
         {/* Regularize Modal */}

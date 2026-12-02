@@ -276,7 +276,8 @@ export function AppSidebar({
         { label: "My DSM", href: ROUTES.dsmMy, icon: User },
         { label: "My Reporting", href: ROUTES.dsrMy, icon: ClipboardList },
         // Who has finished today's DSMB (each person's own SOP checklist).
-        { label: "DSMB Status", href: ROUTES.dsmDsmb, icon: CheckSquare },
+        // Hidden from the sidebar for now; the /dsm/dsmb page still works by URL.
+        // { label: "DSMB Status", href: ROUTES.dsmDsmb, icon: CheckSquare },
         { label: "iNotes", href: iNotesHref, icon: FileText },
         { label: "Calendar", href: ROUTES.calendar, icon: Calendar },
         { label: "Blockers ", href: ROUTES.blockers, icon: AlertCircle },

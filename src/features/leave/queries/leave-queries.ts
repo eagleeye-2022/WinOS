@@ -885,7 +885,8 @@ export async function getHolidaysAction(year = Number(istDateKey().slice(0, 4)))
 
 export async function getEmployeesForAdjustmentAction() {
   const { viewer, scope } = await requireLeaveManager();
-  const year = Number(istDateKey().slice(0, 4));
+  const todayKey = istDateKey();
+  const year = Number(todayKey.slice(0, 4));
   const [users, allLeaveTypes] = await Promise.all([
     db.user.findMany({
       // Nobody adjusts their own balance; project clients don't take leave.
@@ -903,6 +904,12 @@ export async function getEmployeesForAdjustmentAction() {
         department: true,
         title: true,
         image: true,
+        // Eligibility facts — same filter as the person's Leave Summary.
+        employmentType: true,
+        location: true,
+        profileRole: true,
+        dateOfJoining: true,
+        dateOfConfirmation: true,
         userLeaveBalances: {
           where: { year },
           include: { leaveType: true },
@@ -913,10 +920,15 @@ export async function getEmployeesForAdjustmentAction() {
     db.leaveType.findMany({ where: { isActive: true } }).then((ts) => ts.sort(compareLeaveTypes)),
   ]);
 
-  return users.map((u) => {
+  return Promise.all(users.map(async (u) => {
     const balanceMap = new Map(u.userLeaveBalances.map((b) => [b.leaveTypeId, b]));
 
-    const balances = allLeaveTypes.map((t) => {
+    // `available` is exactly what the person's Leave Summary shows and what they can apply for
+    // (effectiveAvailable: monthly / quarterly accrual so far, minus booked AND pending days, comp-off
+    // credits that haven't expired) — not the raw full-year row total. Only the leave types that
+    // apply to them are listed, as in the summary. (Comp-off rows read their credits; others are pure.)
+    const types = allLeaveTypes.filter((t) => checkEligibility(t, u, todayKey) === null);
+    const balances = await Promise.all(types.map(async (t) => {
       const b = balanceMap.get(t.id);
       if (b) {
         return {
@@ -927,11 +939,12 @@ export async function getEmployeesForAdjustmentAction() {
           allocated: b.allocatedDays,
           booked: b.bookedDays,
           adjusted: b.adjustedDays,
-          available: b.allocatedDays + b.carriedForward + b.adjustedDays - b.bookedDays,
+          available: await effectiveAvailable(db, { userId: u.id, type: t, balance: b, onKey: todayKey }),
           unit: "Days",
         };
       }
-      // No row yet: adjusting opens one with the yearly entitlement (comp-off starts at 0).
+      // No row yet: adjusting opens one with the yearly entitlement (comp-off starts at 0); what's
+      // available is the accrued part, as in the summary.
       const opening = t.code === "COMP" ? 0 : t.annualEntitlement;
       return {
         id: `virtual-${t.id}`,
@@ -941,10 +954,10 @@ export async function getEmployeesForAdjustmentAction() {
         allocated: opening,
         booked: 0,
         adjusted: 0,
-        available: opening,
+        available: t.code === "COMP" ? 0 : accruedAllocation(t.allocationFrequency, opening, t.annualEntitlement, todayKey),
         unit: "Days",
       };
-    });
+    }));
 
     return {
       id: u.id,
@@ -955,7 +968,7 @@ export async function getEmployeesForAdjustmentAction() {
       avatarUrl: u.image || undefined,
       balances,
     };
-  });
+  }));
 }
 
 // ── 7. GET SINGLE LEAVE REQUEST DETAILS BY ID ────────────────────────────────

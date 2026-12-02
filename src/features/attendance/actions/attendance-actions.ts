@@ -19,6 +19,7 @@ import {
   istTimeString,
   leaveFractionOnDay,
   normalizeTime,
+  parseTime12h,
   workedMinutesBetween,
 } from "../utils";
 
@@ -538,9 +539,8 @@ export async function reviewRegularizationAction(payload: {
 
   const current = await db.attendanceRegularization.findUnique({ where: { id: payload.requestId } });
   if (!current) return fail("Regularization request not found.");
-  if (isSelfAction(reviewer, current.userId)) {
-    return fail("You can't review your own regularization — another manager or an admin has to.");
-  }
+  // A manager may review their own regularization too (Dec 2026: managers correct their own
+  // attendance); canManageUser is true for their own id.
   if (!(await canManageUser(reviewer, current.userId))) {
     return fail("Only this person's reporting manager (or an admin) can review it.");
   }
@@ -587,10 +587,12 @@ const MANAGER_EDIT_SOURCE = "Edited by manager";
 
 /**
  * A manager (or admin) sets a team member's check-in / check-out time for a day directly — no
- * request/approval step. A note saying why is optional. Worked time is recalculated from the two
- * times, the day is marked present, the edit is added to the day's history (AttendanceEdit) and the
- * member is notified with the old and new times and the note. Not for their own attendance, not while
- * the member is checked in (edit after they check out), and not for a future date.
+ * request/approval step. Either time may be left empty (at least one is needed); a note saying why is
+ * optional. Worked time is recalculated from the two times, the edit is added to the day's history
+ * (AttendanceEdit — an empty side is stored as "") and the member is notified with the old and new
+ * times and the note. Allowed while the member is checked in: without a check-out they stay checked
+ * in (a new check-in shifts their live timer), with one they're checked out at that time. A manager
+ * may edit their own attendance too. Not for a future date, and today's times can't be later than now.
  */
 export async function editAttendanceTimesAction(payload: {
   userId: string;
@@ -604,9 +606,8 @@ export async function editAttendanceTimesAction(payload: {
   const actor = await currentUser();
   if (!actor) return fail("Unauthorized");
   if (!canManageAttendance(actor)) return fail("Only managers can edit attendance times.");
-  if (isSelfAction(actor, payload.userId)) {
-    return fail("You can't edit your own attendance — another manager or an admin has to.");
-  }
+  // Managers may correct their own attendance too (product decision, Dec 2026); canManageUser is
+  // true for their own id. Every edit is still kept in the day's history.
   if (!(await canManageUser(actor, payload.userId))) {
     return fail("You can only edit attendance for people in your team.");
   }
@@ -616,11 +617,21 @@ export async function editAttendanceTimesAction(payload: {
   if (!date) return fail("Pick a valid attendance date.");
   if (key > istDateKey()) return fail("You can't edit a future date.");
 
-  const checkIn = normalizeTime(payload.checkInTime);
-  const checkOut = normalizeTime(payload.checkOutTime);
-  if (!checkIn || !checkOut) return fail("Enter both check-in and check-out times.");
-  const worked = workedMinutesBetween(checkIn, checkOut);
-  if (!worked) return fail("Check-out must be after check-in.");
+  // Either time can be left empty (= no time recorded for that side); at least one is needed.
+  const rawIn = (payload.checkInTime || "").trim();
+  const rawOut = (payload.checkOutTime || "").trim();
+  const checkIn = rawIn ? normalizeTime(rawIn) : null;
+  const checkOut = rawOut ? normalizeTime(rawOut) : null;
+  if (rawIn && !checkIn) return fail("Enter the check-in as e.g. 09:30 AM.");
+  if (rawOut && !checkOut) return fail("Enter the check-out as e.g. 06:30 PM.");
+  if (!checkIn && !checkOut) return fail("Enter a check-in or a check-out time.");
+  const worked = checkIn && checkOut ? workedMinutesBetween(checkIn, checkOut) : null;
+  if (checkIn && checkOut && !worked) return fail("Check-out must be after check-in.");
+  if (key === istDateKey()) {
+    const nowMins = parseTime12h(istTimeString())!;
+    if (checkIn && parseTime12h(checkIn)! > nowMins) return fail("Check-in can't be later than now.");
+    if (checkOut && parseTime12h(checkOut)! > nowMins) return fail("Check-out can't be later than now.");
+  }
 
   const note = (payload.note || "").trim();
   if (note.length > EDIT_NOTE_MAX) return fail(`Note must be under ${EDIT_NOTE_MAX} characters.`);
@@ -630,39 +641,62 @@ export async function editAttendanceTimesAction(payload: {
     db.dailyAttendance.findUnique({ where: { userId_date: { userId: payload.userId, date } } }),
   ]);
   if (!target?.isActive) return fail("Team member not found.");
-  if (existing?.isLive) {
-    return fail("They're checked in right now — edit the times after they check out.");
-  }
-  if (existing?.checkInTime === checkIn && existing?.checkOutTime === checkOut) {
+  if ((existing?.checkInTime ?? null) === checkIn && (existing?.checkOutTime ?? null) === checkOut) {
     return fail("Those are already the recorded times.");
   }
 
-  const inChanged = existing?.checkInTime !== checkIn;
-  const outChanged = existing?.checkOutTime !== checkOut;
+  const inChanged = (existing?.checkInTime ?? null) !== checkIn;
+  const outChanged = (existing?.checkOutTime ?? null) !== checkOut;
+
+  // Checked in right now: with no check-out they stay checked in — a new check-in time moves the start
+  // of their live timer by the same amount, so breaks between earlier sessions are kept. A check-out
+  // ends the live session at that time, like checking out.
+  const staysLive = Boolean(existing?.isLive) && !checkOut;
+  if (staysLive && !checkIn) return fail("They're checked in right now — keep a check-in time.");
+  let live: { liveSince: Date; workedMinutes: number } | null = null;
+  if (staysLive) {
+    let banked = existing!.workedMinutes || 0;
+    let since = existing!.liveSince ?? new Date();
+    const oldMins = parseTime12h(existing!.checkInTime);
+    const newMins = parseTime12h(checkIn);
+    if (inChanged && oldMins !== null && newMins !== null) {
+      since = new Date(since.getTime() + (newMins - oldMins) * 60_000);
+      const now = new Date();
+      if (since > now) {
+        // Later than the live session's start: take the rest out of the earlier sessions' time.
+        banked = Math.max(0, banked - Math.ceil((since.getTime() - now.getTime()) / 60_000));
+        since = now;
+      }
+    }
+    live = { liveSince: since, workedMinutes: banked };
+  }
+
+  // Status follows the times when the day is read (resolveDay); this is just the stored hint.
+  const status = staysLive ? "WORKING_NOW" : "PRESENT";
   await db.dailyAttendance.upsert({
     where: { userId_date: { userId: payload.userId, date } },
     create: {
       userId: payload.userId,
       date,
-      status: "PRESENT",
+      status,
       checkInTime: checkIn,
       checkOutTime: checkOut,
-      checkInSource: MANAGER_EDIT_SOURCE,
-      checkOutSource: MANAGER_EDIT_SOURCE,
+      checkInSource: checkIn ? MANAGER_EDIT_SOURCE : null,
+      checkOutSource: checkOut ? MANAGER_EDIT_SOURCE : null,
       workMode: "OFFICE",
-      workedMinutes: worked,
+      workedMinutes: worked ?? 0,
       isLive: false,
     },
     update: {
-      status: "PRESENT",
+      status,
       checkInTime: checkIn,
       checkOutTime: checkOut,
       // Only the side that changed is marked as edited; the other keeps its original source.
-      ...(inChanged && { checkInSource: MANAGER_EDIT_SOURCE }),
-      ...(outChanged && { checkOutSource: MANAGER_EDIT_SOURCE }),
-      workedMinutes: worked,
-      isLive: false,
-      liveSince: null,
+      ...(inChanged && { checkInSource: checkIn ? MANAGER_EDIT_SOURCE : null }),
+      ...(outChanged && { checkOutSource: checkOut ? MANAGER_EDIT_SOURCE : null }),
+      ...(live
+        ? { isLive: true, liveSince: live.liveSince, workedMinutes: live.workedMinutes }
+        : { isLive: false, liveSince: null, workedMinutes: worked ?? 0 }),
       actionRequiredType: null,
       actionRequiredReason: null,
     },
@@ -678,8 +712,9 @@ export async function editAttendanceTimesAction(payload: {
         date,
         oldCheckIn: existing?.checkInTime ?? null,
         oldCheckOut: existing?.checkOutTime ?? null,
-        newCheckIn: checkIn,
-        newCheckOut: checkOut,
+        // Required columns: an empty side is stored as "" (shown as "—").
+        newCheckIn: checkIn ?? "",
+        newCheckOut: checkOut ?? "",
         note: note || null,
         editedById: actor.id,
         editedByName: actor.name || "Manager",
@@ -693,11 +728,12 @@ export async function editAttendanceTimesAction(payload: {
   const before = existing?.checkInTime || existing?.checkOutTime
     ? `${existing?.checkInTime || "—"} – ${existing?.checkOutTime || "—"}`
     : "no times recorded";
-  await notify(actor.id, [
+  // A manager correcting their own day isn't told about it.
+  if (!isSelfAction(actor, payload.userId)) await notify(actor.id, [
     {
       userId: payload.userId,
       title: "Attendance times edited",
-      message: `${actor.name || "Your manager"} changed your attendance for ${day} from ${before} to ${checkIn} – ${checkOut}.${note ? ` Note: “${note}”` : ""}`,
+      message: `${actor.name || "Your manager"} changed your attendance for ${day} from ${before} to ${checkIn || "—"} – ${checkOut || "—"}.${note ? ` Note: “${note}”` : ""}`,
     },
   ], { link: ROUTES.pulseAttendance });
 

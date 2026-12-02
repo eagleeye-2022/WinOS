@@ -2,7 +2,7 @@
 // DB-free (dates are "YYYY-MM-DD" keys) so they can be unit-tested.
 
 import { addDaysToKey, dateFromKey, isWeekendKey } from "@/features/attendance/utils";
-import { PERMANENT_WFH, WFH_LOCATION } from "@/features/users/constants";
+import { OFFICE_LOCATION, PERMANENT_WFH, PERMANENT_WFO, WFH_LOCATION } from "@/features/users/constants";
 
 export type LeaveDurationType = "FULL_DAY" | "HALF_DAY" | "EARLY_LEAVE" | "QUARTER_DAY" | "HOURLY";
 type Unit = "DAYS" | "WEEKS" | "MONTHS" | "YEARS" | "HOURS";
@@ -314,14 +314,17 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /**
  * Whether the member matches one Member Type of a leave policy. "Permanent WFH" = a Permanent member
  * whose profile Location is Work From Home — no location set, or HQ, doesn't match (product decision,
- * Nov 2026: WFH policies are only seen by WFH members). Other types match the employment type.
+ * Nov 2026: WFH policies are only seen by WFH members). "Permanent WFO" is the same for the office
+ * (Location = EagleEye Digital HQ; no location or WFH doesn't match — Dec 2026: WFO policies are only
+ * seen by members working from the office). Other types match the employment type.
  */
 function matchesMemberType(policyType: string, emp: EmployeeFacts): boolean {
-  if (same(policyType, PERMANENT_WFH)) {
-    const isWfh = !!emp.location && same(emp.location, WFH_LOCATION);
+  const permanentAt = (location: string) =>
+    !!emp.location && same(emp.location, location) &&
     // As for every member type, an unset employment type doesn't block.
-    return isWfh && (!emp.employmentType || same(emp.employmentType, "Permanent"));
-  }
+    (!emp.employmentType || same(emp.employmentType, "Permanent"));
+  if (same(policyType, PERMANENT_WFH)) return permanentAt(WFH_LOCATION);
+  if (same(policyType, PERMANENT_WFO)) return permanentAt(OFFICE_LOCATION);
   return !emp.employmentType || same(policyType, emp.employmentType);
 }
 

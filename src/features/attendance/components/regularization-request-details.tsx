@@ -48,8 +48,8 @@ export function RegularizationRequestDetails({
   const [approvalNote, setApprovalNote] = useState<string | undefined>();
 
   const isOwn = request.employee.id === currentUserId;
-  // Managers review other people's requests — never their own (the server refuses that too).
-  const showReview = canReview && !isOwn;
+  // Managers review requests — their own too (Dec 2026: managers can correct their own attendance).
+  const showReview = canReview;
 
   const run = async (action: () => Promise<{ success: boolean; message?: string }>, onOk: () => void) => {
     setIsProcessing(true);
@@ -150,7 +150,7 @@ export function RegularizationRequestDetails({
             </div>
           </div>
 
-          {/* Owner can withdraw; a manager reviews other people's requests */}
+          {/* Owner can withdraw; a manager reviews requests (their own too) */}
           {showActions && (
             <div className="flex flex-wrap items-center gap-2">
               {isOwn && (
