@@ -539,9 +539,8 @@ export async function reviewRegularizationAction(payload: {
 
   const current = await db.attendanceRegularization.findUnique({ where: { id: payload.requestId } });
   if (!current) return fail("Regularization request not found.");
-  if (isSelfAction(reviewer, current.userId)) {
-    return fail("You can't review your own regularization — another manager or an admin has to.");
-  }
+  // A manager may review their own regularization too (Dec 2026: managers correct their own
+  // attendance); canManageUser is true for their own id.
   if (!(await canManageUser(reviewer, current.userId))) {
     return fail("Only this person's reporting manager (or an admin) can review it.");
   }
@@ -592,8 +591,8 @@ const MANAGER_EDIT_SOURCE = "Edited by manager";
  * optional. Worked time is recalculated from the two times, the edit is added to the day's history
  * (AttendanceEdit — an empty side is stored as "") and the member is notified with the old and new
  * times and the note. Allowed while the member is checked in: without a check-out they stay checked
- * in (a new check-in shifts their live timer), with one they're checked out at that time. Not for
- * their own attendance, not for a future date, and today's times can't be later than now.
+ * in (a new check-in shifts their live timer), with one they're checked out at that time. A manager
+ * may edit their own attendance too. Not for a future date, and today's times can't be later than now.
  */
 export async function editAttendanceTimesAction(payload: {
   userId: string;
@@ -607,9 +606,8 @@ export async function editAttendanceTimesAction(payload: {
   const actor = await currentUser();
   if (!actor) return fail("Unauthorized");
   if (!canManageAttendance(actor)) return fail("Only managers can edit attendance times.");
-  if (isSelfAction(actor, payload.userId)) {
-    return fail("You can't edit your own attendance — another manager or an admin has to.");
-  }
+  // Managers may correct their own attendance too (product decision, Dec 2026); canManageUser is
+  // true for their own id. Every edit is still kept in the day's history.
   if (!(await canManageUser(actor, payload.userId))) {
     return fail("You can only edit attendance for people in your team.");
   }
@@ -730,7 +728,8 @@ export async function editAttendanceTimesAction(payload: {
   const before = existing?.checkInTime || existing?.checkOutTime
     ? `${existing?.checkInTime || "—"} – ${existing?.checkOutTime || "—"}`
     : "no times recorded";
-  await notify(actor.id, [
+  // A manager correcting their own day isn't told about it.
+  if (!isSelfAction(actor, payload.userId)) await notify(actor.id, [
     {
       userId: payload.userId,
       title: "Attendance times edited",
