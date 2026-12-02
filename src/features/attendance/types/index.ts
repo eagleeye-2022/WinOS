@@ -68,6 +68,8 @@ export interface AttendanceRecord {
   liveSince?: string;
   actionRequiredType?: ActionRequiredType;
   actionRequiredReason?: string;
+  /** A manager marked this working day absent (markAttendanceAbsentAction). */
+  markedAbsent?: boolean;
   leaveInfo?: {
     leaveType: string;
     duration: "Full Day" | "Half Day";

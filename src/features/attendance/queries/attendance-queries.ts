@@ -125,6 +125,10 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
     liveSince: resolved.status === "WORKING_NOW" && att?.liveSince ? att.liveSince.toISOString() : undefined,
     actionRequiredType: resolved.action?.type,
     actionRequiredReason: resolved.action?.issue ?? resolved.note,
+    markedAbsent:
+      resolved.isWorkingDay && resolved.status !== "ON_LEAVE" && att?.status === "ABSENT" && !att.checkInTime && !att.checkOutTime
+        ? true
+        : undefined,
     leaveInfo: leave
       ? {
           leaveType: leave.leaveType.name,

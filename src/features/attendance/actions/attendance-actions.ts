@@ -741,6 +741,117 @@ export async function editAttendanceTimesAction(payload: {
   return { success: true };
 }
 
+/**
+ * A manager (or admin) marks a working day as absent: the day's check-in / check-out are cleared and
+ * the stored status is ABSENT, which resolveDay shows as "Marked absent" (counted absent, nothing to
+ * regularize). Same team / date rules as editing times; not while the person is checked in, and not on
+ * a weekend, holiday or full-day leave. Adding times again (Edit times, a check-in or an approved
+ * regularization) undoes it. Kept in the day's edit history; the member is notified.
+ */
+export async function markAttendanceAbsentAction(payload: {
+  userId: string;
+  /** "YYYY-MM-DD" */
+  date: string;
+  note?: string;
+}): Promise<ActionResult> {
+  const actor = await currentUser();
+  if (!actor) return fail("Unauthorized");
+  if (!canManageAttendance(actor)) return fail("Only managers can mark attendance.");
+  if (!(await canManageUser(actor, payload.userId))) {
+    return fail("You can only mark attendance for people in your team.");
+  }
+
+  const key = (payload.date || "").trim();
+  const date = dateFromKey(key);
+  if (!date) return fail("Pick a valid attendance date.");
+  if (key > istDateKey()) return fail("You can't mark a future date.");
+
+  const note = (payload.note || "").trim();
+  if (note.length > EDIT_NOTE_MAX) return fail(`Note must be under ${EDIT_NOTE_MAX} characters.`);
+
+  const [target, existing, holiday, fullDayLeave] = await Promise.all([
+    db.user.findUnique({ where: { id: payload.userId }, select: { id: true, isActive: true, saturdaysOff: true } }),
+    db.dailyAttendance.findUnique({ where: { userId_date: { userId: payload.userId, date } } }),
+    db.holiday.findFirst({ where: { date, ...MANDATORY_HOLIDAY }, select: { id: true } }),
+    db.leaveRequest.findFirst({
+      where: {
+        userId: payload.userId,
+        status: "APPROVED",
+        durationType: "FULL_DAY",
+        fromDate: { lte: date },
+        toDate: { gte: date },
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (!target?.isActive) return fail("Team member not found.");
+  if (isWeekendKey(key, target.saturdaysOff) || holiday) return fail("That's not a working day.");
+  if (fullDayLeave) return fail("They're on leave that day — cancel the leave first.");
+  if (existing?.isLive) return fail("They're checked in right now — they need to check out first.");
+  if (existing?.status === "ABSENT" && !existing.checkInTime && !existing.checkOutTime) {
+    return fail("This day is already marked absent.");
+  }
+
+  await db.dailyAttendance.upsert({
+    where: { userId_date: { userId: payload.userId, date } },
+    create: {
+      userId: payload.userId,
+      date,
+      status: "ABSENT",
+      checkInTime: null,
+      checkOutTime: null,
+      checkInSource: null,
+      checkOutSource: null,
+      workedMinutes: 0,
+      isLive: false,
+    },
+    update: {
+      status: "ABSENT",
+      checkInTime: null,
+      checkOutTime: null,
+      checkInSource: null,
+      checkOutSource: null,
+      workedMinutes: 0,
+      isLive: false,
+      liveSince: null,
+      actionRequiredType: null,
+      actionRequiredReason: note ? `Marked absent: ${note}` : "Marked absent",
+    },
+  });
+
+  // History (best-effort, like editAttendanceTimesAction): both sides empty, the note says why.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (db as any).attendanceEdit.create({
+      data: {
+        userId: payload.userId,
+        date,
+        oldCheckIn: existing?.checkInTime ?? null,
+        oldCheckOut: existing?.checkOutTime ?? null,
+        newCheckIn: "",
+        newCheckOut: "",
+        note: note ? `Marked absent — ${note}` : "Marked absent",
+        editedById: actor.id,
+        editedByName: actor.name || "Manager",
+      },
+    });
+  } catch (err) {
+    console.error("[markAttendanceAbsent] Couldn't save the edit history:", err instanceof Error ? err.message : err);
+  }
+
+  const day = key.split("-").reverse().join("/");
+  if (!isSelfAction(actor, payload.userId)) await notify(actor.id, [
+    {
+      userId: payload.userId,
+      title: "Marked absent",
+      message: `${actor.name || "Your manager"} marked you absent for ${day}.${note ? ` Note: “${note}”` : ""}`,
+    },
+  ], { link: ROUTES.pulseAttendance });
+
+  revalidateAttendance();
+  return { success: true };
+}
+
 export type AttendanceEditEntry = {
   id: string;
   oldCheckIn: string | null;

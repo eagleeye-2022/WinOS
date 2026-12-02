@@ -364,6 +364,17 @@ export function resolveDay(input: ResolveDayInput): ResolvedDay {
   const hasIn = Boolean(attendance?.checkInTime);
   const hasOut = Boolean(attendance?.checkOutTime);
 
+  // A manager marked the day absent (markAttendanceAbsentAction): counted absent, nothing to regularize.
+  if (attendance?.status === "ABSENT" && !hasIn && !hasOut) {
+    return {
+      ...base,
+      status: leaveTotal > 0 ? "HALF_DAY_LEAVE" : "ABSENT",
+      present: 0,
+      absent: rest,
+      note: "Marked absent",
+    };
+  }
+
   const pendingReg = regularizationStatus === "PENDING";
   const regNote = pendingReg ? "Regularization pending approval" : undefined;
   const rejectedHint = regularizationStatus === "REJECTED" ? " (regularization rejected)" : "";
