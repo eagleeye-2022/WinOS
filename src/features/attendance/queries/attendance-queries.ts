@@ -19,6 +19,7 @@ import {
   FULL_DAY_NAMES,
   istDateKey,
   isWeekendKey,
+  lateWarningsLeft,
   MONTH_NAMES,
   monthKeys,
   netHours,
@@ -131,6 +132,7 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
       resolved.isWorkingDay && resolved.status !== "ON_LEAVE" && att?.status === "ABSENT" && !att.checkInTime && !att.checkOutTime
         ? true
         : undefined,
+    late: resolved.late ? { ...resolved.late, warningsLeft: lateWarningsLeft(resolved.late.count) } : undefined,
     leaveInfo: leave
       ? {
           leaveType: leave.leaveType.name,
@@ -755,8 +757,10 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
     const unexplainedAbsence = monthDays
       .filter((d) => elapsedSet.has(d.key))
       .reduce((acc, d) => acc + d.resolved.absent, 0);
+    // Late-coming policy: 0.5 day on every 4th late check-in of the month.
+    const lateArrival = monthDays.reduce((acc, d) => acc + (d.resolved.lateLop ?? 0), 0);
 
-    const lossOfPay = Math.round((unpaidLeave + halfDayUnpaid + unexplainedAbsence) * 100) / 100;
+    const lossOfPay = Math.round((unpaidLeave + halfDayUnpaid + unexplainedAbsence + lateArrival) * 100) / 100;
 
     return {
       id: u.id,
@@ -771,7 +775,7 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
       lossOfPayBreakdown: {
         unpaidLeave: Math.round((unpaidLeave + unexplainedAbsence) * 100) / 100,
         halfDayUnpaid: Math.round(halfDayUnpaid * 100) / 100,
-        lateArrival: 0,
+        lateArrival: Math.round(lateArrival * 100) / 100,
       },
     };
   });

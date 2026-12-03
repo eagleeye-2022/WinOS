@@ -299,7 +299,7 @@ export interface ResolveDayInput {
 export interface ResolvedDay {
   status: AttendanceStatus;
   isWorkingDay: boolean;
-  /** Day fractions — present + paidLeave + lopLeave + absent = 1 on a past working day. */
+  /** Day fractions — present + paidLeave + lopLeave + absent (+ lateLop) = 1 on a past working day. */
   present: number;
   paidLeave: number;
   lopLeave: number;
@@ -310,6 +310,108 @@ export interface ResolvedDay {
   note?: string;
   /** Set on days before the employee joined (not a working day, but not a weekend either). */
   beforeJoining?: boolean;
+  /** Late coming (applyLatePolicy): the day's check-in was after LATE_CHECKIN_CUTOFF. */
+  late?: LateMark;
+  /** Loss of pay from the late-coming policy (0.5 on every 4th late coming of the month). */
+  lateLop?: number;
+}
+
+// ── Late coming policy ───────────────────────────────────────────────────────
+// Checking in after 10:05 AM IST on a working day is a late coming. Late comings are counted per
+// calendar month; every 4th one (4th, 8th, …) turns that day into a half day with 0.5 day loss of pay.
+// Not stored anywhere: worked out from the check-in times each time a day is read, so a manager's
+// "Edit times" or an approved regularization with an earlier check-in takes a late mark away.
+// Days with any leave (approved or pending, full or partial) don't count.
+
+export const LATE_CHECKIN_CUTOFF = "10:05 AM";
+/** Every Nth late coming in a month is a half day. */
+export const LATE_HALF_DAY_EVERY = 4;
+/** Loss of pay charged on that half day. */
+export const LATE_HALF_DAY_LOP = 0.5;
+
+export interface LateMark {
+  /** 1-based number of this late coming in its month. */
+  count: number;
+  /** This late coming made the day a half day. */
+  halfDay: boolean;
+  /** "Late coming (4th this month) – checked in at 10:20 AM, after the 10:05 AM cut-off" */
+  reason: string;
+}
+
+const LATE_CUTOFF_MINUTES = parseTime12h(LATE_CHECKIN_CUTOFF)!;
+
+/** A check-in after the cut-off (10:05 AM itself is on time). */
+export function isLateCheckIn(checkInTime: string | null | undefined): boolean {
+  const mins = parseTime12h(checkInTime);
+  return mins !== null && mins > LATE_CUTOFF_MINUTES;
+}
+
+function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${s}`;
+}
+
+/**
+ * After the `count`-th late coming: how many more late comings bring the next half day, that one
+ * included (3 after the 1st, 1 after the 3rd = the next one is the half day; 0 = this one was).
+ */
+export function lateWarningsLeft(count: number): number {
+  return (LATE_HALF_DAY_EVERY - (count % LATE_HALF_DAY_EVERY)) % LATE_HALF_DAY_EVERY;
+}
+
+export function lateReason(count: number, checkInTime: string): string {
+  return `Late coming (${ordinal(count)} this month) – checked in at ${checkInTime}, after the ${LATE_CHECKIN_CUTOFF} cut-off`;
+}
+
+export interface LatePolicyDay {
+  key: string;
+  resolved: ResolvedDay;
+  checkInTime: string | null;
+  /** Any leave (approved or pending) covers the day. */
+  hasLeave: boolean;
+}
+
+/**
+ * Marks late comings on `days` (one person, any order, any span) and charges the half-day penalty.
+ * The count restarts each calendar month, so pass every day from the 1st of the first month for the
+ * counts to be right. Returns new ResolvedDay objects by key; days that aren't late are returned as-is.
+ */
+export function applyLatePolicy(days: LatePolicyDay[]): Map<string, ResolvedDay> {
+  const out = new Map<string, ResolvedDay>();
+  const sorted = [...days].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  let month = "";
+  let count = 0;
+  for (const d of sorted) {
+    const m = d.key.slice(0, 7);
+    if (m !== month) {
+      month = m;
+      count = 0;
+    }
+    const r = d.resolved;
+    const counts =
+      r.isWorkingDay &&
+      !r.beforeJoining &&
+      !d.hasLeave &&
+      r.paidLeave + r.lopLeave === 0 &&
+      d.checkInTime !== null &&
+      isLateCheckIn(d.checkInTime);
+    if (!counts) {
+      out.set(d.key, r);
+      continue;
+    }
+    count += 1;
+    const halfDay = count % LATE_HALF_DAY_EVERY === 0;
+    const late: LateMark = { count, halfDay, reason: lateReason(count, d.checkInTime!) };
+    if (!halfDay) {
+      out.set(d.key, { ...r, late });
+      continue;
+    }
+    // The penalty comes out of the worked part of the day. A day still missing its check-out is
+    // already counted absent, so nothing more is charged until it's regularized.
+    const lateLop = round(Math.min(LATE_HALF_DAY_LOP, r.present));
+    out.set(d.key, { ...r, late, lateLop, present: round(r.present - lateLop) });
+  }
+  return out;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -460,9 +562,9 @@ export function rollupMonth(days: ResolvedDay[]): MonthRollup {
     if (!d.isWorkingDay) continue;
     r.companyWorkingDays += 1;
     if (d.present >= 1) r.presentDays += 1;
-    else if (d.status === "HALF_DAY_LEAVE") r.halfDays += 1;
+    else if (d.status === "HALF_DAY_LEAVE" || d.late?.halfDay) r.halfDays += 1;
     r.paidOffs += d.paidLeave;
-    r.lossOfPay += d.lopLeave;
+    r.lossOfPay += d.lopLeave + (d.lateLop ?? 0);
     r.absentDays += d.absent;
     r.paidDays += d.present + d.paidLeave;
   }

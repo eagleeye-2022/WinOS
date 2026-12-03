@@ -4,6 +4,8 @@
 
 import { db } from "@/lib/db";
 import {
+  addDaysToKey,
+  applyLatePolicy,
   dateFromKey,
   dateKeyFromUtc,
   istDateKey,
@@ -56,13 +58,19 @@ function toSpan(l: LeaveRow): LeaveSpan {
   };
 }
 
-/** Loads everything needed to resolve `[startKey, endKey]` for the given users in four queries. */
+/** "YYYY-MM-01" of a key's month. */
+const monthStartKey = (key: string) => `${key.slice(0, 7)}-01`;
+
+/**
+ * Loads everything needed to resolve `[startKey, endKey]` for the given users in four queries.
+ * Loading starts at the 1st of startKey's month, so the late-coming count (monthly) is always right.
+ */
 export async function loadAttendanceRange(
   userIds: string[],
   startKey: string,
   endKey: string
 ): Promise<AttendanceRange> {
-  const start = dateFromKey(startKey)!;
+  const start = dateFromKey(monthStartKey(startKey))!;
   const endExclusive = dateFromKey(endKey)!;
   endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
@@ -121,10 +129,11 @@ export async function loadAttendanceRange(
   return {
     todayKey,
     daysFor(userId, keys) {
+      if (keys.length === 0) return [];
       const userLeaves = leavesByUser.get(userId) ?? [];
       const joinedKey = joinedKeyByUser.get(userId);
       const saturdaysOff = saturdaysOffByUser.get(userId);
-      return keys.map((key) => {
+      const resolveKey = (key: string): UserDay => {
         const attendance = attMap.get(`${userId}|${key}`) ?? null;
         const holiday = holidayMap.get(key) ?? null;
         const covering = userLeaves.filter((l) => leaveCoversKey(l, key));
@@ -159,7 +168,25 @@ export async function loadAttendanceRange(
           leave: approved[0] ?? pending[0] ?? null,
           regularization,
         };
-      });
+      };
+
+      // Late coming is counted per month, so resolve from the 1st of the first month up to the last
+      // key asked for, apply the policy, then hand back just the requested days.
+      const sortedKeys = [...keys].sort();
+      const span: UserDay[] = [];
+      for (let k = monthStartKey(sortedKeys[0]); k <= sortedKeys[sortedKeys.length - 1]; k = addDaysToKey(k, 1)) {
+        span.push(resolveKey(k));
+      }
+      const withLate = applyLatePolicy(
+        span.map((d) => ({
+          key: d.key,
+          resolved: d.resolved,
+          checkInTime: d.attendance?.checkInTime ?? null,
+          hasLeave: Boolean(d.leave),
+        }))
+      );
+      const byKey = new Map(span.map((d) => [d.key, { ...d, resolved: withLate.get(d.key) ?? d.resolved }]));
+      return keys.map((key) => byKey.get(key) ?? resolveKey(key));
     },
   };
 }
