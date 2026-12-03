@@ -86,7 +86,8 @@ export async function effectiveAvailable(
     );
     // A manager's manual adjustment (Customize Balance) counts like a credit that doesn't expire —
     // without it, capping at the valid credits hid every adjustment and the old balance kept showing.
-    available = Math.min(available, Math.max(0, valid + balance.adjustedDays));
+    // It may take the balance below zero.
+    available = Math.min(available, valid + balance.adjustedDays);
   }
   return Math.round(available * 100) / 100;
 }

@@ -2,7 +2,8 @@
 
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import { loadAttendanceRange, type UserDay } from "../attendance-data";
+import { loadAttendanceRange, MANDATORY_HOLIDAY, type UserDay } from "../attendance-data";
+import { sandwichedDaysOf } from "@/features/leave/sandwich";
 import { getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
 import {
@@ -17,6 +18,8 @@ import {
   formatWorkedDuration,
   FULL_DAY_NAMES,
   istDateKey,
+  isWeekendKey,
+  lateWarningsLeft,
   MONTH_NAMES,
   monthKeys,
   netHours,
@@ -129,6 +132,7 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
       resolved.isWorkingDay && resolved.status !== "ON_LEAVE" && att?.status === "ABSENT" && !att.checkInTime && !att.checkOutTime
         ? true
         : undefined,
+    late: resolved.late ? { ...resolved.late, warningsLeft: lateWarningsLeft(resolved.late.count) } : undefined,
     leaveInfo: leave
       ? {
           leaveType: leave.leaveType.name,
@@ -681,6 +685,43 @@ export async function getTeamPayrollReportData(monthIndex?: number, year?: numbe
   });
 }
 
+/**
+ * Sandwich-policy days per person: weekend / holiday days charged on their approved leave that
+ * starts in [fromKey, toKey] (worked out from each request's total — see features/leave/sandwich).
+ */
+async function sandwichDaysByUser(userIds: string[], fromKey: string, toKey: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (userIds.length === 0) return out;
+  const leaves = await db.leaveRequest.findMany({
+    where: {
+      userId: { in: userIds },
+      status: "APPROVED",
+      durationType: { in: ["FULL_DAY", "HALF_DAY"] },
+      fromDate: { gte: dateFromKey(fromKey)!, lte: dateFromKey(toKey)! },
+    },
+    select: { userId: true, fromDate: true, toDate: true, durationType: true, durationDays: true },
+  });
+  if (leaves.length === 0) return out;
+  const [people, holidays] = await Promise.all([
+    db.user.findMany({ where: { id: { in: [...new Set(leaves.map((l) => l.userId))] } }, select: { id: true, saturdaysOff: true } }),
+    db.holiday.findMany({
+      where: { date: { gte: dateFromKey(addDaysToKey(fromKey, -10))!, lte: dateFromKey(addDaysToKey(toKey, 70))! }, ...MANDATORY_HOLIDAY },
+      select: { date: true },
+    }),
+  ]);
+  const holidayKeys = new Set(holidays.map((h) => dateKeyFromUtc(h.date)));
+  const saturdaysOff = new Map(people.map((p) => [p.id, p.saturdaysOff]));
+  for (const l of leaves) {
+    const isOff = (k: string) => holidayKeys.has(k) || isWeekendKey(k, saturdaysOff.get(l.userId));
+    const days = sandwichedDaysOf(
+      { fromKey: dateKeyFromUtc(l.fromDate), toKey: dateKeyFromUtc(l.toDate), durationType: l.durationType, durationDays: l.durationDays },
+      isOff
+    );
+    if (days > 0) out.set(l.userId, Math.round(((out.get(l.userId) ?? 0) + days) * 100) / 100);
+  }
+  return out;
+}
+
 export async function getTeamLeavePayrollData(monthIndex?: number, year?: number) {
   const { scope } = await requireManager();
   const fallback = currentMonth();
@@ -694,6 +735,7 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
     orderBy: { name: "asc" },
   });
   const range = await loadAttendanceRange(users.map((u) => u.id), all[0], all[all.length - 1]);
+  const sandwichByUser = await sandwichDaysByUser(users.map((u) => u.id), all[0], all[all.length - 1]);
 
   return users.map((u): LeavePayrollRecord => {
     const monthDays = range.daysFor(u.id, all);
@@ -715,8 +757,10 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
     const unexplainedAbsence = monthDays
       .filter((d) => elapsedSet.has(d.key))
       .reduce((acc, d) => acc + d.resolved.absent, 0);
+    // Late-coming policy: 0.5 day on every 4th late check-in of the month.
+    const lateArrival = monthDays.reduce((acc, d) => acc + (d.resolved.lateLop ?? 0), 0);
 
-    const lossOfPay = Math.round((unpaidLeave + halfDayUnpaid + unexplainedAbsence) * 100) / 100;
+    const lossOfPay = Math.round((unpaidLeave + halfDayUnpaid + unexplainedAbsence + lateArrival) * 100) / 100;
 
     return {
       id: u.id,
@@ -727,10 +771,11 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
       payableDays,
       lossOfPay,
       paidDays: Math.max(0, Math.round((payableDays - lossOfPay) * 100) / 100),
+      sandwichDays: sandwichByUser.get(u.id) ?? 0,
       lossOfPayBreakdown: {
         unpaidLeave: Math.round((unpaidLeave + unexplainedAbsence) * 100) / 100,
         halfDayUnpaid: Math.round(halfDayUnpaid * 100) / 100,
-        lateArrival: 0,
+        lateArrival: Math.round(lateArrival * 100) / 100,
       },
     };
   });

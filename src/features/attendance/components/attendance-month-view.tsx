@@ -18,11 +18,15 @@ interface AttendanceMonthViewProps {
 
 /** Label + colour for a day cell; null when there's nothing to show (future workday). */
 function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; sub?: string; tone: PulseTone } | null {
+  // Late-coming policy: every 4th late check-in of the month is a half day.
+  if (record.late?.halfDay && (record.status === "PRESENT" || record.status === "WORKING_NOW" || record.status === "EARLY_LEAVE")) {
+    return { label: "Half day", sub: "Late coming", tone: "amber" };
+  }
   switch (record.status) {
     case "WORKING_NOW":
-      return { label: "Working", tone: "blue" };
+      return { label: "Working", sub: record.late ? `Late ${record.late.count}` : undefined, tone: "blue" };
     case "PRESENT":
-      return { label: "Present", tone: "green" };
+      return { label: "Present", sub: record.late ? `Late ${record.late.count}` : undefined, tone: "green" };
     case "EARLY_LEAVE":
       return { label: "Early leave", tone: "amber" };
     case "HALF_DAY_LEAVE":

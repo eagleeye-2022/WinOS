@@ -126,8 +126,11 @@ title, chapter chip, live stats) and in the sidebar (`nav.ts`): **121 Meetings**
 with referral summary, meeting-notes timeline, to-dos, Call Now → call note, Schedule Meeting, Convert Refs;
 `?member=<id>` opens it — `ROUTES.setuMember`), **Sales Pipeline** (12-column board: Prospect, Discovery Mtg,
 Est./Proposal, Estimate Sent, Client Meet 1/2, Negotiation, Agreement, Deal Won, On Hold, Lost, Mixed/Opport.),
-**WhatsApp Bot** (flows + an in-app bot console and visiting-card capture; the real WhatsApp webhook is NOT built —
-needs Meta Cloud API + OCR keys and a session table), **Contacts** (members + prospects, vCard import) and
+**WhatsApp Bot** (visiting-card capture form + a Gemini assistant, the same one served on WhatsApp at
+`/api/setu/whatsapp` — `src/features/setu/whatsapp/`, docs in `docs/setu-whatsapp-bot.md`. Pure engine
+`conversation.ts` → always confirm before saving; saves go through the normal Setu actions run as the sender via
+`runAsSetuUser` (sender = user whose Work/Personal Mobile matches); conversation memory lives in the unused
+NextAuth `VerificationToken` table, `setu-wa:*` rows — no schema change), **Contacts** (members + prospects, vCard import) and
 **Referrals**. A pipeline card opens the prospect workspace `/setu/deals/[dealId]` (Calls, Meetings, Notes, Time Logs,
 Discussions, Proposals & Docs, Negotiations, Closed Won, Closed Lost + timer; members redirect to their 121 record);
 meetings use detail `/setu/meetings/[id]` and the scheduler `/setu/meetings/new?deal=…`. Old CRM URLs (tasks, leads,
@@ -179,6 +182,33 @@ the Zoho recording link and the ⓘ task info icon (`TaskInfoLink`, used app-wid
 `cliqError`, never block the save). Env: `ZOHO_CLIQ_WEBHOOK_URL` (unset → message printed to the
 server console), `REPORT_CUTOFF_HHMM`, `REPORT_CUTOFF_DAY_OFFSET`, `REPORT_RECORDING_ALLOWED_HOSTS` (default: Zoho domains),
 `APP_BASE_URL` (for the "Full report" link). Pure helpers are in `src/features/dsr/reporting.ts`.
+**Previous-day report rule** (`src/features/dsr/previous-report.ts`, managers + members, not CLIENT): the previous
+working day = the last day (≤7 days back) with a submitted DSM; a FULL_DAY leave (approved or pending) on it,
+or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothing is owed. While its report is missing, `saveDsm` refuses the
+first DSM submit (`owedReport` → pop-up linking `/report?date=…`, which `resolveSelfReportDate` allows only for that
+owed day; submitting it late redirects back to the DSM), and a timer that *started* then logs its time to that day
+(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
+
+**Sandwich leave policy** (`src/features/leave/sandwich.ts` pure rules, `sandwich-server.ts` DB side; tests
+`leave-sandwich.test.ts`): applies to **every** leave type (the per-type `sandwich*` LeaveType columns and wizard
+switches are no longer read). Full or half-day leave next to the person's off days (weekend per `saturdaysOff` +
+mandatory holidays) that makes a run of ≥3 days charges those off days too (Fri leave = 3 days; half day Fri = 2.5).
+The person's other live full/half-day leave joins the run; off days are charged once, to the request that claimed
+them first. No schema change: a request's range stays as picked and `durationDays` = working days + sandwich days;
+`chargedOffKeys` / `sandwichedDaysOf` work the claimed days back out. `countLeaveDays` returns working days only.
+Cancel / reject call `resandwichNeighbours`, which re-charges adjacent leave and adjusts its balance (and notifies).
+Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `components/ui/sonner.tsx`, mounted in the
+root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
+for Payroll.
+
+**Late coming policy** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
+a first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day with no leave (approved or
+pending) is a late coming; counted per calendar month, every 4th (`LATE_HALF_DAY_EVERY`) makes the day a half day
+with 0.5 day LOP (`ResolvedDay.late` / `lateLop`, folded into `rollupMonth`, "Late Arrival Penalty" in Team Leave &
+Payroll, "Late coming" in Pulse Home LOP). Applies to managers and members. **Not stored** — derived from
+`DailyAttendance.checkInTime` in `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so a
+manager's Edit times or an approved regularization with an earlier check-in removes it. `checkInAction` returns
+`late`, shown as a Sonner toast (`late-toast.ts`), notifies the person, and on a half day their reporting manager(s).
 
 **Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
 non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &

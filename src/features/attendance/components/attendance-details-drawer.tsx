@@ -576,6 +576,52 @@ export function AttendanceDetailsDrawer({
               </div>
             )}
 
+            {/* Late coming (checked in after the cut-off); every 4th one in a month is a half day */}
+            {record.late && (
+              <div
+                className={
+                  record.late.halfDay
+                    ? "p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-100 dark:border-rose-900/50 flex items-start gap-3"
+                    : "p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/50 flex items-start gap-3"
+                }
+              >
+                <div
+                  className={
+                    record.late.halfDay
+                      ? "w-7 h-7 rounded-full bg-rose-100 dark:bg-rose-900/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5"
+                      : "w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-900/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5"
+                  }
+                >
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4
+                    className={
+                      record.late.halfDay
+                        ? "text-sm font-bold text-rose-700 dark:text-rose-300"
+                        : "text-sm font-bold text-amber-800 dark:text-amber-200"
+                    }
+                  >
+                    {record.late.halfDay ? "Half Day · Late Coming" : `Late Coming · ${record.late.count} this month`}
+                  </h4>
+                  <p
+                    className={
+                      record.late.halfDay
+                        ? "text-xs text-rose-600/90 dark:text-rose-400 mt-0.5"
+                        : "text-xs text-amber-700/90 dark:text-amber-300 mt-0.5"
+                    }
+                  >
+                    {record.late.reason}.{" "}
+                    {record.late.halfDay
+                      ? "Every 4th late coming in a month is a half day (0.5 day loss of pay)."
+                      : record.late.warningsLeft === 1
+                      ? "The next late coming this month will be a half day."
+                      : `${record.late.warningsLeft - 1} more this month before the next one is a half day.`}
+                  </p>
+                </div>
+              </div>
+            )}
+
 
             {/* 2. Early Leave Top Banner (Batch 2 Image 3) */}
             {isEarlyLeave && (

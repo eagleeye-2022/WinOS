@@ -41,6 +41,7 @@ import {
   editAttendanceTimesAction,
   markAttendanceAbsentAction,
 } from "../actions/attendance-actions";
+import { announceLateCheckIn } from "../late-toast";
 import {
   MONTH_NAMES,
   addDaysToKey,
@@ -580,6 +581,7 @@ export function AttendanceWorkspace({
             });
             if (!res.success) return res.message || "Check-in failed. Please try again.";
             setPunchError(null);
+            announceLateCheckIn(res);
             // Checked in: straight to the standup (managers: their own one).
             if (res.redirectTo) {
               router.push(res.redirectTo);

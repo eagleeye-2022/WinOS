@@ -89,6 +89,8 @@ export interface LeaveRequest {
   toTime?: string;
   durationText: string;
   durationDays: number;
+  /** Weekend / holiday days charged under the sandwich policy (part of durationDays). */
+  sandwichDays?: number;
   reason: string;
   status: LeaveStatus;
   appliedOn: string;

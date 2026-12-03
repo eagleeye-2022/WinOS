@@ -36,6 +36,7 @@ import {
   validateLeaveRequest,
   type LeaveDurationType,
 } from "../leave-rules";
+import { resandwichNeighbours, sandwichDayLabels, sandwichForNewRequest } from "../sandwich-server";
 
 // Every action returns an ActionResult instead of throwing (see ../action-result for why).
 // `fail()` inside an action body ends it with a user-facing message.
@@ -91,6 +92,38 @@ function parseKey(value: string | undefined, what: string): string {
 function leaveDateLabel(fromKey: string, toKey: string): string {
   const dmy = (k: string) => k.split("-").reverse().join("/");
   return fromKey === toKey ? dmy(fromKey) : `${dmy(fromKey)} – ${dmy(toKey)}`;
+}
+
+/** Cancel / reject also re-charge the neighbouring leave (sandwich policy) — a few more queries. */
+const SANDWICH_TX = { maxWait: 10_000, timeout: 20_000 };
+
+function removedLeave(request: { id: string; userId: string; fromDate: Date; toDate: Date; durationType: string }) {
+  return {
+    id: request.id,
+    userId: request.userId,
+    fromKey: dateKeyFromUtc(request.fromDate),
+    toKey: dateKeyFromUtc(request.toDate),
+    durationType: request.durationType,
+  };
+}
+
+/** Tells the person when their other leave now counts more / fewer days under the sandwich policy. */
+async function notifyResandwiched(
+  actorId: string,
+  userId: string,
+  changed: Awaited<ReturnType<typeof resandwichNeighbours>>
+) {
+  for (const c of changed) {
+    const plural = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+    await notify(actorId, [
+      {
+        userId,
+        title: "Leave days updated (sandwich policy)",
+        message: `Your ${c.leaveTypeName} (${leaveDateLabel(c.fromKey, c.toKey)}) now counts ${plural(c.after)} instead of ${plural(c.before)} — the leave next to it was cancelled or rejected, so the weekend / holiday days around it are counted again.`,
+        relatedEntryId: c.id,
+      },
+    ], { link: ROUTES.pulseLeaveRequest(c.id) });
+  }
 }
 
 const REASON_MAX = 1000;
@@ -163,8 +196,8 @@ function attachmentRows(files: UploadedAttachment[], uploadedById: string) {
 
 /**
  * What a full / half-day request would cost, counted exactly as applying does (weekends and
- * holidays skipped; weekends / holidays between two leave days added when the type's sandwich
- * policy says so). Lets the form show the real figure before submitting.
+ * holidays skipped; weekends / holidays charged under the sandwich policy, which applies to every
+ * leave type — see ../sandwich). Lets the form show the real figure before submitting.
  */
 export async function previewLeaveDaysAction(data: {
   leaveTypeCode: string;
@@ -173,7 +206,18 @@ export async function previewLeaveDaysAction(data: {
   toDate: string;
   /** Manager applying for someone: check that person's eligibility and other requests. */
   forUserId?: string;
-}): Promise<ActionResult<{ days: number; workingDays: number; sandwichedDays: number; holidayNames: string[] }>> {
+}): Promise<
+  ActionResult<{
+    days: number;
+    workingDays: number;
+    sandwichedDays: number;
+    /** The weekend / holiday days charged under the sandwich policy ("YYYY-MM-DD"). */
+    sandwichDates: string[];
+    /** e.g. "Sat 6 Dec, Sun 7 Dec". */
+    sandwichLabel: string;
+    holidayNames: string[];
+  }>
+> {
   return run("previewLeaveDays", async () => {
     const actor = await requireUser();
     let userId = actor.id;
@@ -201,16 +245,24 @@ export async function previewLeaveDaysAction(data: {
       select: { department: true, employmentType: true, location: true, profileRole: true, dateOfJoining: true, dateOfConfirmation: true, saturdaysOff: true },
     });
 
-    const count = countLeaveDays({
+    const base = countLeaveDays({
       fromKey,
       toKey,
       durationType: data.durationType,
       requestedDays: 0,
       isHoliday: (k) => holidayKeys.has(k),
-      policy: leaveType,
       saturdaysOff: facts?.saturdaysOff,
     });
-    if ("error" in count) fail(count.error);
+    if ("error" in base) fail(base.error);
+    const sandwich = await sandwichForNewRequest(db, {
+      userId,
+      fromKey,
+      toKey,
+      durationType: data.durationType,
+      workingKeys: base.workingKeys,
+      baseDays: base.days,
+    });
+    const count = { days: sandwich.days, workingKeys: base.workingKeys };
 
     // Same leave-type rules applyLeaveAction checks, so the form shows a problem while it's being
     // filled in rather than only after Apply. (Documents are checked on Apply — files upload then.)
@@ -242,12 +294,20 @@ export async function previewLeaveDaysAction(data: {
     );
     if (limitError) fail(limitError);
 
-    const workingDays = data.durationType === "HALF_DAY" ? count.days : count.workingKeys.length;
+    // Holidays named in the summary: those in the picked range plus any charged as sandwich days.
+    const holidayNames = [
+      ...new Set([
+        ...holidays.map((h) => h.name),
+        ...sandwich.sandwichKeys.flatMap((k) => sandwich.holidayNames.get(k) ?? []),
+      ]),
+    ];
     return {
       days: count.days,
-      workingDays,
-      sandwichedDays: Math.max(0, Math.round((count.days - workingDays) * 100) / 100),
-      holidayNames: holidays.map((h) => h.name),
+      workingDays: base.days,
+      sandwichedDays: sandwich.sandwichKeys.length,
+      sandwichDates: sandwich.sandwichKeys,
+      sandwichLabel: sandwichDayLabels(sandwich.sandwichKeys),
+      holidayNames,
     };
   });
 }
@@ -318,16 +378,26 @@ export async function applyLeaveAction(formData: {
       select: { department: true, employmentType: true, location: true, profileRole: true, dateOfJoining: true, dateOfConfirmation: true, saturdaysOff: true },
     });
 
-    const count = countLeaveDays({
+    const base = countLeaveDays({
       fromKey,
       toKey,
       durationType: formData.durationType,
       requestedDays: formData.durationDays,
       isHoliday: (k) => holidayKeys.has(k),
-      policy: leaveType,
       saturdaysOff: facts?.saturdaysOff,
     });
-    if ("error" in count) fail(count.error);
+    if ("error" in base) fail(base.error);
+    // Sandwich policy (every leave type): weekends / holidays that make a run of 3+ days with this
+    // leave (and the person's other live leave) are charged too.
+    const sandwich = await sandwichForNewRequest(db, {
+      userId,
+      fromKey,
+      toKey,
+      durationType: formData.durationType,
+      workingKeys: base.workingKeys,
+      baseDays: base.days,
+    });
+    const count = { days: sandwich.days, workingKeys: base.workingKeys };
 
     const attachments = checkAttachments(formData.attachments, leaveType);
     const ruleError = validateLeaveRequest({
@@ -468,7 +538,10 @@ export async function applyLeaveAction(formData: {
       return { requestId: request.id, durationDays: count.days, autoApproved, ...outcome };
     });
 
-    const days = `${leaveDateLabel(fromKey, toKey)} (${result.durationDays} day${result.durationDays === 1 ? "" : "s"})`;
+    const sandwichNote = sandwich.sandwichKeys.length
+      ? `, incl. ${sandwich.sandwichKeys.length} sandwich day${sandwich.sandwichKeys.length === 1 ? "" : "s"}: ${sandwichDayLabels(sandwich.sandwichKeys)}`
+      : "";
+    const days = `${leaveDateLabel(fromKey, toKey)} (${result.durationDays} day${result.durationDays === 1 ? "" : "s"}${sandwichNote})`;
     if (!result.autoApproved && requester) {
       const approvers = await approverIdsFor(steps[0].approverRole, requester);
       await notify(
@@ -517,7 +590,7 @@ export async function cancelLeaveRequestAction(requestId: string): Promise<Actio
       fail(`This request is already ${request.status.toLowerCase()}.`);
     }
 
-    await db.$transaction(async (tx) => {
+    const resandwiched = await db.$transaction(async (tx) => {
       // Conditional on the status we read, so a concurrent approve/cancel can't release days twice.
       const { count } = await tx.leaveRequest.updateMany({
         where: { id: requestId, status: request.status },
@@ -536,7 +609,11 @@ export async function cancelLeaveRequestAction(requestId: string): Promise<Actio
               }
             : { pendingDays: { decrement: request.durationDays } },
       });
-    });
+
+      // Sandwich policy: the leave next to this one is charged again without it.
+      return resandwichNeighbours(tx, removedLeave(request));
+    }, SANDWICH_TX);
+    await notifyResandwiched(user.id, request.userId, resandwiched);
 
     if (!own) {
       await notify(user.id, [
@@ -718,7 +795,7 @@ export async function rejectLeaveRequestAction(requestId: string, rejectionReaso
       fail(`This step needs a decision from the ${role.toLowerCase()}${role === "HR Admin" ? "" : " (or an admin)"}.`);
     }
 
-    await db.$transaction(async (tx) => {
+    const resandwiched = await db.$transaction(async (tx) => {
       const { count } = await tx.leaveRequest.updateMany({
         where: { id: requestId, status: "PENDING" },
         data: { status: "REJECTED", rejectionReason: rejectionReason || "Rejected" },
@@ -741,7 +818,11 @@ export async function rejectLeaveRequestAction(requestId: string, rejectionReaso
         where: { userId: request.userId, leaveTypeId: request.leaveTypeId, year: request.fromDate.getUTCFullYear() },
         data: { pendingDays: { decrement: request.durationDays } },
       });
-    });
+
+      // Sandwich policy: the leave next to this one is charged again without it.
+      return resandwichNeighbours(tx, removedLeave(request));
+    }, SANDWICH_TX);
+    await notifyResandwiched(approver.id, request.userId, resandwiched);
 
     await notify(approver.id, [
       {
@@ -984,7 +1065,7 @@ export async function adjustLeaveBalanceAction(data: {
 
     const remarks = (data.remarks || "").trim();
     if (remarks.length > 300) fail("Remarks must be under 300 characters.");
-    if (isSelfAction(manager, data.employeeId)) fail("You can't adjust your own leave balance.");
+    // Managers may set their own balance too (Dec 2026); the adjustment history records who did it.
 
     const [employee, leaveType] = await Promise.all([
       db.user.findUnique({ where: { id: data.employeeId }, select: { isActive: true } }),
@@ -998,11 +1079,8 @@ export async function adjustLeaveBalanceAction(data: {
       // Open the row the same way applying leave does, so a first adjustment doesn't drop the entitlement.
       const balance = await getOrOpenBalance(tx, data.employeeId, leaveType, year);
       const previousBalance = balance.allocatedDays + balance.carriedForward + balance.adjustedDays - balance.bookedDays;
+      // A manager may set a negative balance (Customize Balance), e.g. leave taken in advance.
       const next = Math.round((previousBalance + adjustmentDays) * 100) / 100;
-      // Balances never go negative — unpaid days are tracked as loss of pay, not a negative balance.
-      if (next < 0) {
-        fail(`${leaveType.name} has ${previousBalance} day(s) left — you can deduct at most ${Math.max(0, previousBalance)}.`);
-      }
 
       // Audit record
       await tx.leaveBalanceAdjustment.create({

@@ -14,6 +14,9 @@ export interface PendingTimerLog {
   startedAt: string;
   endedAt: string;
   elapsedSeconds: number;
+  /** Day the log is dated ("YYYY-MM-DD") when it isn't the timer's own day — the timer started
+   *  while the previous working day's report was still missing (see endActiveTimerAction). */
+  logDate?: string | null;
   /** Who stopped it — so a different user on the same browser never sees/logs it. */
   userId?: string | null;
 }

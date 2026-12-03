@@ -13,6 +13,7 @@ import {
   getAllowedRecordingHosts,
   getReportCutoff,
   getReportCutoffDayOffset,
+  getOpenReportDateStr,
   isReportLate,
   validateRecordingUrl,
 } from "../reporting";
@@ -354,6 +355,12 @@ export async function saveDsr(
     // First submit of today's report → the top bar opens Check-out (if still checked in; see
     // CheckInChip). Not for an edit, or yesterday's report sent before the morning cut-off.
     const offerCheckout = !wasSubmitted && dateStr === istDateKey();
+    // A previous day's report sent after its cut-off (via the DSM "submit your report first"
+    // pop-up) goes back to the DSM, which can be submitted now.
+    const openDateStr = getOpenReportDateStr(new Date(), getReportCutoff(), getReportCutoffDayOffset());
+    if (!wasSubmitted && dateStr < openDateStr) {
+      redirect(session.user.role === "MANAGER" ? "/dsm/my" : "/dsm");
+    }
     redirect(`${selfPath}?submitted=1${offerCheckout ? "&checkout=1" : ""}`);
   }
 

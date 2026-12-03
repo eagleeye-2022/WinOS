@@ -61,69 +61,44 @@ function validate(over: Partial<Parameters<typeof validateLeaveRequest>[0]> = {}
   });
 }
 
+// Working days only; weekends / holidays charged by the sandwich policy are in leave-sandwich.test.ts.
 describe("countLeaveDays", () => {
-  const sandwich = { sandwichPolicy: true, sandwichWeekends: true, sandwichHolidays: true };
-
   it("counts working days in a week", () => {
-    const r = countLeaveDays({ fromKey: "2026-10-26", toKey: "2026-10-30", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays, policy: sandwich });
+    const r = countLeaveDays({ fromKey: "2026-10-26", toKey: "2026-10-30", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays });
     expect(r).toEqual({ days: 5, workingKeys: ["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30"] });
   });
 
-  it("charges a sandwiched weekend (Fri → Mon = 4 days)", () => {
-    const r = countLeaveDays({ fromKey: "2026-10-30", toKey: "2026-11-02", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays, policy: sandwich });
-    expect("days" in r && r.days).toBe(4);
-  });
-
-  it("does not charge the weekend without the sandwich policy", () => {
-    const r = countLeaveDays({
-      fromKey: "2026-10-30",
-      toKey: "2026-11-02",
-      durationType: "FULL_DAY",
-      requestedDays: 0,
-      isHoliday: noHolidays,
-      policy: { ...sandwich, sandwichPolicy: false },
-    });
+  it("skips the weekend inside a range (Fri → Mon = 2 working days)", () => {
+    const r = countLeaveDays({ fromKey: "2026-10-30", toKey: "2026-11-02", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays });
     expect("days" in r && r.days).toBe(2);
   });
 
-  it("never charges weekends at the edges of the range", () => {
-    const r = countLeaveDays({ fromKey: "2026-10-31", toKey: "2026-11-03", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays, policy: sandwich });
-    expect("days" in r && r.days).toBe(2); // Mon + Tue
-  });
-
-  it("skips holidays unless sandwiched", () => {
+  it("skips holidays", () => {
     const isHoliday = (k: string) => k === "2026-10-28";
-    const r = countLeaveDays({
-      fromKey: "2026-10-27",
-      toKey: "2026-10-29",
-      durationType: "FULL_DAY",
-      requestedDays: 0,
-      isHoliday,
-      policy: { ...sandwich, sandwichHolidays: false },
-    });
+    const r = countLeaveDays({ fromKey: "2026-10-27", toKey: "2026-10-29", durationType: "FULL_DAY", requestedDays: 0, isHoliday });
     expect("days" in r && r.days).toBe(2);
   });
 
   it("rejects a range that is only weekend", () => {
-    const r = countLeaveDays({ fromKey: "2026-10-31", toKey: "2026-11-01", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays, policy: sandwich });
+    const r = countLeaveDays({ fromKey: "2026-10-31", toKey: "2026-11-01", durationType: "FULL_DAY", requestedDays: 0, isHoliday: noHolidays });
     expect(r).toHaveProperty("error");
   });
 
   it("half day is 0.5 and must be a single working date", () => {
-    expect(countLeaveDays({ fromKey: TODAY, toKey: TODAY, durationType: "HALF_DAY", requestedDays: 99, isHoliday: noHolidays, policy: sandwich })).toEqual({
+    expect(countLeaveDays({ fromKey: TODAY, toKey: TODAY, durationType: "HALF_DAY", requestedDays: 99, isHoliday: noHolidays })).toEqual({
       days: 0.5,
       workingKeys: [TODAY],
     });
     expect(
-      countLeaveDays({ fromKey: TODAY, toKey: "2026-10-30", durationType: "HALF_DAY", requestedDays: 0.5, isHoliday: noHolidays, policy: sandwich })
+      countLeaveDays({ fromKey: TODAY, toKey: "2026-10-30", durationType: "HALF_DAY", requestedDays: 0.5, isHoliday: noHolidays })
     ).toHaveProperty("error");
     expect(
-      countLeaveDays({ fromKey: "2026-10-31", toKey: "2026-10-31", durationType: "HALF_DAY", requestedDays: 0.5, isHoliday: noHolidays, policy: sandwich })
+      countLeaveDays({ fromKey: "2026-10-31", toKey: "2026-10-31", durationType: "HALF_DAY", requestedDays: 0.5, isHoliday: noHolidays })
     ).toHaveProperty("error");
   });
 
   it("caps hourly leave at one day", () => {
-    const r = countLeaveDays({ fromKey: TODAY, toKey: TODAY, durationType: "HOURLY", requestedDays: 3, isHoliday: noHolidays, policy: sandwich });
+    const r = countLeaveDays({ fromKey: TODAY, toKey: TODAY, durationType: "HOURLY", requestedDays: 3, isHoliday: noHolidays });
     expect("days" in r && r.days).toBe(1);
   });
 });

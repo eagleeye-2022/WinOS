@@ -79,9 +79,10 @@ export interface LeaveDayCount {
 }
 
 /**
- * Days a request costs. Full-day leave counts working days, plus weekends/holidays that fall between
- * two leave days when the sandwich policy says so. Partial-day leave is always a single working day.
- * Returns an error message when nothing in the range can be taken as leave.
+ * Working days a request costs on their own: full-day leave counts the working days in the range
+ * (weekends and holidays skipped); partial-day leave is always a single working day. Weekends /
+ * holidays charged under the sandwich policy are added on top by `applySandwich` (./sandwich), which
+ * applies to every leave type. Returns an error message when nothing in the range can be taken as leave.
  */
 export function countLeaveDays(args: {
   fromKey: string;
@@ -90,11 +91,10 @@ export function countLeaveDays(args: {
   /** Client-supplied fraction for hourly / early leave (e.g. 0.25). */
   requestedDays: number;
   isHoliday: (key: string) => boolean;
-  policy: Pick<LeavePolicy, "sandwichPolicy" | "sandwichWeekends" | "sandwichHolidays">;
   /** The applicant's off Saturdays (User.saturdaysOff); default every Saturday. */
   saturdaysOff?: readonly number[];
 }): LeaveDayCount | { error: string } {
-  const { fromKey, toKey, durationType, isHoliday, policy, saturdaysOff } = args;
+  const { fromKey, toKey, durationType, isHoliday, saturdaysOff } = args;
   const isWeekend = (k: string) => isWeekendKey(k, saturdaysOff);
   const isOff = (k: string) => isWeekend(k) || isHoliday(k);
 
@@ -115,19 +115,7 @@ export function countLeaveDays(args: {
   const workingKeys = keys.filter((k) => !isOff(k));
   if (workingKeys.length === 0) return { error: "The selected dates are all weekends or holidays." };
 
-  const first = workingKeys[0];
-  const last = workingKeys[workingKeys.length - 1];
-  const sandwiched = policy.sandwichPolicy
-    ? keys.filter(
-        (k) =>
-          k > first &&
-          k < last &&
-          isOff(k) &&
-          ((isHoliday(k) && policy.sandwichHolidays) || (!isHoliday(k) && isWeekend(k) && policy.sandwichWeekends))
-      ).length
-    : 0;
-
-  return { days: workingKeys.length + sandwiched, workingKeys };
+  return { days: workingKeys.length, workingKeys };
 }
 
 /** Checks a request against the leave type's application rules. Returns an error message or null. */

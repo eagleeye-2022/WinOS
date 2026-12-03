@@ -70,6 +70,8 @@ export interface AttendanceRecord {
   actionRequiredReason?: string;
   /** A manager marked this working day absent (markAttendanceAbsentAction). */
   markedAbsent?: boolean;
+  /** Late coming (checked in after 10:05 AM); `halfDay` on every 4th one in a month (0.5 day LOP). */
+  late?: { count: number; halfDay: boolean; reason: string; warningsLeft: number };
   leaveInfo?: {
     leaveType: string;
     duration: "Full Day" | "Half Day";
@@ -237,6 +239,8 @@ export interface LeavePayrollRecord {
   payableDays: number;
   lossOfPay: number;
   paidDays: number;
+  /** Weekend / holiday days charged as leave under the sandwich policy (approved leave starting this month). */
+  sandwichDays: number;
   lossOfPayBreakdown?: {
     unpaidLeave: number;
     halfDayUnpaid: number;

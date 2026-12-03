@@ -68,6 +68,9 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
+import { toast as sonnerToast } from "sonner";
+
+const SANDWICH_TOAST_ID = "leave-sandwich-policy";
 
 interface ApplyLeaveFormProps {
   leaveTypes: LeaveTypeConfig[];
@@ -215,7 +218,15 @@ export function ApplyLeaveForm({
   // What the server will actually charge (weekends / holidays skipped, sandwich policy applied).
   const [preview, setPreview] = useState<
     | { state: "idle" | "loading" }
-    | { state: "ok"; days: number; workingDays: number; sandwichedDays: number; holidayNames: string[] }
+    | {
+        state: "ok";
+        days: number;
+        workingDays: number;
+        sandwichedDays: number;
+        sandwichDates: string[];
+        sandwichLabel: string;
+        holidayNames: string[];
+      }
     | { state: "error"; message: string }
   >({ state: "idle" });
   useEffect(() => {
@@ -245,6 +256,28 @@ export function ApplyLeaveForm({
     };
   }, [isEarlyLeave, selectedCode, dayType, rangeFrom, rangeTo, rangeError, forUserId]);
 
+  // Sandwich policy: a Sonner toast (top left) each time the picked dates pull in weekend / holiday
+  // days. One toast id, so changing the dates updates it instead of stacking; it goes away when the
+  // dates no longer sandwich.
+  const sandwichToastKey =
+    preview.state === "ok" && preview.sandwichedDays > 0
+      ? `${selectedCode}|${dayType}|${rangeFrom}|${rangeTo}|${forUserId}|${preview.days}`
+      : null;
+  useEffect(() => {
+    if (!sandwichToastKey || preview.state !== "ok") {
+      sonnerToast.dismiss(SANDWICH_TOAST_ID);
+      return;
+    }
+    // Kept to one short line (the form's summary has the details).
+    sonnerToast.warning(`Sandwich leave: ${preview.days} day${preview.days === 1 ? "" : "s"}`, {
+      id: SANDWICH_TOAST_ID,
+      duration: 6_000,
+    });
+    // Only when the sandwich result itself changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sandwichToastKey]);
+  useEffect(() => () => void sonnerToast.dismiss(SANDWICH_TOAST_ID), []);
+
   // Calculate duration & summary text
   const durationInfo = useMemo(() => {
     if (isEarlyLeave) {
@@ -269,14 +302,20 @@ export function ApplyLeaveForm({
 
     const days = preview.days;
     const text = `${days} Day${days === 1 ? "" : "s"}`;
+    const sandwichPart =
+      preview.sandwichedDays > 0
+        ? `${preview.sandwichedDays} weekend/holiday day${preview.sandwichedDays === 1 ? "" : "s"} (sandwich policy: ${preview.sandwichLabel})`
+        : null;
     if (dayType === "HALF_DAY") {
       const sessionLabel = session === "FIRST_HALF" ? "First Half" : "Second Half";
-      return { text, days, summary: `You have selected Half Day (${sessionLabel}) on ${formatDateDisplay(date)}` };
+      return {
+        text,
+        days,
+        summary: `You have selected Half Day (${sessionLabel}) on ${formatDateDisplay(date)}${sandwichPart ? ` — 0.5 day + ${sandwichPart}` : ""}`,
+      };
     }
     const parts = [`${preview.workingDays} working day${preview.workingDays === 1 ? "" : "s"}`];
-    if (preview.sandwichedDays > 0) {
-      parts.push(`${preview.sandwichedDays} weekend/holiday day${preview.sandwichedDays === 1 ? "" : "s"} in between (sandwich policy)`);
-    }
+    if (sandwichPart) parts.push(sandwichPart);
     const holidays = preview.holidayNames.length ? ` Holidays skipped: ${preview.holidayNames.join(", ")}.` : "";
     const range =
       rangeFrom === rangeTo

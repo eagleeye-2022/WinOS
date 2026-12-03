@@ -23,6 +23,7 @@ interface LeavePayrollRecord {
   payableDays: number;
   lossOfPay: number;
   paidDays: number;
+  sandwichDays: number;
   lossOfPayBreakdown?: {
     unpaidLeave: number;
     halfDayUnpaid: number;
@@ -91,20 +92,26 @@ export function TeamLeavePayrollView() {
                 <th className="py-4 px-6 text-center">Weekend</th>
                 <th className="py-4 px-6 text-center">Payable Days</th>
                 <th className="py-4 px-6 text-center">Loss of Pay</th>
+                <th
+                  className="py-4 px-6 text-center"
+                  title="Weekend / holiday days charged as leave under the sandwich policy (approved leave starting this month)"
+                >
+                  Sandwich Days
+                </th>
                 <th className="py-4 px-6 text-center">Paid Days</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/70 text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-500" />
                     Loading leave payroll data...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
                     No records found.
                   </td>
                 </tr>
@@ -213,6 +220,16 @@ export function TeamLeavePayrollView() {
                             </div>
                           </div>
                         )}
+                      </td>
+
+                      {/* Sandwich Days */}
+                      <td
+                        className={cn(
+                          "py-4 px-6 text-center font-semibold",
+                          rec.sandwichDays > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
+                        )}
+                      >
+                        {rec.sandwichDays}
                       </td>
 
                       {/* Paid Days */}

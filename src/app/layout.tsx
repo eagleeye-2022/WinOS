@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { Toaster } from "@/components/shared/toast";
+import { SonnerToaster } from "@/components/ui/sonner";
 import { TitleCaseEnforcer } from "@/components/shared/title-case-enforcer";
 import "./globals.css";
 
@@ -45,6 +46,7 @@ export default function RootLayout({
         >
           {children}
           <Toaster />
+          <SonnerToaster />
           {/* App-wide title case for text and inputs (small words like "and"/"of" stay lowercase). */}
           <TitleCaseEnforcer />
         </ThemeProvider>

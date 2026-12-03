@@ -9,6 +9,7 @@ import {
   getMyCheckInStatusAction,
   type MyCheckInStatus,
 } from "../actions/attendance-actions";
+import { announceLateCheckIn } from "../late-toast";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
 import { useCheckOutReportGate } from "./check-out-report-gate";
 import { cn } from "@/lib/utils";
@@ -234,6 +235,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
           // Report not submitted: close the capture step and show the "submit your report" popup.
           if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
+          announceLateCheckIn(res);
           await loadStatus();
           window.dispatchEvent(new Event(CHECKIN_CHANGED_EVENT));
           const redirectTo = "redirectTo" in res ? res.redirectTo : undefined;

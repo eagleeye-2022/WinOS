@@ -573,6 +573,8 @@ export interface ProspectInput extends PersonInput {
   remark: string;
   /** Service they need ("Web Design & Dev"). */
   need: string;
+  /** Designation ("Director"), stored as the visible contactRole. Omitted → left unchanged on update. */
+  role?: string;
 }
 
 export function checkProspect(raw: Partial<ProspectInput>): Checked<ProspectInput> {
@@ -581,7 +583,15 @@ export function checkProspect(raw: Partial<ProspectInput>): Checked<ProspectInpu
   if (!person.ok) return person;
   const stage = kind === "OPPORTUNITY" ? "OPPORTUNITY" : isBniStage(raw.stage) && raw.stage !== "OPPORTUNITY" ? raw.stage : "PROSPECT";
   const origin: BniOrigin = raw.origin === "BOT" || raw.origin === "121" ? raw.origin : "DIRECT";
-  return ok({ ...person.value, kind, origin, stage, remark: str(raw.remark, 500), need: str(raw.need, 300) });
+  return ok({
+    ...person.value,
+    kind,
+    origin,
+    stage,
+    remark: str(raw.remark, 500),
+    need: str(raw.need, 300),
+    ...(typeof raw.role === "string" ? { role: decodeRole(str(raw.role, 120)).role.trim() } : {}),
+  });
 }
 
 export type MemberInput = PersonInput;
@@ -748,7 +758,7 @@ export function parseBotCommand(input: string): BotCommand {
   return { type: "unknown", reason: "Unknown command. Type help to see the commands." };
 }
 
-const normName = (s: string) =>
+export const normName = (s: string) =>
   s
     .toLowerCase()
     .replace(/\bji\b/g, "")

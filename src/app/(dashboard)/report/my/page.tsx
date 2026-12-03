@@ -12,9 +12,10 @@ import { getOpenReportDateStr, getReportConfig } from "@/features/dsr/reporting"
 import { getSharedWorkspaceNotes, getParkedTasks } from "@/features/dsm/queries";
 import { DsrPageClient } from "@/features/dsr/components/dsr-page-client";
 import { getReportSubmitBlockers } from "@/features/dsr/submit-requirements";
+import { resolveSelfReportDate } from "@/features/dsr/previous-report";
 
 type Props = {
-  searchParams: Promise<{ submitted?: string; w?: string }>;
+  searchParams: Promise<{ submitted?: string; w?: string; date?: string }>;
 };
 
 export default async function MyReportPage({ searchParams }: Props) {
@@ -30,7 +31,13 @@ export default async function MyReportPage({ searchParams }: Props) {
   // The report day stays open until the cut-off (9:00 AM next day), so until then in the morning
   // this is still yesterday's report.
   const reportConfig = getReportConfig();
-  const todayDateStr = getOpenReportDateStr(new Date(), reportConfig.cutoff, reportConfig.cutoffDayOffset);
+  // `?date=` (from the DSM "submit your report first" pop-up) opens the previous day's report
+  // while it's still owed, even after its cut-off.
+  const todayDateStr = await resolveSelfReportDate(
+    session.user.id,
+    sp.date,
+    getOpenReportDateStr(new Date(), reportConfig.cutoff, reportConfig.cutoffDayOffset)
+  );
 
   const [entry, prefill, weeklyEntries, sharedItems, parkedTasks] = await Promise.all([
     getCurrentDsrEntry(todayDateStr),
