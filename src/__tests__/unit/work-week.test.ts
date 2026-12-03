@@ -77,13 +77,11 @@ describe("work-week form values", () => {
 });
 
 describe("leave and attendance follow the person's work week", () => {
-  const sandwich = { sandwichPolicy: true, sandwichWeekends: true, sandwichHolidays: true };
-
   it("a working Saturday counts as a leave day", () => {
     // Fri 13 – Mon 16 Nov: Sat 14 is the 2nd Saturday.
     const base = { fromKey: "2026-11-13", toKey: "2026-11-16", durationType: "FULL_DAY" as const, requestedDays: 0, isHoliday: () => false };
-    const everySatOff = countLeaveDays({ ...base, policy: { ...sandwich, sandwichPolicy: false } });
-    const firstThirdOff = countLeaveDays({ ...base, policy: { ...sandwich, sandwichPolicy: false }, saturdaysOff: [1, 3] });
+    const everySatOff = countLeaveDays(base);
+    const firstThirdOff = countLeaveDays({ ...base, saturdaysOff: [1, 3] });
     expect("days" in everySatOff && everySatOff.days).toBe(2); // Fri + Mon
     expect("days" in firstThirdOff && firstThirdOff.days).toBe(3); // Fri + Sat + Mon
   });

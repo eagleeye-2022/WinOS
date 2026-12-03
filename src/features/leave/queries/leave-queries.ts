@@ -21,6 +21,8 @@ import { effectiveAvailable } from "../balance";
 import { canManageAttendance } from "@/features/attendance/utils";
 import { canManageUser, managedUserIds, scopeWhere } from "@/features/attendance/team-scope";
 import { approverIdsFor, loadRequester, type ApproverRole } from "../approval-flow";
+import { loadOffDays } from "../sandwich-server";
+import { sandwichedDaysOf } from "../sandwich";
 
 /** Fresh role data for the signed-in user (the JWT may be stale). */
 async function currentViewer(userId: string) {
@@ -120,6 +122,8 @@ export interface FormattedLeaveRequest {
   toDateDisplay: string;
   durationText: string;
   durationDays: number;
+  /** Weekend / holiday days charged under the sandwich policy (part of durationDays). */
+  sandwichDays?: number;
   durationType: string;
   reason: string;
   status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
@@ -884,15 +888,14 @@ export async function getHolidaysAction(year = Number(istDateKey().slice(0, 4)))
 // ── 6. GET EMPLOYEES FOR BALANCE ADJUSTMENT ──────────────────────────────────
 
 export async function getEmployeesForAdjustmentAction() {
-  const { viewer, scope } = await requireLeaveManager();
+  const { scope } = await requireLeaveManager();
   const todayKey = istDateKey();
   const year = Number(todayKey.slice(0, 4));
   const [users, allLeaveTypes] = await Promise.all([
     db.user.findMany({
-      // Nobody adjusts their own balance; project clients don't take leave.
+      // Managers can adjust their own balance too (Dec 2026); project clients don't take leave.
       where: {
         isActive: true,
-        id: { not: viewer.id },
         OR: [{ profileRole: null }, { profileRole: { not: "CLIENT" } }],
         ...scopeWhere(scope, "id"),
       },
@@ -1006,6 +1009,13 @@ export async function getLeaveRequestByIdAction(requestId: string) {
 
   const fromStr = formatDayDate(request.fromDate);
   const toStr = formatDayDate(request.toDate);
+  const fromKey = dateKeyFromUtc(request.fromDate);
+  const toKey = dateKeyFromUtc(request.toDate);
+  const { isOff } = await loadOffDays(db, request.userId, fromKey, toKey);
+  const sandwichDays = sandwichedDaysOf(
+    { fromKey, toKey, durationType: request.durationType, durationDays: request.durationDays },
+    isOff
+  );
 
   const namesFor = pendingApproverNames(request.userId);
   const pendingRoles = [
@@ -1033,6 +1043,7 @@ export async function getLeaveRequestByIdAction(requestId: string) {
         ? `${request.fromTime || "04:30 PM"} - ${request.toTime || "06:30 PM"}`
         : `${request.durationDays} Day${request.durationDays > 1 ? "s" : ""}`,
     durationDays: request.durationDays,
+    sandwichDays,
     durationType: request.durationType,
     reason: request.reason,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

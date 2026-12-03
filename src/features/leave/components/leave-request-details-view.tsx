@@ -400,6 +400,11 @@ export function LeaveRequestDetailsView({
                   <Clock className="w-4 h-4 text-muted-foreground" />
                   <span>{request.durationText}</span>
                 </div>
+                {!!request.sandwichDays && request.sandwichDays > 0 && (
+                  <p className="pt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                    Includes {request.sandwichDays} weekend/holiday day{request.sandwichDays === 1 ? "" : "s"} (sandwich policy)
+                  </p>
+                )}
               </div>
 
               {/* Reason */}

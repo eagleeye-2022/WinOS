@@ -1773,45 +1773,16 @@ export function CreateLeaveTypeWizard({
                   <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
                 </span>
 
-                <div className="flex items-center gap-3">
-                  <Switch
-                    checked={sandwichPolicy}
-                    onCheckedChange={setSandwichPolicy}
-                  />
-                  <span className="font-medium text-foreground">
-                    Enable sandwich leave policy
-                  </span>
+                {/* Company-wide rule (Dec 2026): it applies to every leave type, so there's nothing
+                    to switch here. The old per-type sandwich columns are kept but no longer read. */}
+                <div className="space-y-1.5 rounded-md border border-border/60 bg-muted/40 p-3 text-muted-foreground">
+                  <p className="font-medium text-foreground">Always on — applies to every leave type.</p>
+                  <p>
+                    When full or half-day leave next to weekends or company holidays makes 3 or more days
+                    in a row, those weekend / holiday days are counted as leave too. Example: leave on Friday
+                    with Saturday–Sunday off is charged as 3 days.
+                  </p>
                 </div>
-
-                {sandwichPolicy && (
-                  <div className="space-y-2 pt-1">
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      Applies to
-                    </span>
-                    <div className="flex items-center gap-4">
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={sandwichWeekends}
-                          onChange={(e) => setSandwichWeekends(e.target.checked)}
-                          className="accent-primary rounded"
-                        />
-                        <span className="font-medium text-foreground">Weekends</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={sandwichHolidays}
-                          onChange={(e) => setSandwichHolidays(e.target.checked)}
-                          className="accent-primary rounded"
-                        />
-                        <span className="font-medium text-foreground">
-                          Company Holidays
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Right: Clubbing Policy */}

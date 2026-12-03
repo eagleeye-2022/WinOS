@@ -27,24 +27,19 @@ describe("comp-off duration must match the hours worked", () => {
 });
 
 describe("leave day counting (what the apply form previews)", () => {
-  const noSandwich = { sandwichPolicy: false, sandwichWeekends: false, sandwichHolidays: false };
-  const sandwich = { sandwichPolicy: true, sandwichWeekends: true, sandwichHolidays: true };
+  // Working days only — the sandwich policy is added by applySandwich (see leave-sandwich.test.ts).
   const range = { fromKey: "2026-11-06", toKey: "2026-11-09", durationType: "FULL_DAY" as const, requestedDays: 0 };
 
-  it("Fri–Mon is 2 working days without the sandwich policy", () => {
-    const r = countLeaveDays({ ...range, isHoliday: () => false, policy: noSandwich });
+  it("Fri–Mon is 2 working days", () => {
+    const r = countLeaveDays({ ...range, isHoliday: () => false });
     expect("days" in r && r.days).toBe(2);
   });
-  it("Fri–Mon is 4 days when the type sandwiches weekends", () => {
-    const r = countLeaveDays({ ...range, isHoliday: () => false, policy: sandwich });
-    expect("days" in r && r.days).toBe(4);
-  });
   it("skips holidays", () => {
-    const r = countLeaveDays({ ...range, isHoliday: (k) => k === "2026-11-09", policy: noSandwich });
+    const r = countLeaveDays({ ...range, isHoliday: (k) => k === "2026-11-09" });
     expect("days" in r && r.days).toBe(1);
   });
   it("a weekend-only range can't be taken", () => {
-    const r = countLeaveDays({ ...range, fromKey: "2026-11-07", toKey: "2026-11-08", isHoliday: () => false, policy: noSandwich });
+    const r = countLeaveDays({ ...range, fromKey: "2026-11-07", toKey: "2026-11-08", isHoliday: () => false });
     expect("error" in r).toBe(true);
   });
 });

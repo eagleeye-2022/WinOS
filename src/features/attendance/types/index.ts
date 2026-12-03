@@ -237,6 +237,8 @@ export interface LeavePayrollRecord {
   payableDays: number;
   lossOfPay: number;
   paidDays: number;
+  /** Weekend / holiday days charged as leave under the sandwich policy (approved leave starting this month). */
+  sandwichDays: number;
   lossOfPayBreakdown?: {
     unpaidLeave: number;
     halfDayUnpaid: number;

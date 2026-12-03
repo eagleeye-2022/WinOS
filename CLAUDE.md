@@ -189,6 +189,18 @@ first DSM submit (`owedReport` → pop-up linking `/report?date=…`, which `res
 owed day; submitting it late redirects back to the DSM), and a timer that *started* then logs its time to that day
 (`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
 
+**Sandwich leave policy** (`src/features/leave/sandwich.ts` pure rules, `sandwich-server.ts` DB side; tests
+`leave-sandwich.test.ts`): applies to **every** leave type (the per-type `sandwich*` LeaveType columns and wizard
+switches are no longer read). Full or half-day leave next to the person's off days (weekend per `saturdaysOff` +
+mandatory holidays) that makes a run of ≥3 days charges those off days too (Fri leave = 3 days; half day Fri = 2.5).
+The person's other live full/half-day leave joins the run; off days are charged once, to the request that claimed
+them first. No schema change: a request's range stays as picked and `durationDays` = working days + sandwich days;
+`chargedOffKeys` / `sandwichedDaysOf` work the claimed days back out. `countLeaveDays` returns working days only.
+Cancel / reject call `resandwichNeighbours`, which re-charges adjacent leave and adjusts its balance (and notifies).
+Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `components/ui/sonner.tsx`, mounted in the
+root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
+for Payroll.
+
 **Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
 non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &
 Core Things"), created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`). The library

@@ -115,7 +115,7 @@ export function CustomizeBalanceTable({ userId, onSaved }: { userId: string; onS
   if (member === null) {
     return (
       <p className="rounded-xl border border-border/60 bg-card px-5 py-6 text-sm text-muted-foreground">
-        You can&apos;t adjust this person&apos;s balance — only managers of other team members can (nobody adjusts their own).
+        You can&apos;t adjust this person&apos;s balance — only managers can.
       </p>
     );
   }
