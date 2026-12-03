@@ -126,8 +126,11 @@ title, chapter chip, live stats) and in the sidebar (`nav.ts`): **121 Meetings**
 with referral summary, meeting-notes timeline, to-dos, Call Now → call note, Schedule Meeting, Convert Refs;
 `?member=<id>` opens it — `ROUTES.setuMember`), **Sales Pipeline** (12-column board: Prospect, Discovery Mtg,
 Est./Proposal, Estimate Sent, Client Meet 1/2, Negotiation, Agreement, Deal Won, On Hold, Lost, Mixed/Opport.),
-**WhatsApp Bot** (flows + an in-app bot console and visiting-card capture; the real WhatsApp webhook is NOT built —
-needs Meta Cloud API + OCR keys and a session table), **Contacts** (members + prospects, vCard import) and
+**WhatsApp Bot** (visiting-card capture form + a Gemini assistant, the same one served on WhatsApp at
+`/api/setu/whatsapp` — `src/features/setu/whatsapp/`, docs in `docs/setu-whatsapp-bot.md`. Pure engine
+`conversation.ts` → always confirm before saving; saves go through the normal Setu actions run as the sender via
+`runAsSetuUser` (sender = user whose Work/Personal Mobile matches); conversation memory lives in the unused
+NextAuth `VerificationToken` table, `setu-wa:*` rows — no schema change), **Contacts** (members + prospects, vCard import) and
 **Referrals**. A pipeline card opens the prospect workspace `/setu/deals/[dealId]` (Calls, Meetings, Notes, Time Logs,
 Discussions, Proposals & Docs, Negotiations, Closed Won, Closed Lost + timer; members redirect to their 121 record);
 meetings use detail `/setu/meetings/[id]` and the scheduler `/setu/meetings/new?deal=…`. Old CRM URLs (tasks, leads,

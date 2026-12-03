@@ -1,5 +1,6 @@
 // Server-only helpers shared by the Setu server actions (not itself a "use server" module, so
 // nothing here is callable from the browser).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -12,11 +13,31 @@ export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string
 export const success = <T>(data: T): ActionResult<T> => ({ ok: true, data });
 export const failure = <T = never>(error: string): ActionResult<T> => ({ ok: false, error });
 
+// The WhatsApp webhook has no browser session: it identifies the sender by their WinOS mobile
+// number and runs the ordinary Setu actions "as" that user. Kept on globalThis so every bundle
+// copy of this module shares one store. Only server code can enter it (this isn't "use server").
+const ACTING_KEY = Symbol.for("winos.setu.actingUser");
+const holder = globalThis as unknown as Record<symbol, AsyncLocalStorage<string> | undefined>;
+const actingUser = (holder[ACTING_KEY] ??= new AsyncLocalStorage<string>());
+
+/** Runs `fn` with the Setu actions acting as user `userId` (re-checked as active + non-CLIENT). */
+export function runAsSetuUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  return actingUser.run(userId, fn);
+}
+
 /**
  * The signed-in user, re-read from the DB (guards against a stale JWT after a DB reset).
  * Setu is open to every active internal user; CLIENT logins are refused.
  */
 export async function requireSetuUser(): Promise<TeamMember | null> {
+  const acting = actingUser.getStore();
+  if (acting) {
+    const user = await db.user.findUnique({
+      where: { id: acting },
+      select: { id: true, name: true, email: true, title: true, isActive: true, profileRole: true },
+    });
+    return user && user.isActive && user.profileRole !== "CLIENT" ? toTeamMember(user) : null;
+  }
   const session = await auth();
   if (!session?.user?.id) return null;
   const user = await db.user.findFirst({
@@ -43,7 +64,14 @@ export async function withSetuUser<T>(name: string, body: (me: TeamMember) => Pr
 
 /** Every Setu page reads the layout snapshot, so any write refreshes the whole section. */
 export function revalidateSetu() {
-  revalidatePath("/setu", "layout");
+  if (!actingUser.getStore()) return revalidatePath("/setu", "layout");
+  // From the WhatsApp webhook the write has already happened — a cache hiccup mustn't turn it into
+  // an error reply.
+  try {
+    revalidatePath("/setu", "layout");
+  } catch (err) {
+    console.warn("[setu:revalidate]", err);
+  }
 }
 
 /** True when every id is an active internal user. */
