@@ -1295,7 +1295,10 @@ export function SingleTaskWorkspaceView({
     taskId?: string;
     startedAt?: string;
     elapsedSeconds?: number;
+    logDate?: string | null;
   } | null>(null);
+  // Day the stopped timer's log is dated when it isn't its own day (see endActiveTimerAction).
+  const [stoppedLogDate, setStoppedLogDate] = useState<string | null>(null);
   // True while the stopped-timer log is being saved — the modal calls onClose right after
   // onSaveLog, and that close must not discard the parked log (see pending-timer-log.ts).
   const isSavingTimerLogRef = React.useRef(false);
@@ -1406,6 +1409,7 @@ export function SingleTaskWorkspaceView({
 
     const finalElapsed = stoppedTimerContextRef.current?.elapsedSeconds ?? elapsed;
     setStoppedSeconds(finalElapsed > 0 ? finalElapsed : 8400);
+    setStoppedLogDate(stoppedTimerContextRef.current?.logDate ?? null);
     setIsStoppedModalOpen(true);
   };
 
@@ -2991,6 +2995,7 @@ export function SingleTaskWorkspaceView({
         taskTitle={activeTask.title}
         taskCode={activeTask.code}
         initialStartTime={activeTimerStartTime}
+        logDate={stoppedLogDate}
         onSaveLog={handleTimerLogSaved}
         onDiscardLog={handleTimerLogDiscarded}
       />

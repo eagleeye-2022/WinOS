@@ -12,6 +12,9 @@ interface TimerStoppedModalProps {
   elapsedSeconds?: number;
   taskTitle?: string;
   taskCode?: string;
+  /** "YYYY-MM-DD" the log is dated instead of the start's own day — set when the timer started
+   *  while the previous working day's report was still missing, so its time counts for that day. */
+  logDate?: string | null;
   onSaveLog?: (data: {
     duration: string;
     /** Local calendar day of the (possibly edited) start, "YYYY-MM-DD" — the log's date. */
@@ -25,6 +28,7 @@ interface TimerStoppedModalProps {
 }
 
 import { formatTime12h, isSameLocalDay, SAME_DAY_LOG_ERROR, toLocalDateString } from "../../utils/time-helpers";
+import { formatShortDate } from "@/features/dsr/reporting";
 
 // Format date time for display (e.g., 30/07/2026 4:04 PM)
 function formatDisplayDateTime(d: Date) {
@@ -55,6 +59,7 @@ export function TimerStoppedModal({
   initialStartTime,
   initialEndTime,
   elapsedSeconds = 0,
+  logDate,
   onSaveLog,
   onDiscardLog,
 }: TimerStoppedModalProps) {
@@ -178,7 +183,7 @@ export function TimerStoppedModal({
     if (onSaveLog) {
       onSaveLog({
         duration: durationObj.formatted,
-        date: toLocalDateString(startTime),
+        date: logDate || toLocalDateString(startTime),
         startTime: formatTime12h(startTime),
         endTime: formatTime12h(endTime),
         isBillable,
@@ -324,6 +329,13 @@ export function TimerStoppedModal({
               </div>
             )}
           </div>
+
+          {logDate && (
+            <p className="text-xs text-muted-foreground">
+              This time is logged to <span className="font-semibold text-foreground">{formatShortDate(logDate)}</span>.
+              Your report for that day wasn&apos;t submitted when this timer started.
+            </p>
+          )}
 
           {/* Validation Error Alert */}
           {errorMsg && (

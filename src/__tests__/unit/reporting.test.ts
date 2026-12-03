@@ -6,6 +6,8 @@ import {
   formatMinutes,
   getAllowedRecordingHosts,
   computeIsLate,
+  formatShortDate,
+  isReportSubmittedBy,
   getCutoffInstant,
   getOpenReportDateStr,
   getReportConfig,
@@ -16,6 +18,35 @@ import {
   usableRecordingUrl,
   validateRecordingUrl,
 } from "@/features/dsr/reporting";
+
+describe("isReportSubmittedBy", () => {
+  const submittedAt = new Date("2026-12-03T05:00:00.000Z"); // 10:30 AM IST, 3 Dec
+
+  it("is false with no report, a draft or a missed one", () => {
+    expect(isReportSubmittedBy(null)).toBe(false);
+    expect(isReportSubmittedBy({ status: "DRAFT", submittedAt: null })).toBe(false);
+    expect(isReportSubmittedBy({ status: "MISSED", submittedAt: null })).toBe(false);
+  });
+
+  it("is true for submitted / pending review / reviewed reports", () => {
+    for (const status of ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"]) {
+      expect(isReportSubmittedBy({ status, submittedAt })).toBe(true);
+    }
+  });
+
+  it("counts a report submitted after `asOf` as not yet submitted (timer started before it)", () => {
+    const report = { status: "SUBMITTED", submittedAt };
+    expect(isReportSubmittedBy(report, new Date("2026-12-03T04:30:00.000Z"))).toBe(false);
+    expect(isReportSubmittedBy(report, new Date("2026-12-03T05:00:00.000Z"))).toBe(true);
+    expect(isReportSubmittedBy(report, new Date("2026-12-03T06:00:00.000Z"))).toBe(true);
+  });
+});
+
+describe("formatShortDate", () => {
+  it("formats a date key as day + short month", () => {
+    expect(formatShortDate("2026-12-02")).toBe("2 Dec");
+  });
+});
 
 describe("reportSubmitBlockers", () => {
   const ok = { dsmSubmitted: true, isHalfDay: false, projectMinutes: 0, learningMinutes: 10 };

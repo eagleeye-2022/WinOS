@@ -18,6 +18,8 @@ import {
 import { ensureNatTaskForTimerAction, ensureUnassignedTaskForTimerAction } from "../actions/create-project-items";
 import { MoveTaskToProjectDialog } from "@/features/projects/components/modals/move-task-to-project-dialog";
 import { toast } from "@/components/shared/toast";
+import { useConfirm } from "@/components/shared/confirm-dialog";
+import { useRouter } from "next/navigation";
 import { parkNewTask, updateParkedTask, removeParkedTask, moveParkedTaskToToday } from "../actions/parking-lot";
 import type { EntryWithDetails, TeamMember, ParkedTask, RecurringTaskItem } from "../queries";
 import { RecurringTasksManager } from "./recurring-tasks-manager";
@@ -1577,6 +1579,23 @@ export function SubmitDsmForm({
   const [state, action, pending] = useActionState(saveDsm, initialState);
   const isEditMode = entry?.status === "SUBMITTED" || entry?.status === "PENDING_REVIEW";
 
+  // Submit refused because the previous working day's report is missing: pop-up linking to it.
+  const router = useRouter();
+  const { confirm: confirmOwedReport, ConfirmDialog: OwedReportDialog } = useConfirm();
+  const owedReport = state.owedReport;
+  useEffect(() => {
+    if (!owedReport) return;
+    void confirmOwedReport({
+      title: "Submit your report first",
+      description: `Your report for ${owedReport.label} isn't submitted yet. Please submit that report, then submit today's DSM. If you were on leave that day, apply a full-day leave for ${owedReport.label} (or ask your manager to mark that day absent) and you can submit today's DSM right away.`,
+      confirmLabel: `Open ${owedReport.label} report`,
+      cancelLabel: "Later",
+      danger: false,
+    }).then((ok) => {
+      if (ok) router.push(owedReport.href);
+    });
+  }, [owedReport, confirmOwedReport, router]);
+
   const isLoadedRef = useRef(false);
   // Per user, so a shared browser never loads someone else's draft. Editing a submitted DSM keeps
   // its own draft (DsmSelfPanel reopens the editor when one exists).
@@ -1996,6 +2015,7 @@ export function SubmitDsmForm({
 
   return (
     <div className="rounded-xl border bg-card">
+      {OwedReportDialog}
       <div className="flex items-center justify-between border-b px-5 py-4">
         <h2 className="text-base font-semibold">
           {isEditMode ? "Edit Today's Standup" : "Submit Today's Standup"}

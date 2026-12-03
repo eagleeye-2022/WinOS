@@ -10,6 +10,7 @@ import { isProjectUser } from "../project-user";
 import { openSubtasksOf, openSubtasksMessage } from "../subtask-gate";
 import { getDayEffort } from "@/features/dsm/queries";
 import { istDateKey } from "@/features/attendance/utils";
+import { getTimerBacklogDate } from "@/features/dsr/previous-report";
 
 export type BillingTypeEnum = "BILLABLE" | "NON_BILLABLE";
 
@@ -251,13 +252,14 @@ export async function createActiveTimerAction(params: StartActiveTimerParams | a
       // Safety net (stale screen / other tab), so it's logged without asking. Keep the range when
       // it stayed within one day; a timer left running past midnight is logged duration-only.
       const timePeriod = isSameISTDay(startedAt, now) ? `${formatTime12hIST(startedAt)} – ${formatTime12hIST(now)}` : "";
+      const backlogDate = await getTimerBacklogDate(sessionUser.id, startedAt);
       await d.projectTimeLog.create({
         data: {
           projectId: existing.projectId,
           phaseId: existing.phaseId,
           taskId: existing.taskId,
           userId: sessionUser.id,
-          date: startedAt,
+          date: backlogDate ? parseDateAndTimeToDate(backlogDate, formatTime12hIST(startedAt)) : startedAt,
           duration: minutes,
           billingType: existing.billingType,
           approvalStatus: "PENDING",
@@ -381,6 +383,10 @@ export async function stopActiveTimerAction(params?: StopActiveTimerParams | any
 
   const description = encodeDescriptionWithTimePeriod(rawNotes, timePeriodStr);
 
+  // Started while the previous working day's report was still missing → logged to that day.
+  const backlogDate = await getTimerBacklogDate(sessionUser.id, new Date(activeTimer.startedAt));
+  const logDate = backlogDate ? parseDateAndTimeToDate(backlogDate, formatTime12hIST(startedAt)) : startedAt;
+
   try {
     // 1. Create ProjectTimeLog automatically
     const newLog = await d.projectTimeLog.create({
@@ -389,7 +395,7 @@ export async function stopActiveTimerAction(params?: StopActiveTimerParams | any
         phaseId: activeTimer.phaseId,
         taskId: activeTimer.taskId,
         userId: sessionUser.id,
-        date: startedAt,
+        date: logDate,
         duration: durationMinutes,
         billingType,
         approvalStatus: "PENDING",
@@ -458,6 +464,9 @@ export async function endActiveTimerAction() {
 
   await d.activeTimer.delete({ where: { id: activeTimer.id } });
 
+  // Started while the previous working day's report was still missing → its time goes to that day.
+  const logDate = await getTimerBacklogDate(sessionUser.id, startedAt);
+
   revalidatePath(`/projects/${activeTimer.projectId}`);
   revalidatePath(`/projects/${activeTimer.projectId}/effort-log-report`);
   revalidatePath("/projects/effort-log-report");
@@ -473,6 +482,8 @@ export async function endActiveTimerAction() {
       startedAt: startedAt.toISOString(),
       endedAt: now.toISOString(),
       elapsedSeconds,
+      /** "YYYY-MM-DD" the effort log must be dated (the owed previous day), or null = its own day. */
+      logDate,
     },
   };
 }

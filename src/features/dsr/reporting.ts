@@ -118,6 +118,35 @@ export function getOpenReportDateStr(
   return new Date(now.getTime() + shiftMinutes * 60_000).toISOString().slice(0, 10);
 }
 
+/** DSM / report statuses that count as "submitted" (anything but DRAFT / MISSED). */
+export const SUBMITTED_ENTRY_STATUSES = ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"] as const;
+
+/**
+ * How far back the "previous working day" (the last day with a submitted DSM) is looked for —
+ * covers weekends, holidays and a few days of leave. Older unreported days are never asked for.
+ */
+export const PREVIOUS_REPORT_LOOKBACK_DAYS = 7;
+
+/**
+ * Whether a report counts as submitted — at `asOf` when given (a report submitted after that
+ * instant counts as not yet submitted then). Used to decide which day a timer's time belongs to:
+ * the day is fixed when the timer starts.
+ */
+export function isReportSubmittedBy(
+  report: { status: string; submittedAt?: Date | string | null } | null | undefined,
+  asOf?: Date
+): boolean {
+  if (!report || !(SUBMITTED_ENTRY_STATUSES as readonly string[]).includes(report.status)) return false;
+  if (!asOf || !report.submittedAt) return true;
+  return new Date(report.submittedAt).getTime() <= asOf.getTime();
+}
+
+/** "2026-12-02" → "2 Dec" */
+export function formatShortDate(dateStr: string): string {
+  const [y, m, d] = dateStr.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
 /** ("09:00", 1) → "9:00 AM next day"; ("18:00", 0) → "6:00 PM" */
 export function formatCutoffLabel(cutoff = DEFAULT_REPORT_CUTOFF, dayOffset = DEFAULT_CUTOFF_DAY_OFFSET): string {
   const [hh, mm] = cutoff.split(":").map(Number);

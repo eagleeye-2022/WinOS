@@ -182,6 +182,12 @@ the Zoho recording link and the ⓘ task info icon (`TaskInfoLink`, used app-wid
 `cliqError`, never block the save). Env: `ZOHO_CLIQ_WEBHOOK_URL` (unset → message printed to the
 server console), `REPORT_CUTOFF_HHMM`, `REPORT_CUTOFF_DAY_OFFSET`, `REPORT_RECORDING_ALLOWED_HOSTS` (default: Zoho domains),
 `APP_BASE_URL` (for the "Full report" link). Pure helpers are in `src/features/dsr/reporting.ts`.
+**Previous-day report rule** (`src/features/dsr/previous-report.ts`, managers + members, not CLIENT): the previous
+working day = the last day (≤7 days back) with a submitted DSM; a FULL_DAY leave (approved or pending) on it,
+or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothing is owed. While its report is missing, `saveDsm` refuses the
+first DSM submit (`owedReport` → pop-up linking `/report?date=…`, which `resolveSelfReportDate` allows only for that
+owed day; submitting it late redirects back to the DSM), and a timer that *started* then logs its time to that day
+(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
 
 **Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
 non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &

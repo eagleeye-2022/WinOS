@@ -80,6 +80,7 @@ export function ActiveTeamTimersCard({ projectId, className = "" }: ActiveTeamTi
     taskTitle?: string;
     startedAt: string;
     elapsedSeconds: number;
+    logDate?: string | null;
   } | null>(null);
   const isSavingLogRef = useRef(false);
 
@@ -151,6 +152,7 @@ export function ActiveTeamTimersCard({ projectId, className = "" }: ActiveTeamTi
         taskTitle: item.task?.title,
         startedAt: res.data.startedAt,
         elapsedSeconds: res.data.elapsedSeconds || item.elapsedSeconds,
+        logDate: res.data.logDate,
       });
     } catch (err) {
       console.error("[ActiveTeamTimersCard] endActiveTimerAction failed:", err);
@@ -396,6 +398,7 @@ export function ActiveTeamTimersCard({ projectId, className = "" }: ActiveTeamTi
         elapsedSeconds={stopped?.elapsedSeconds ?? 0}
         taskTitle={stopped?.taskTitle}
         taskCode={stopped?.taskCode}
+        logDate={stopped?.logDate}
         onSaveLog={handleSaveLog}
         onDiscardLog={() => {
           clearPendingTimerLog();

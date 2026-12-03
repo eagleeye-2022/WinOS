@@ -98,6 +98,7 @@ export function PendingTimerLogRecovery({ userId }: { userId: string }) {
       elapsedSeconds={pending?.elapsedSeconds ?? 0}
       taskTitle={pending?.taskTitle}
       taskCode={pending?.taskCode}
+      logDate={pending?.logDate}
       onSaveLog={handleSaveLog}
       onDiscardLog={() => {
         clearPendingTimerLog();

@@ -9,10 +9,15 @@ import { countTasksWithoutProject, PROJECT_REQUIRED_MESSAGE } from "../utils";
 import { ensureNatTaskForTimerAction, linkOrCreateDsmTaskAction } from "./create-project-items";
 import { syncDueDatesFromDsm } from "../due-date-sync";
 import { adoptProjectRecurrence } from "../recurrence-sync";
+import { getOwedPreviousReportDate } from "@/features/dsr/previous-report";
+import { formatShortDate } from "@/features/dsr/reporting";
 
 export type SaveDsmState = {
   errors?: { tasks?: string[]; learningText?: string[] };
   message?: string;
+  /** Submit blocked: the previous working day's report isn't submitted yet — the form shows a
+   *  pop-up linking to it. */
+  owedReport?: { date: string; label: string; href: string };
 };
 
 export async function saveDsm(
@@ -125,6 +130,21 @@ export async function saveDsm(
   });
   if (existing?.status === "REVIEWED") {
     return { message: "This entry has already been reviewed and cannot be changed." };
+  }
+
+  // First submit only (editing an already-submitted DSM isn't re-checked): the previous working
+  // day's report must be submitted first.
+  const alreadySubmitted = existing?.status === "SUBMITTED" || existing?.status === "PENDING_REVIEW";
+  if (action === "submit" && !alreadySubmitted) {
+    const owedDate = await getOwedPreviousReportDate(userId, dateStr);
+    if (owedDate) {
+      const label = formatShortDate(owedDate);
+      const reportPath = session.user.role === "MANAGER" ? "/report/my" : "/report";
+      return {
+        message: `Please submit your report for ${label} before submitting today's DSM.`,
+        owedReport: { date: owedDate, label, href: `${reportPath}?date=${owedDate}` },
+      };
+    }
   }
 
   // On submit, every row with a project but no task gets one, named after the row's text (the

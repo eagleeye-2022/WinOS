@@ -114,6 +114,8 @@ export function TimerWidget({
   const [timerState, setTimerState] = useState<"IDLE" | "RUNNING" | "PAUSED">("IDLE");
   const [startTimeRef, setStartTimeRef] = useState<Date | undefined>(undefined);
   const [stoppedSeconds, setStoppedSeconds] = useState<number>(0);
+  // Day the stopped timer's log is dated when it isn't its own day (see endActiveTimerAction).
+  const [stoppedLogDate, setStoppedLogDate] = useState<string | null>(null);
   const [isStoppedModalOpen, setIsStoppedModalOpen] = useState<boolean>(false);
   // Collapsed-by-default: the card shows just a clock icon until clicked, then
   // reveals the full timer chip (matches the Zoho-style reference design). Callers with more
@@ -137,6 +139,7 @@ export function TimerWidget({
     billingType?: string;
     startedAt?: string;
     elapsedSeconds?: number;
+    logDate?: string | null;
   } | null>(null);
 
   // Preferred path: read the current user's active timer from the shared
@@ -252,7 +255,8 @@ export function TimerWidget({
             billingType: ended.data.billingType === "BILLABLE" ? "BILLABLE" : "NON BILLABLE",
             remarks: "",
             timePeriod: formatTimePeriodRange(clock(started), clock(endedAt)),
-            date: toLocalDateString(started),
+            // The owed previous day when this timer started before that day's report was in.
+            date: ended.data.logDate || toLocalDateString(started),
           },
           ended.data.projectId
         );
@@ -450,6 +454,7 @@ export function TimerWidget({
 
     const finalElapsed = stoppedContextRef.current?.elapsedSeconds ?? elapsed;
     setStoppedSeconds(finalElapsed > 0 ? finalElapsed : 60);
+    setStoppedLogDate(stoppedContextRef.current?.logDate ?? null);
     setIsStoppedModalOpen(true);
 
     if (onStopTimer && elapsed > 0) {
@@ -580,6 +585,7 @@ export function TimerWidget({
           elapsedSeconds={stoppedSeconds}
           taskTitle={taskTitle}
           taskCode={taskCode}
+          logDate={stoppedLogDate}
           onSaveLog={handleModalSaveLog}
           onDiscardLog={handleModalDiscardLog}
         />
@@ -710,6 +716,7 @@ export function TimerWidget({
         elapsedSeconds={stoppedSeconds}
         taskTitle={taskTitle}
         taskCode={taskCode}
+        logDate={stoppedLogDate}
         onSaveLog={handleModalSaveLog}
         onDiscardLog={handleModalDiscardLog}
       />
