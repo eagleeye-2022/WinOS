@@ -69,5 +69,13 @@ describe("effectiveAvailable — comp-off", () => {
       onKey: "2026-12-02",
     });
     expect(down).toBe(1);
+    // And below zero: no credits, set to −2.
+    const negative = await effectiveAvailable(clientWith([]), {
+      userId: "u",
+      type: COMP,
+      balance: row({ adjustedDays: -2 }),
+      onKey: "2026-12-02",
+    });
+    expect(negative).toBe(-2);
   });
 });

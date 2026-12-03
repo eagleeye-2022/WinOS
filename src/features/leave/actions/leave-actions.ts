@@ -998,11 +998,8 @@ export async function adjustLeaveBalanceAction(data: {
       // Open the row the same way applying leave does, so a first adjustment doesn't drop the entitlement.
       const balance = await getOrOpenBalance(tx, data.employeeId, leaveType, year);
       const previousBalance = balance.allocatedDays + balance.carriedForward + balance.adjustedDays - balance.bookedDays;
+      // A manager may set a negative balance (Customize Balance), e.g. leave taken in advance.
       const next = Math.round((previousBalance + adjustmentDays) * 100) / 100;
-      // Balances never go negative — unpaid days are tracked as loss of pay, not a negative balance.
-      if (next < 0) {
-        fail(`${leaveType.name} has ${previousBalance} day(s) left — you can deduct at most ${Math.max(0, previousBalance)}.`);
-      }
 
       // Audit record
       await tx.leaveBalanceAdjustment.create({

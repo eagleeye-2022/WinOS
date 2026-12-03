@@ -55,8 +55,8 @@ export function CustomizeBalanceTable({ userId, onSaved }: { userId: string; onS
     const r = rowOf(b.leaveTypeId);
     if (r.newBalance.trim() === "") return null;
     const n = Number(r.newBalance);
+    // Negative balances are allowed, e.g. "-2" for days taken in advance.
     if (!Number.isFinite(n)) return "Enter a number.";
-    if (n < 0) return "Balance can't be negative.";
     if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) return "Use up to 2 decimals.";
     if (round(n) === round(b.available)) return "Same as the existing balance.";
     if (r.date.slice(0, 4) !== year) return `Pick a date in ${year}.`;
@@ -160,7 +160,7 @@ export function CustomizeBalanceTable({ userId, onSaved }: { userId: string; onS
                   </td>
                   <td className="px-4 py-2.5 align-top">
                     <Input
-                      inputMode="decimal"
+                      // No inputMode="decimal": phone keypads then have no minus key for a negative balance.
                       value={r.newBalance}
                       onChange={(e) => setRow(b.leaveTypeId, { newBalance: e.target.value })}
                       aria-label={`New ${b.leaveTypeName} balance`}
