@@ -27,6 +27,7 @@ import {
   Timer,
   GraduationCap,
   ChevronDown,
+  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
@@ -56,6 +57,12 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   // Setu first — its "Dashboard" label would otherwise hit the Standup Dashboard rule below.
   if (href.startsWith(ROUTES.setu)) {
     return href === ROUTES.setu ? pathname === ROUTES.setu : pathname.startsWith(href);
+  }
+  // Ledger: "All Ledgers" covers every ledger and its task pages; Effort Logs only its own page.
+  if (href.startsWith("/ledger")) {
+    return href === "/ledger"
+      ? isUnder(pathname, "/ledger") && !isUnder(pathname, "/ledger/effort-logs")
+      : isUnder(pathname, href);
   }
   // Each module's "Home" is active on its own page (Standup → /dashboard, Pulse → /pulse/home).
   if (label === "Home") {
@@ -261,6 +268,12 @@ export function AppSidebar({
   } else if (activeModuleTitle === "Setu") {
     // Setu (BNI networking): 121 Meetings, Sales Pipeline, WhatsApp Bot, Contacts, Referrals.
     navItems = SETU_NAV.map((item) => ({ ...item, children: item.children ? [...item.children] : undefined }));
+  } else if (activeModuleTitle === "Ledger") {
+    // Managers only (the /ledger layout redirects everyone else).
+    navItems = [
+      { label: "All Ledgers", href: "/ledger", icon: BookOpen },
+      { label: "Effort Logs", href: "/ledger/effort-logs", icon: ClockFading },
+    ];
   } else if (activeModuleTitle === "User Management") {
     navItems = [
       { label: "Users", href: ROUTES.settingsUsers, icon: User },

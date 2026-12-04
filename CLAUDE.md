@@ -155,6 +155,19 @@ stored via lib/upload-storage), then the proposal / closure action records them 
 negotiation updates are one table split by `category`. Meeting agenda/summary are TipTap HTML. `data/mock-setu.ts`
 is test fixtures only; `insights.ts` keeps generic helpers (`matchesText`, CSV export). Dates render in IST (`utils.ts`).
 
+**Ledger** (`src/features/ledger/` ↔ `/ledger/*`, managers only): Srijan's boards, task page, timers and effort logs
+on their **own tables** (`Ledger`, `LedgerMember`, `LedgerPhase`, `LedgerTaskList`, `LedgerTask`, `LedgerTaskOwner`,
+`LedgerTaskRemark`, `LedgerTaskActivity`, `LedgerTaskDocument`, `LedgerTimeLog`, `LedgerActiveTimer`; migration
+`20261204000000_ledger`). No link to Srijan data: Ledger time never reaches DSM, Report, Srijan Effort Logs or Active
+Timers, and a Ledger timer runs independently of a Srijan one. The UI is a **copy** of the Srijan components (board,
+single-task view, sidebar tree, timer widget, time tracker, modals, contexts) with imports pointed at
+`actions/ledger-actions.ts` / `active-timer-actions.ts`, which keep Srijan's action names and return shapes (`projectId` = ledger
+code `LG-n`, tasks `LG-n-Tm`). Never edit Srijan files to suit Ledger; change the copy. Left out of the copies: SOP
+checklists, move-to-project, Phases view, DSM recurrence, standup activity, share timesheet, team timers. Timer storage keys
+are `LEDGER_*` in `constants.ts` (separate from Srijan's so its recovery never saves Ledger time into Srijan). Access:
+`server/access.ts` — manager to open `/ledger` (layout redirects others); a ledger is visible to its owner, creator and
+`LedgerMember`s. Ledger CRUD + members: `actions/ledger-admin-actions.ts`.
+
 **Remembered screen state**: pages come back exactly as they were left (Back/Forward, sidebar, refresh)
 via the navigation store (`src/stores/navigation-store.ts`, saved to the tab's sessionStorage, hydrated
 by `NavigationStateTracker`). Scroll is tracked automatically (give important scroll containers a stable

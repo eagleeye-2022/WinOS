@@ -27,7 +27,7 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
   const resetModule = useNavigationStore((s) => s.resetModule);
 
   const visibleModules = SWITCHER_MODULES.filter(
-    (m) => isManager || !access || access[m.moduleKey] !== false
+    (m) => (m.managersOnly ? isManager : isManager || !access || access[m.moduleKey] !== false)
   );
   const activeModuleId = resolveNavModule(pathname, searchParams);
   const activeModule = NAV_MODULES.find((m) => m.id === activeModuleId);

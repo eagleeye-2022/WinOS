@@ -122,6 +122,17 @@ model User {
   crmMeetingInvites       CrmMeetingAttendee[] @relation("CrmMeetingAttendeeUser")
   crmProposals            CrmProposal[]        @relation("CrmProposalAuthor")
   crmFilesUploaded        CrmFile[]            @relation("CrmFileUploader")
+  // Ledger (manager-only task boards, separate from Srijan)
+  ledgersOwned            Ledger[]             @relation("LedgerOwner")
+  ledgersCreated          Ledger[]             @relation("LedgerCreator")
+  ledgerMemberships       LedgerMember[]       @relation("LedgerMemberUser")
+  ledgerTasksOwned        LedgerTask[]         @relation("LedgerTaskPrimaryOwner")
+  ledgerTasksAuthored     LedgerTask[]         @relation("LedgerTaskAuthor")
+  ledgerTaskOwnerships    LedgerTaskOwner[]    @relation("LedgerTaskOwners")
+  ledgerTaskAssignments   LedgerTaskOwner[]    @relation("LedgerTaskAssignedBy")
+  ledgerTimeLogs          LedgerTimeLog[]      @relation("LedgerTimeLogUser")
+  ledgerActiveTimer       LedgerActiveTimer?   @relation("LedgerActiveTimerUser")
+  ledgerDocuments         LedgerTaskDocument[] @relation("LedgerDocumentUploader")
   recurringStandupTasks   RecurringStandupTask[] @relation("UserRecurringStandupTasks")
   createdRecurringTasks   RecurringStandupTask[] @relation("CreatedRecurringStandupTasks")
 }
@@ -1305,6 +1316,250 @@ model ProjectTaskActivity {
   task         ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   createdAt    DateTime    @default(now())
 
+  @@index([taskId])
+}
+
+// ── Ledger ────────────────────────────────────────────────────────────────────
+// Manager-only task boards with the same shape as Srijan (Project → Phase → Task list → Task →
+// Subtask, timer, time logs) but fully separate tables: nothing here feeds Srijan, DSM, Report or
+// Effort Logs. Field names mirror the Project* models so the copied Srijan UI reads the same data.
+// Code: src/features/ledger/ ↔ /ledger/*. Migration: 20261204000000_ledger.
+
+model Ledger {
+  id              String   @id @default(cuid())
+  code            String   @unique // "LG-1", "LG-2" …
+  name            String
+  description     String?
+  status          String   @default("ACTIVE") // "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED"
+  priority        String?  @default("None")
+  startDate       String?
+  deadline        String?
+  ownerId         String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner         User?               @relation("LedgerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdByUser User?               @relation("LedgerCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  members       LedgerMember[]
+  phases        LedgerPhase[]
+  taskLists     LedgerTaskList[]
+  tasks         LedgerTask[]
+  timeLogs      LedgerTimeLog[]
+  activeTimers  LedgerActiveTimer[]
+  documents     LedgerTaskDocument[]
+
+  @@index([ownerId])
+  @@index([createdAt])
+}
+
+/// Who can open a ledger. Its owner and creator always can; members are added on top.
+model LedgerMember {
+  id        String   @id @default(cuid())
+  ledgerId  String
+  userId    String
+  role      String   @default("Member")
+  createdAt DateTime @default(now())
+
+  ledger Ledger @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  user   User   @relation("LedgerMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([ledgerId, userId])
+  @@index([userId])
+}
+
+model LedgerPhase {
+  id          String   @id @default(cuid())
+  code        String
+  name        String
+  isCompleted Boolean  @default(false)
+  order       Int      @default(0)
+  ledgerId    String
+  createdAt   DateTime @default(now())
+
+  ledger       Ledger              @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  tasks        LedgerTask[]
+  timeLogs     LedgerTimeLog[]
+  activeTimers LedgerActiveTimer[]
+
+  @@index([ledgerId, order])
+}
+
+model LedgerTaskList {
+  id        String   @id @default(cuid())
+  name      String
+  flag      String   @default("external")
+  status    String   @default("Active")
+  sequence  Int      @default(1)
+  phaseCode String?
+  ledgerId  String
+  createdAt DateTime @default(now())
+
+  ledger Ledger       @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  tasks  LedgerTask[]
+
+  @@index([ledgerId])
+}
+
+/// A subtask is a LedgerTask with a parent, exactly like ProjectTask.
+model LedgerTask {
+  id                   String    @id @default(cuid())
+  code                 String // "LG-1-T1"
+  title                String
+  order                Int       @default(0)
+  phaseId              String?
+  phaseCode            String?
+  phaseName            String?
+  taskListId           String?
+  taskListName         String?
+  status               String    @default("Open")
+  authorId             String?
+  authorName           String?
+  ownerId              String? // primary owner; every owner is in LedgerTaskOwner
+  owner                String?   @default("Unassigned")
+  workHours            String?   @default("00:00")
+  startDate            String?   @default("--")
+  dueDate              String?   @default("--")
+  duration             String?   @default("2 days/hrs")
+  completionPercentage Int       @default(0)
+  priority             String?   @default("None")
+  tags                 String[]  @default([])
+  billingType          String?   @default("None")
+  description          String?
+  lastActivityDate     DateTime?
+  hasAttachments       Boolean   @default(false)
+  hasComments          Boolean   @default(false)
+  ledgerId             String
+  parentTaskId         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  ledger       Ledger               @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  phase        LedgerPhase?         @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  taskList     LedgerTaskList?      @relation(fields: [taskListId], references: [id], onDelete: SetNull)
+  ownerUser    User?                @relation("LedgerTaskPrimaryOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  author       User?                @relation("LedgerTaskAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  parentTask   LedgerTask?          @relation("LedgerTaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  childTasks   LedgerTask[]         @relation("LedgerTaskSubtasks")
+  owners       LedgerTaskOwner[]
+  remarks      LedgerTaskRemark[]
+  activities   LedgerTaskActivity[]
+  documents    LedgerTaskDocument[]
+  timeLogs     LedgerTimeLog[]
+  activeTimers LedgerActiveTimer[]
+
+  @@unique([ledgerId, code])
+  @@index([ledgerId, order])
+  @@index([parentTaskId])
+  @@index([ownerId])
+}
+
+model LedgerTaskOwner {
+  id           String   @id @default(cuid())
+  taskId       String
+  userId       String
+  assignedById String?
+  assignedAt   DateTime @default(now())
+
+  task       LedgerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user       User       @relation("LedgerTaskOwners", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?      @relation("LedgerTaskAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([taskId, userId])
+  @@index([userId])
+}
+
+model LedgerTaskRemark {
+  id                String   @id @default(cuid())
+  authorId          String?
+  authorName        String
+  authorInitials    String
+  authorAvatarColor String?  @default("bg-blue-600 text-white")
+  content           String
+  taskId            String
+  createdAt         DateTime @default(now())
+
+  task LedgerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model LedgerTaskActivity {
+  id           String   @id @default(cuid())
+  userId       String?
+  userName     String
+  userInitials String
+  actionText   String
+  taskId       String
+  createdAt    DateTime @default(now())
+
+  task LedgerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model LedgerTaskDocument {
+  id           String   @id @default(cuid())
+  ledgerId     String
+  taskId       String
+  uploadedById String?
+  fileName     String
+  fileUrl      String
+  mimeType     String   @default("application/octet-stream")
+  sizeBytes    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  ledger     Ledger     @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  task       LedgerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User?      @relation("LedgerDocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+}
+
+model LedgerTimeLog {
+  id             String         @id @default(cuid())
+  ledgerId       String
+  phaseId        String?
+  taskId         String
+  userId         String
+  date           DateTime       @default(now())
+  duration       Int // minutes
+  billingType    BillingType    @default(NON_BILLABLE)
+  approvalStatus ApprovalStatus @default(PENDING)
+  description    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  ledger Ledger       @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  phase  LedgerPhase? @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  task   LedgerTask   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User         @relation("LedgerTimeLogUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([ledgerId])
+  @@index([taskId])
+  @@index([userId])
+  @@index([date])
+}
+
+/// One running Ledger timer per user, independent of the Srijan ActiveTimer.
+model LedgerActiveTimer {
+  id          String      @id @default(cuid())
+  userId      String      @unique
+  ledgerId    String
+  phaseId     String?
+  taskId      String
+  description String?
+  billingType BillingType @default(NON_BILLABLE)
+  startedAt   DateTime    @default(now())
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user   User         @relation("LedgerActiveTimerUser", fields: [userId], references: [id], onDelete: Cascade)
+  ledger Ledger       @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+  phase  LedgerPhase? @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  task   LedgerTask   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([ledgerId])
   @@index([taskId])
 }
 
