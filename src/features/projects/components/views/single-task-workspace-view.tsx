@@ -833,8 +833,8 @@ export function SingleTaskWorkspaceView({
     };
     setTasks((prev) => [
       ...prev.map((t) =>
-        // Newest first, the order the server lists them in.
-        t.id === activeTask.id ? { ...activeTask, subtasks: [created, ...subtasks] } : t
+        // At the bottom (.1, .2, .3…), the order the server lists them in.
+        t.id === activeTask.id ? { ...activeTask, subtasks: [...subtasks, created] } : t
       ),
       subtaskItem,
     ]);
@@ -945,29 +945,35 @@ export function SingleTaskWorkspaceView({
       });
   };
 
-  /** Subtasks table: pick a subtask's start or due date. Shown at once, saved, rolled back on failure. */
+  /**
+   * Subtasks table: pick a subtask's start or due date. Picking a start date sets the due date to
+   * the same day too (change it after). Shown at once, saved, rolled back on failure.
+   */
   const handleSubtaskDateChange = async (st: TaskSubtask, field: "startDate" | "dueDate", isoDate: string) => {
     if (!canEditFields) {
       toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.");
       return;
     }
     const value = isoDate ? formatInputToDisplayDate(isoDate) : "--";
-    const previous = st[field] || "--";
-    if (value === previous) return;
-    const apply = (v: string) =>
+    const changes: Partial<Record<"startDate" | "dueDate", string>> = { [field]: value };
+    if (field === "startDate" && isoDate) changes.dueDate = value;
+    const previous: typeof changes = {};
+    for (const key of Object.keys(changes) as ("startDate" | "dueDate")[]) previous[key] = st[key] || "--";
+    if ((Object.keys(changes) as ("startDate" | "dueDate")[]).every((k) => changes[k] === previous[k])) return;
+    const apply = (patch: typeof changes) =>
       setTasks((prev) =>
         prev.map((t) => {
           let next = t.id === activeTask.id ? { ...t, subtasks: subtasks } : t;
           if ((next.subtasks || []).some((s) => s.id === st.id)) {
-            next = { ...next, subtasks: (next.subtasks || []).map((s) => (s.id === st.id ? { ...s, [field]: v } : s)) };
+            next = { ...next, subtasks: (next.subtasks || []).map((s) => (s.id === st.id ? { ...s, ...patch } : s)) };
           }
           // The subtask's own row too (its card) — rows are keyed by code, the entry by db id.
-          return t.id === st.id || t.code === st.code ? { ...next, [field]: v } : next;
+          return t.id === st.id || t.code === st.code ? { ...next, ...patch } : next;
         })
       );
-    apply(value);
+    apply(changes);
     try {
-      const result = await updateTaskAction(st.id, { [field]: value });
+      const result = await updateTaskAction(st.id, changes);
       if (!result.success) {
         apply(previous);
         toast.error(result.error || "Couldn't save the date.");
@@ -2150,9 +2156,12 @@ export function SingleTaskWorkspaceView({
                       onChange={(e) => {
                         const newIso = e.target.value;
                         const newDisplay = newIso ? formatInputToDisplayDate(newIso) : "--";
+                        // Picking a start date sets the due date to the same day; change it after.
+                        const dueDate = newIso ? newDisplay : activeTask.dueDate;
                         handleUpdateTaskField({
                           startDate: newDisplay,
-                          duration: computeDuration(newDisplay, activeTask.dueDate, activeTask.duration),
+                          ...(newIso && { dueDate }),
+                          duration: computeDuration(newDisplay, dueDate, activeTask.duration),
                         });
                       }}
                       className="w-auto max-w-[140px] bg-transparent font-semibold text-foreground outline-none text-sm cursor-pointer dark:text-zinc-100 dark:[color-scheme:dark]"

@@ -82,6 +82,48 @@ export function cleanFields(raw: unknown): Partial<CardFields> {
   return out;
 }
 
+const FILLER_WORDS = new Set([
+  "bni", "lead", "contact", "referral", "ref", "company", "opportunity", "opp", "new", "save", "add", "as", "is", "and", "the", "a", "an",
+  "name", "phone", "mobile", "mob", "ph", "no", "number", "email", "mail", "id", "his", "her", "my", "of", "for",
+]);
+
+/**
+ * Phone / email / short name picked straight out of a typed message. Safety net for when the AI
+ * recognises a contact but leaves its fields empty ("Amit 9403783304 Bni amit@gn.com").
+ */
+export function extractContactBits(text: string): Partial<CardFields> {
+  const out: Partial<CardFields> = {};
+  let rest = ` ${text} `;
+  const email = /[^\s@,;:<>()]+@[^\s@,;:<>()]+\.[a-z]{2,}/i.exec(rest);
+  if (email) {
+    out.email = email[0];
+    rest = rest.replace(email[0], " ");
+  }
+  const phone = /\+?\d[\d\s-]{8,}\d/.exec(rest);
+  const digits = phone?.[0].replace(/\D/g, "") ?? "";
+  if (phone && digits.length >= 10 && digits.length <= 13) {
+    out.phone = phone[0].trim();
+    rest = rest.replace(phone[0], " ");
+  }
+  const words = rest
+    .split(/[\s,;:|/]+/)
+    .map((w) => w.replace(/[^\p{L}.'-]/gu, ""))
+    .filter((w) => /\p{L}/u.test(w) && !FILLER_WORDS.has(w.toLowerCase().replace(/\.$/, "")));
+  // A few leftover words next to a phone/email are the name; a longer sentence isn't.
+  if (words.length && words.length <= 4 && (out.phone || out.email)) out.name = words.join(" ");
+  return cleanFields(out);
+}
+
+/** The AI's fields, with phone/email (and, if allowed, the name) filled in from the text when it left them out. */
+function withTypedBits(ai: Partial<CardFields>, text: string, allowName: boolean): Partial<CardFields> {
+  const local = extractContactBits(text);
+  const out = { ...ai };
+  if (!out.phone && local.phone) out.phone = local.phone;
+  if (!out.email && local.email) out.email = local.email;
+  if (allowName && !out.name && !out.business && local.name) out.name = local.name;
+  return out;
+}
+
 // ── Pending actions + session ─────────────────────────────────────────────────
 
 export interface Target {
@@ -486,6 +528,17 @@ export async function handleTurn(prev: WaSession | null, input: TurnInput, deps:
   const ai = await deps.interpret({ ...input, text: text || (choice ? choice : "") }, prev);
   let intent = ai.intent;
   if (input.image && intent !== "edit_pending") intent = "new_record";
+  // Fill in what the AI left out from the typed text (never the name for a card photo's caption).
+  if (intent === "new_record") ai.fields = withTypedBits(ai.fields, text, !input.image);
+  if (intent === "edit_pending" && !Object.keys(ai.fields).length) ai.fields = withTypedBits({}, text, false);
+  // Bare contact details the AI didn't classify ("other") are a new contact to save.
+  if (intent === "other" && !draft) {
+    const bits = extractContactBits(text);
+    if (bits.phone || bits.email) {
+      intent = "new_record";
+      ai.fields = withTypedBits(ai.fields, text, true);
+    }
+  }
   // A follow-up message about the card being built is an edit, not a second card.
   if (intent === "new_record" && !input.image && draft?.op === "create" && (!ai.fields.name || normName(ai.fields.name) === normName(draft.fields.name))) intent = "edit_pending";
 

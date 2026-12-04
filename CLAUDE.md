@@ -201,14 +201,14 @@ Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `co
 root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
 for Payroll.
 
-**Late coming policy** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
-a first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day with no leave (approved or
-pending) is a late coming; counted per calendar month, every 4th (`LATE_HALF_DAY_EVERY`) makes the day a half day
-with 0.5 day LOP (`ResolvedDay.late` / `lateLop`, folded into `rollupMonth`, "Late Arrival Penalty" in Team Leave &
-Payroll, "Late coming" in Pulse Home LOP). Applies to managers and members. **Not stored** — derived from
-`DailyAttendance.checkInTime` in `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so a
-manager's Edit times or an approved regularization with an earlier check-in removes it. `checkInAction` returns
-`late`, shown as a Sonner toast (`late-toast.ts`), notifies the person, and on a half day their reporting manager(s).
+**Late check-in** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
+the team works **flexible hours, so nothing is ever deducted** — no half day, no LOP ("Late Arrival Penalty" in Team
+Leave & Payroll stays 0). A first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day
+with no leave (approved or pending) is only *noted*: `ResolvedDay.late` (numbered per month), shown as "Late check-in"
+on the attendance calendar / details drawer, and `checkInAction` returns `late` → a Sonner pop-up (`late-toast.ts`).
+No notifications. Applies to managers and members. **Not stored** — derived from `DailyAttendance.checkInTime` in
+`loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
+regularization with an earlier check-in removes it.
 
 **Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
 non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &

@@ -1936,7 +1936,7 @@ async function loadTasks(projectId: string | undefined, userMap: Map<string, str
     }),
     db.projectSubtask.findMany({
       where: { task: taskWhere },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: "asc" },
     }),
     db.projectTaskRemark.findMany({ where: { task: taskWhere } }),
     db.user.findMany({ select: { id: true, name: true, email: true } }),
@@ -2049,9 +2049,9 @@ async function loadTasks(projectId: string | undefined, userMap: Map<string, str
     const subtasksMap = new Map<string, TaskSubtask>();
 
     // Same rows the `childTasks` relation (parentTaskId = this task's id) used to return: drag order,
-    // then newest first (like tasks), so a new subtask shows at the top.
+    // then oldest first (.1, .2, .3…) — a new subtask is given the next order, so it shows last.
     const childTasks = [...(childrenByParentKey.get(t.id) ?? [])].sort(
-      (a, b) => (a.order ?? 0) - (b.order ?? 0) || b.createdAt.getTime() - a.createdAt.getTime()
+      (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.getTime() - b.createdAt.getTime()
     );
     for (const ct of childTasks) {
       subtasksMap.set(ct.id, {
@@ -2175,7 +2175,8 @@ export async function getProjectTasksAction(projectId?: string): Promise<TaskIte
       author: { select: { id: true, name: true, email: true } },
       childTasks: {
         include: { ownerUser: { select: { name: true } } },
-        orderBy: [{ order: "asc" as const }, { createdAt: "desc" as const }],
+        // Oldest first, like the Subtasks table (a new subtask gets the next order — it goes last).
+        orderBy: [{ order: "asc" as const }, { createdAt: "asc" as const }],
       },
       remarks: true,
       activities: true,
@@ -2308,7 +2309,7 @@ export async function getMyTasksAction(): Promise<TaskItem[]> {
       },
       childTasks: {
         include: { ownerUser: { select: { name: true } } },
-        orderBy: [{ order: "asc" as const }, { createdAt: "desc" as const }],
+        orderBy: [{ order: "asc" as const }, { createdAt: "asc" as const }],
       },
       project: { select: { name: true } },
       remarks: true,
@@ -3138,8 +3139,8 @@ export async function duplicateTaskAction(
 /**
  * Puts a duplicated task directly below its original. The copy shares the original's `order`, so
  * without this the tie-break (createdAt) sends it to the top of the list. Siblings are renumbered
- * 0..n in the order the lists already show them — tasks and subtasks both sort by order, then
- * newest first — and only changed rows are written.
+ * 0..n in the order the lists already show them — by order, then newest first for tasks and
+ * oldest first for subtasks — and only changed rows are written.
  */
 async function placeCopyAfterOriginal(
   originalId: string,
@@ -3150,7 +3151,7 @@ async function placeCopyAfterOriginal(
   const siblings = await db.projectTask.findMany({
     where: { projectId, parentTaskId },
     select: { id: true, order: true },
-    orderBy: [{ order: "asc" }, { createdAt: "desc" }],
+    orderBy: [{ order: "asc" }, { createdAt: parentTaskId ? "asc" : "desc" }],
   });
   const ids = siblings.map((s) => s.id).filter((id) => id !== copyId);
   const at = ids.indexOf(originalId);
@@ -3674,6 +3675,13 @@ export async function createSubtaskAction(
   if (!parentTask) return null;
 
   const parentCode = parentTask.code || taskId;
+  const siblings = await db.projectTask.findMany({
+    where: { parentTaskId: parentTask.id },
+    select: { code: true, order: true },
+  });
+  // Subtasks list oldest first (drag order, then creation), so a new one goes at the bottom:
+  // after every sibling, including ones dragged into place.
+  const newOrder = siblings.reduce((max, s) => Math.max(max, s.order ?? 0), -1) + 1;
   let newCode: string;
   if (parentTask.project?.projectCategory === LEARNING_PROJECT_CATEGORY) {
     // WhyFi School subtask (added from its task page): same "WIFI<n>" scheme as the WhyFi board,
@@ -3682,10 +3690,6 @@ export async function createSubtaskAction(
   } else {
     // Next free suffix after the highest existing one — a plain count would reuse a code after a
     // subtask is deleted (e.g. .1 deleted → count 1 → a second ".2").
-    const siblings = await db.projectTask.findMany({
-      where: { parentTaskId: parentTask.id },
-      select: { code: true },
-    });
     const maxSuffix = siblings.reduce((max, s) => {
       const n = Number(s.code.startsWith(`${parentCode}.`) ? s.code.slice(parentCode.length + 1) : NaN);
       return Number.isInteger(n) && n > max ? n : max;
@@ -3714,6 +3718,7 @@ export async function createSubtaskAction(
       ...(parentTask.taskListName && { taskListName: parentTask.taskListName }),
       projectId: parentTask.projectId,
       parentTaskId: parentTask.id,
+      order: newOrder,
     },
   });
 

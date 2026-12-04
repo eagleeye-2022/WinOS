@@ -178,7 +178,11 @@ export function AddSubtaskDrawer({
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  // The due date follows the start date; change it after if needed.
+                  if (e.target.value) setDueDate(e.target.value);
+                }}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary cursor-pointer"
               />
             </div>
