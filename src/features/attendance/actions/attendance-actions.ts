@@ -18,7 +18,6 @@ import {
   istDateKey,
   istTimeString,
   LATE_CHECKIN_CUTOFF,
-  lateWarningsLeft,
   leaveFractionOnDay,
   normalizeTime,
   parseTime12h,
@@ -218,8 +217,8 @@ export async function checkInAction(payload?: {
     },
   });
 
-  // Late coming: only the day's first check-in counts (resuming keeps that time).
-  const late = existing?.checkInTime ? null : await lateCheckInNotice(user, todayKey);
+  // Late check-in: only the day's first check-in counts (resuming keeps that time).
+  const late = existing?.checkInTime ? null : await lateCheckInNotice(user.id, todayKey);
 
   revalidateAttendance();
   // Today's DSMB is ready (and reset from yesterday) when they land on the standup. Best effort.
@@ -227,70 +226,29 @@ export async function checkInAction(payload?: {
   return { success: true as const, record, redirectTo, late };
 }
 
-/** What the check-in screen tells the person about a late check-in. */
+/** What the check-in pop-up tells the person about a late check-in. */
 export interface LateCheckInNotice {
   count: number;
-  halfDay: boolean;
-  /** Late comings until the next half day, that one included (see lateWarningsLeft). */
-  warningsLeft: number;
   message: string;
 }
 
 /**
- * Today's late mark after a check-in (resolved exactly like the attendance pages), with an in-app
- * notification to the person and — when it turns the day into a half day — to their reporting
- * manager(s). Best effort: a failure here never blocks the check-in.
+ * Today's late mark after a check-in (resolved exactly like the attendance pages). Flexible hours:
+ * only a pop-up for the person — no deduction, no notifications. Never blocks the check-in.
  */
-async function lateCheckInNotice(user: { id: string; name: string | null }, todayKey: string): Promise<LateCheckInNotice | null> {
+async function lateCheckInNotice(userId: string, todayKey: string): Promise<LateCheckInNotice | null> {
   try {
-    const range = await loadAttendanceRange([user.id], todayKey, todayKey);
-    const [today] = range.daysFor(user.id, [todayKey]);
+    const range = await loadAttendanceRange([userId], todayKey, todayKey);
+    const [today] = range.daysFor(userId, [todayKey]);
     const mark = today?.resolved.late;
     if (!mark) return null;
-
-    const warningsLeft = lateWarningsLeft(mark.count);
     const time = today.attendance?.checkInTime ?? "";
-    const message = mark.halfDay
-      ? `You checked in at ${time}, after the ${LATE_CHECKIN_CUTOFF} cut-off. That's late coming ${mark.count} this month, so today is marked a half day (0.5 day loss of pay).`
-      : `You checked in at ${time}, after the ${LATE_CHECKIN_CUTOFF} cut-off — late coming ${mark.count} this month. ${
-          warningsLeft === 1 ? "The next late coming this month will be a half day." : `${warningsLeft - 1} more before the next one is a half day.`
-        }`;
-
-    // The person's own notification (notify() skips the actor, so it's written directly).
-    try {
-      await db.notification.create({
-        data: {
-          type: "DSM_REMINDER",
-          userId: user.id,
-          createdById: user.id,
-          title: mark.halfDay ? "Half day for late coming" : "Late check-in",
-          message,
-        },
-      });
-    } catch (err) {
-      console.warn("[late-coming] notification failed:", err instanceof Error ? err.message : err);
-    }
-
-    if (mark.halfDay) {
-      const requester = await loadRequester(user.id);
-      if (requester) {
-        const managers = await approverIdsFor("Reporting Manager", requester);
-        const day = todayKey.split("-").reverse().join("/");
-        await notify(
-          user.id,
-          managers.map((id) => ({
-            userId: id,
-            title: "Half day for late coming",
-            message: `${user.name || "A team member"} checked in at ${time} on ${day} — late coming ${mark.count} this month, so the day is marked a half day (0.5 day loss of pay).`,
-          })),
-          { link: ROUTES.pulseTeamAttendance }
-        );
-      }
-    }
-
-    return { count: mark.count, halfDay: mark.halfDay, warningsLeft, message };
+    return {
+      count: mark.count,
+      message: `You checked in at ${time}, after ${LATE_CHECKIN_CUTOFF}. It's noted as a late check-in on your attendance — nothing is deducted.`,
+    };
   } catch (err) {
-    console.error("[late-coming] couldn't work out today's late mark:", err instanceof Error ? err.message : err);
+    console.error("[late-check-in] couldn't work out today's late mark:", err instanceof Error ? err.message : err);
     return null;
   }
 }

@@ -237,9 +237,6 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
     if (day.resolved.absent > 0) {
       lopByLabel.set("Absent", (lopByLabel.get("Absent") ?? 0) + day.resolved.absent);
     }
-    if (day.resolved.lateLop) {
-      lopByLabel.set("Late coming", (lopByLabel.get("Late coming") ?? 0) + day.resolved.lateLop);
-    }
   }
   const breakdown = [...lopByLabel.entries()]
     .map(([label, days]) => ({ label, days: roundDays(days) }))

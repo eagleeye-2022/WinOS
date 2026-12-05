@@ -155,6 +155,19 @@ stored via lib/upload-storage), then the proposal / closure action records them 
 negotiation updates are one table split by `category`. Meeting agenda/summary are TipTap HTML. `data/mock-setu.ts`
 is test fixtures only; `insights.ts` keeps generic helpers (`matchesText`, CSV export). Dates render in IST (`utils.ts`).
 
+**Ledger** (`src/features/ledger/` ↔ `/ledger/*`, managers only): Srijan's boards, task page, timers and effort logs
+on their **own tables** (`Ledger`, `LedgerMember`, `LedgerPhase`, `LedgerTaskList`, `LedgerTask`, `LedgerTaskOwner`,
+`LedgerTaskRemark`, `LedgerTaskActivity`, `LedgerTaskDocument`, `LedgerTimeLog`, `LedgerActiveTimer`; migration
+`20261204000000_ledger`). No link to Srijan data: Ledger time never reaches DSM, Report, Srijan Effort Logs or Active
+Timers, and a Ledger timer runs independently of a Srijan one. The UI is a **copy** of the Srijan components (board,
+single-task view, sidebar tree, timer widget, time tracker, modals, contexts) with imports pointed at
+`actions/ledger-actions.ts` / `active-timer-actions.ts`, which keep Srijan's action names and return shapes (`projectId` = ledger
+code `LG-n`, tasks `LG-n-Tm`). Never edit Srijan files to suit Ledger; change the copy. Left out of the copies: SOP
+checklists, move-to-project, Phases view, DSM recurrence, standup activity, share timesheet, team timers. Timer storage keys
+are `LEDGER_*` in `constants.ts` (separate from Srijan's so its recovery never saves Ledger time into Srijan). Access:
+`server/access.ts` — manager to open `/ledger` (layout redirects others); a ledger is visible to its owner, creator and
+`LedgerMember`s. Ledger CRUD + members: `actions/ledger-admin-actions.ts`.
+
 **Remembered screen state**: pages come back exactly as they were left (Back/Forward, sidebar, refresh)
 via the navigation store (`src/stores/navigation-store.ts`, saved to the tab's sessionStorage, hydrated
 by `NavigationStateTracker`). Scroll is tracked automatically (give important scroll containers a stable
@@ -201,14 +214,14 @@ Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `co
 root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
 for Payroll.
 
-**Late coming policy** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
-a first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day with no leave (approved or
-pending) is a late coming; counted per calendar month, every 4th (`LATE_HALF_DAY_EVERY`) makes the day a half day
-with 0.5 day LOP (`ResolvedDay.late` / `lateLop`, folded into `rollupMonth`, "Late Arrival Penalty" in Team Leave &
-Payroll, "Late coming" in Pulse Home LOP). Applies to managers and members. **Not stored** — derived from
-`DailyAttendance.checkInTime` in `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so a
-manager's Edit times or an approved regularization with an earlier check-in removes it. `checkInAction` returns
-`late`, shown as a Sonner toast (`late-toast.ts`), notifies the person, and on a half day their reporting manager(s).
+**Late check-in** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
+the team works **flexible hours, so nothing is ever deducted** — no half day, no LOP ("Late Arrival Penalty" in Team
+Leave & Payroll stays 0). A first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day
+with no leave (approved or pending) is only *noted*: `ResolvedDay.late` (numbered per month), shown as "Late check-in"
+on the attendance calendar / details drawer, and `checkInAction` returns `late` → a Sonner pop-up (`late-toast.ts`).
+No notifications. Applies to managers and members. **Not stored** — derived from `DailyAttendance.checkInTime` in
+`loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
+regularization with an earlier check-in removes it.
 
 **Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
 non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &

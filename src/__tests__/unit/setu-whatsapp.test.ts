@@ -7,6 +7,7 @@ import {
   decodeSession,
   encodeSession,
   extraDetailsText,
+  extractContactBits,
   handleTurn,
   isNo,
   isYes,
@@ -205,6 +206,21 @@ describe("handleTurn", () => {
     expect(t1.replies[0].text).toContain("couldn't find");
     const t2 = await handleTurn(null, { text: "note for Zed: hi" }, deps({ intent: "add_note", targetName: "Zed", text: "hi" }).d);
     expect(t2.replies[0].text).toContain("couldn't find");
+  });
+
+  it("fills phone / email / name from the text when the AI leaves fields empty", async () => {
+    const msg = "Amit 9403783304 Bni Amit@gn.com";
+    expect(extractContactBits(msg)).toEqual({ name: "Amit", phone: "9403783304", email: "Amit@gn.com" });
+    expect(extractContactBits("please call him back tomorrow about the website quote")).toEqual({});
+
+    // What gemini-3.5-flash-lite actually returned for this message (fields empty, all in `text`).
+    const t = await handleTurn(null, { text: msg }, deps({ intent: "new_record", recordType: "CONTACT", text: msg }).d);
+    expect(t.session?.awaiting).toBe("confirm");
+    expect(t.session?.draft).toMatchObject({ kind: "CONTACT", fields: { name: "Amit", phone: "9403783304", email: "Amit@gn.com" } });
+
+    // Same message classified as "other" is still treated as a new contact.
+    const o = await handleTurn(null, { text: msg }, deps({ intent: "other" }).d);
+    expect(o.session?.awaiting).toBe("kind");
   });
 
   it("search lists matches without changing the session", async () => {

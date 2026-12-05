@@ -25,11 +25,8 @@ interface DayLook {
 }
 
 function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): DayLook {
-  // Late-coming policy: every 4th late check-in of the month is a half day.
-  if (record.late?.halfDay && (record.status === "PRESENT" || record.status === "WORKING_NOW" || record.status === "EARLY_LEAVE")) {
-    return { label: "Half day · Late coming", tone: "amber" };
-  }
-  const late = record.late ? ` · Late ${record.late.count}` : "";
+  // Late check-in (after 10:05 AM) is only noted — flexible hours, nothing deducted.
+  const late = record.late ? " · Late check-in" : "";
   switch (record.status) {
     case "WORKING_NOW":
       return { label: `${record.workMode === "REMOTE" ? "Working remotely" : "Working now"}${late}`, tone: "blue" };

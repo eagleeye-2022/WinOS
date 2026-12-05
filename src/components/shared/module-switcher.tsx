@@ -27,7 +27,7 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
   const resetModule = useNavigationStore((s) => s.resetModule);
 
   const visibleModules = SWITCHER_MODULES.filter(
-    (m) => isManager || !access || access[m.moduleKey] !== false
+    (m) => (m.managersOnly ? isManager : isManager || !access || access[m.moduleKey] !== false)
   );
   const activeModuleId = resolveNavModule(pathname, searchParams);
   const activeModule = NAV_MODULES.find((m) => m.id === activeModuleId);
@@ -52,7 +52,11 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
 
   return (
     <div className="flex items-center gap-1">
-      <nav className="flex items-center gap-1 bg-muted/65 p-1 rounded-full border shadow-2xs backdrop-blur-xs select-none">
+      {/* Glass capsule (reference shape/spacing) coloured with the app's theme tokens. */}
+      <nav
+        aria-label="Modules"
+        className="flex items-center gap-0.5 rounded-full border border-border bg-muted/70 p-1.5 backdrop-blur-xl select-none [box-shadow:inset_0_1px_0_rgba(255,255,255,0.08),0_16px_40px_-24px_rgba(0,0,0,0.35)]"
+      >
         {visibleModules.map((m) => {
           const isActive = m.id === activeModuleId;
           return (
@@ -61,11 +65,12 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
               type="button"
               onClick={() => handleSelect(m)}
               title={isActive ? `${m.label} home` : m.label}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer select-none",
+                "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[0.8125rem] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 isActive
-                  ? "bg-background text-primary shadow-xs border-border/70"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/40"
+                  ? "bg-background text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.08)]"
+                  : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
               )}
             >
               {m.logo && (

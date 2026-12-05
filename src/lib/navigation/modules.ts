@@ -2,7 +2,7 @@
 // Adding a module here is all that's needed for it to get per-module navigation-state
 // persistence (last URL, scroll restore, reset) — see NavigationStateTracker.
 
-export type NavModuleId = "standup" | "people" | "projects" | "setu" | "users";
+export type NavModuleId = "standup" | "people" | "projects" | "setu" | "ledger" | "users";
 
 export interface NavModule {
   id: NavModuleId;
@@ -18,6 +18,8 @@ export interface NavModule {
   moduleParams: readonly string[];
   /** Optional logo shown before the label in the header switcher (served from /public). */
   logo?: string;
+  /** Shown in the switcher to managers only (the module's own layout enforces it too). */
+  managersOnly?: boolean;
 }
 
 export const NAV_MODULES: readonly NavModule[] = [
@@ -62,6 +64,16 @@ export const NAV_MODULES: readonly NavModule[] = [
     logo: "/modules/setu.svg",
   },
   {
+    // Managers-only task boards with Srijan's look, on their own Ledger* tables (src/features/ledger).
+    id: "ledger",
+    label: "Ledger",
+    homeHref: "/ledger",
+    moduleKey: "LEDGER",
+    prefixes: ["/ledger"],
+    moduleParams: ["ledger"],
+    managersOnly: true,
+  },
+  {
     id: "users",
     label: "User Management",
     homeHref: "/settings/users",
@@ -72,7 +84,7 @@ export const NAV_MODULES: readonly NavModule[] = [
 ];
 
 /** Modules shown in the header switcher. */
-export const SWITCHER_MODULE_IDS: readonly NavModuleId[] = ["standup", "people", "projects", "setu", "users"];
+export const SWITCHER_MODULE_IDS: readonly NavModuleId[] = ["standup", "people", "projects", "setu", "ledger", "users"];
 
 function matchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);

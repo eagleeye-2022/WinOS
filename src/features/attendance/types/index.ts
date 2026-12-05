@@ -70,8 +70,8 @@ export interface AttendanceRecord {
   actionRequiredReason?: string;
   /** A manager marked this working day absent (markAttendanceAbsentAction). */
   markedAbsent?: boolean;
-  /** Late coming (checked in after 10:05 AM); `halfDay` on every 4th one in a month (0.5 day LOP). */
-  late?: { count: number; halfDay: boolean; reason: string; warningsLeft: number };
+  /** Late check-in (after 10:05 AM) — informational only, nothing is deducted (flexible hours). */
+  late?: { count: number; reason: string };
   leaveInfo?: {
     leaveType: string;
     duration: "Full Day" | "Half Day";
