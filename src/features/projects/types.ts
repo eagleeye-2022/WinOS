@@ -1,3 +1,5 @@
+import type { PlannedWork } from "./planned-work";
+
 export type ProjectStatus = "ACTIVE" | "INACTIVE" | "COMPLETED";
 
 export type ProjectPriority = "None" | "Low" | "Medium" | "High" | "Urgent";
@@ -499,7 +501,9 @@ export interface TaskItem {
   ownerId?: string;
   owners?: string[];
   ownerIds?: string[]; // resolved user IDs matching `owners` — the reliable way to check ownership
-  workHours?: string;
+  workHours?: string; // logged effort, "hh:mm" (sum of time logs) — not the plan
+  /** Planned work hours (Zoho-style estimate); undefined = none. Rules in ../planned-work.ts. */
+  plannedWork?: PlannedWork;
   startDate?: string;
   duration?: string; // e.g. "2 days/hrs"
   completionPercentage?: number; // e.g. 0

@@ -1,0 +1,93 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import {
+  COLUMN_ROLE,
+  SECTIONS,
+  SRIJAN_PERMISSIONS,
+  SRIJAN_PROFILE_TYPE,
+  isPermissionKey,
+  levelToStored,
+  levelsFor,
+  permissionRow,
+  type Column,
+  type Level,
+  type PermissionRow,
+  type SrijanMatrix,
+} from "../permissions/catalog";
+import { loadSrijanActor, loadSrijanMatrix } from "../permissions/server";
+
+/** Who may open and change the Srijan matrix: managers and admins (same as the settings page). */
+async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, error: "Unauthorized" };
+  const actor = await loadSrijanActor(session.user.id);
+  if (!actor || actor.isClient || actor.tier === "MEMBER") {
+    return { ok: false, error: "Only managers can change Srijan permissions." };
+  }
+  return { ok: true };
+}
+
+export async function getSrijanMatrixAction(): Promise<{ success: true; matrix: SrijanMatrix } | { success: false; error: string }> {
+  const gate = await requireMatrixEditor();
+  if (!gate.ok) return { success: false, error: gate.error };
+  return { success: true, matrix: await loadSrijanMatrix() };
+}
+
+/**
+ * Saves one cell. Creates the module / action rows on first use (lazily — nothing is seeded),
+ * then upserts the rule.
+ */
+export async function updateSrijanPermissionAction(
+  rowKey: string,
+  column: Column,
+  level: Level
+): Promise<{ success: true } | { success: false; error: string }> {
+  const gate = await requireMatrixEditor();
+  if (!gate.ok) return { success: false, error: gate.error };
+
+  if (!isPermissionKey(rowKey)) return { success: false, error: "Unknown permission." };
+  const row = permissionRow(rowKey);
+  if (row.defaults[column] === undefined) return { success: false, error: "This column doesn't apply to that permission." };
+  if (!levelsFor(row, column).includes(level)) return { success: false, error: "That option isn't available here." };
+
+  const sectionOrder = SECTIONS.findIndex((s) => s.key === row.section);
+  const actionOrder = (SRIJAN_PERMISSIONS as readonly PermissionRow[]).findIndex((r) => r.key === row.key);
+  const sectionLabel = SECTIONS[sectionOrder]?.label ?? row.section;
+
+  try {
+    const mod = await db.permissionModule.upsert({
+      where: { profileType_key: { profileType: SRIJAN_PROFILE_TYPE, key: row.section } },
+      create: { profileType: SRIJAN_PROFILE_TYPE, key: row.section, name: sectionLabel, order: sectionOrder },
+      update: {},
+      select: { id: true },
+    });
+    const action = await db.permissionAction.upsert({
+      where: { moduleId_key: { moduleId: mod.id, key: row.key } },
+      create: {
+        moduleId: mod.id,
+        key: row.key,
+        label: row.label,
+        controlType: row.levels.length === 2 ? "BOOLEAN" : "SCOPE",
+        order: actionOrder,
+      },
+      update: {},
+      select: { id: true },
+    });
+    const stored = levelToStored(level);
+    await db.permissionRule.upsert({
+      where: { role_actionId: { role: COLUMN_ROLE[column], actionId: action.id } },
+      create: { role: COLUMN_ROLE[column], actionId: action.id, enabled: stored.enabled, scope: stored.scope },
+      update: { enabled: stored.enabled, scope: stored.scope },
+    });
+  } catch (err) {
+    console.error("[updateSrijanPermissionAction]", err);
+    return { success: false, error: "Couldn't save the permission. Please try again." };
+  }
+
+  revalidatePath("/settings/profile-access");
+  revalidatePath("/projects", "layout");
+  return { success: true };
+}

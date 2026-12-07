@@ -65,6 +65,14 @@ export function addDaysToKey(key: string, days: number): string {
   return dateKeyFromUtc(d);
 }
 
+/**
+ * Days whose live session is still running: today, and yesterday (someone still checked in past
+ * midnight can check out the next day — see open-session.ts).
+ */
+export function isOpenSessionDay(key: string, todayKey: string): boolean {
+  return key === todayKey || key === addDaysToKey(todayKey, -1);
+}
+
 // ── Work week ────────────────────────────────────────────────────────────────
 // Sundays are always off. Which Saturdays are off is set per person (User.saturdaysOff): the
 // 1st–5th Saturday of the month. Everyone starts with every Saturday off.
@@ -191,6 +199,16 @@ export function normalizeTime(value: string): string | null {
 }
 
 /** Minutes between check-in and check-out; null when either is missing or out <= in. */
+/**
+ * The day a check-out happened. It's saved on the check-in's day, so a check-out time earlier than
+ * the check-in means they checked out after midnight — the next day (see open-session.ts).
+ */
+export function checkOutDateKey(dateKey: string, checkIn?: string | null, checkOut?: string | null): string {
+  const a = parseTime12h(checkIn);
+  const b = parseTime12h(checkOut);
+  return a !== null && b !== null && b < a ? addDaysToKey(dateKey, 1) : dateKey;
+}
+
 export function workedMinutesBetween(checkIn?: string | null, checkOut?: string | null): number | null {
   const a = parseTime12h(checkIn);
   const b = parseTime12h(checkOut);
@@ -468,7 +486,8 @@ export function resolveDay(input: ResolveDayInput): ResolvedDay {
   }
 
   if (hasIn && !hasOut) {
-    if (isToday) {
+    // Yesterday still live = checked in past midnight; they can check out today, so not missing yet.
+    if (isToday || (attendance?.isLive && isOpenSessionDay(key, todayKey))) {
       // Still on the clock (or checked in without going live) — counts as present for today.
       return { ...base, status: attendance?.isLive ? "WORKING_NOW" : "PRESENT", present: rest, absent: 0 };
     }

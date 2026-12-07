@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   canManageAttendance,
+  checkOutDateKey,
   dateFromKey,
   formatDayDate,
   formatIstDate,
@@ -80,6 +81,22 @@ describe("IST date/time", () => {
     ]);
     // Sunday belongs to the week that started the previous Monday.
     expect(weekKeysFor("2026-10-18")[0]).toBe("2026-10-12");
+  });
+});
+
+describe("checkOutDateKey", () => {
+  it("is the check-in day for a normal day", () => {
+    expect(checkOutDateKey("2026-10-15", "09:30 AM", "07:00 PM")).toBe("2026-10-15");
+  });
+
+  it("is the next day when they checked out after midnight", () => {
+    expect(checkOutDateKey("2026-10-15", "09:30 PM", "01:15 AM")).toBe("2026-10-16");
+    expect(checkOutDateKey("2026-10-31", "10:00 AM", "12:05 AM")).toBe("2026-11-01");
+  });
+
+  it("falls back to the record's day when a time is missing", () => {
+    expect(checkOutDateKey("2026-10-15", null, "01:15 AM")).toBe("2026-10-15");
+    expect(checkOutDateKey("2026-10-15", "09:30 PM", null)).toBe("2026-10-15");
   });
 });
 
@@ -180,6 +197,15 @@ describe("resolveDay", () => {
     expect(resolveDay(day({ key: "2026-10-16", attendance: punched("09:30 AM", null, true) })).status).toBe(
       "WORKING_NOW"
     );
+  });
+
+  it("yesterday still live (checked in past midnight) is 'working now', not a missing check-out", () => {
+    const live = resolveDay(day({ key: "2026-10-15", attendance: punched("09:30 PM", null, true) }));
+    expect(live).toMatchObject({ status: "WORKING_NOW", absent: 0 });
+    expect(live.action).toBeUndefined();
+    // Not live any more (never checked out): still needs regularizing.
+    const stale = resolveDay(day({ key: "2026-10-15", attendance: punched("09:30 PM", null, false) }));
+    expect(stale).toMatchObject({ status: "ACTION_REQUIRED", action: { type: "MISSING_CHECKOUT" } });
   });
 
   it("a pending regularization removes the action but keeps the day flagged", () => {

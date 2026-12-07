@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { canUserActOnTask } from "../utils/task-authorization";
 import { effortProjectLabel } from "@/features/whyfi/constants";
-import { isProjectUser } from "../project-user";
+import { isProjectUser, projectUserWhere } from "../project-user";
+import { srijanReach } from "../permissions/server";
 import { openSubtasksOf, openSubtasksMessage } from "../subtask-gate";
 import { getDayEffort } from "@/features/dsm/queries";
 import { istDateKey } from "@/features/attendance/utils";
@@ -570,9 +571,17 @@ export async function getAllActiveTimersAction(projectId?: string) {
       }
     }
 
-    // Team members only ever see their own active timer here; only
-    // managers/admins get visibility into everyone else's.
-    if (!isPrivilegedViewer(sessionUser)) {
+    // Srijan "See running timers": All → everyone's; My projects → their own plus timers in projects
+    // they're a user of; Own → their own (the Project Owner column adds projects they own). Clients
+    // keep the rule from before the matrix (their own only).
+    const { actor, level, ownedProjects } = await srijanReach(sessionUser.id, "workspace.timers");
+    if (!actor || actor.isClient) {
+      if (!isPrivilegedViewer(sessionUser)) whereClause.userId = sessionUser.id;
+    } else if (level === "PROJECT") {
+      whereClause.OR = [{ userId: sessionUser.id }, { project: { is: projectUserWhere(sessionUser.id) } }];
+    } else if (ownedProjects) {
+      whereClause.OR = [{ userId: sessionUser.id }, { project: { is: { ownerId: sessionUser.id } } }];
+    } else if (level !== "ALL") {
       whereClause.userId = sessionUser.id;
     }
 

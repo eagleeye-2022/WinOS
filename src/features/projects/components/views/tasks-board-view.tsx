@@ -78,6 +78,7 @@ import { getTaskChecklistSummariesAction } from "@/features/sop-checklists/actio
 import { PhasesTableView } from "./phases-table-view";
 import { TimeTrackerView } from "./time-tracker-view";
 import { TimerWidget } from "../timer-widget";
+import { PlannedWorkBadge } from "../planned-work-badge";
 import { TaskCardDueDate } from "../task-card-due-date";
 import { ActiveTimerProvider } from "../../context/active-timer-context";
 import { NewTimeLogModal } from "../modals/new-time-log-modal";
@@ -1687,6 +1688,13 @@ export function TasksBoardView({
           >
             {task.title}
           </h4>
+        )}
+
+        {/* Planned work hours (logged / planned), only when the task has a plan */}
+        {task.plannedWork && (
+          <div>
+            <PlannedWorkBadge task={task} />
+          </div>
         )}
 
         {/* Card Footer: Icons & Owner Avatar matching reference screenshot */}

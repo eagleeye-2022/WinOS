@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { getDayEffort } from "@/features/dsm/queries";
 import { getReportSubmitBlockers } from "../submit-requirements";
 import { postToCliq, getAppBaseUrl } from "@/lib/zoho-cliq";
-import { istDateKey } from "@/features/attendance/utils";
+import { findOpenSession } from "@/features/attendance/open-session";
 import {
   buildCliqReportMessage,
   getAllowedRecordingHosts,
@@ -352,16 +352,26 @@ export async function saveDsr(
   revalidatePath(`/report/member/${user.id}`);
 
   if (action === "submit") {
-    // First submit of today's report → the top bar opens Check-out (if still checked in; see
-    // CheckInChip). Not for an edit, or yesterday's report sent before the morning cut-off.
-    const offerCheckout = !wasSubmitted && dateStr === istDateKey();
+    // First submit of the report for the day of the person's running check-in session (today's, or
+    // yesterday's when still checked in past midnight) → the top bar opens Check-out (see
+    // CheckInChip). Not for an edit, or a report for a day with no open session.
+    let offerCheckout = false;
+    if (!wasSubmitted) {
+      try {
+        offerCheckout = (await findOpenSession(user.id))?.dateKey === dateStr;
+      } catch (err) {
+        console.error("[saveDsr] Couldn't look up the open check-in session:", err);
+      }
+    }
+    const checkoutParam = offerCheckout ? "checkout=1" : "";
     // A previous day's report sent after its cut-off (via the DSM "submit your report first"
     // pop-up) goes back to the DSM, which can be submitted now.
     const openDateStr = getOpenReportDateStr(new Date(), getReportCutoff(), getReportCutoffDayOffset());
     if (!wasSubmitted && dateStr < openDateStr) {
-      redirect(session.user.role === "MANAGER" ? "/dsm/my" : "/dsm");
+      const dsmPath = session.user.role === "MANAGER" ? "/dsm/my" : "/dsm";
+      redirect(checkoutParam ? `${dsmPath}?${checkoutParam}` : dsmPath);
     }
-    redirect(`${selfPath}?submitted=1${offerCheckout ? "&checkout=1" : ""}`);
+    redirect(`${selfPath}?submitted=1${checkoutParam ? `&${checkoutParam}` : ""}`);
   }
 
   return { message: "saved" };

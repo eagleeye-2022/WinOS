@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { issueTimesheetShareToken } from "@/lib/timesheet-share-token";
 import { issueProjectEffortShareToken } from "@/lib/project-effort-share-token";
+import { srijanCan } from "../permissions/server";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_EXPIRY_DAYS = [1, 7, 30];
@@ -103,10 +104,16 @@ export async function createProjectEffortShareLinkAction(
   });
   if (!project) return { success: false, error: "Project not found", data: null };
 
-  const isPrivileged =
-    PRIVILEGED_ROLES.includes(String(user.role || "").toUpperCase()) ||
-    user.profileRole === "ADMIN" ||
-    project.ownerId === user.id;
+  // Srijan "Share everyone's logs with the client" — managers and the project's owner by default;
+  // otherwise the link carries only the creator's own logs. Learning lists keep the old rule.
+  const isPrivileged = await srijanCan(user.id, "logs.share", {
+    projectId: project.id,
+    needsProject: true,
+    legacy: () =>
+      PRIVILEGED_ROLES.includes(String(user.role || "").toUpperCase()) ||
+      user.profileRole === "ADMIN" ||
+      project.ownerId === user.id,
+  });
 
   const expiresAt = expiresInDays ? Date.now() + expiresInDays * 24 * 60 * 60 * 1000 : null;
   const token = issueProjectEffortShareToken({

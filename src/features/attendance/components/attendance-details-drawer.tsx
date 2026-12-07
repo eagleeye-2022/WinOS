@@ -32,7 +32,7 @@ import {
   UserX,
 } from "lucide-react";
 import { AttendanceRecord, ActionRequiredItem } from "../types";
-import { istDateKey, parseTime12h } from "../utils";
+import { checkOutDateKey, formatShortDate, istDateKey, parseTime12h } from "../utils";
 import { getAttendanceEditHistoryAction, type AttendanceEditEntry } from "../actions/attendance-actions";
 
 // "18.44939, 73.89241" — the check-in stores it as the name, or after "·" in the address line.
@@ -361,6 +361,21 @@ function MarkAbsentForm({
           Mark absent
         </button>
       </div>
+    </div>
+  );
+}
+
+/** "Date" row in the Check-in / Check-out block; a check-out after midnight is flagged "next day". */
+function DateRow({ dateKey, nextDay }: { dateKey: string; nextDay?: boolean }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="flex items-center gap-2 text-muted-foreground">
+        <Calendar className="w-3.5 h-3.5 text-muted-foreground" /> Date
+      </span>
+      <span className="font-semibold text-foreground">
+        {formatShortDate(dateKey)}
+        {nextDay && <span className="ml-1.5 font-medium text-amber-600 dark:text-amber-400">(next day)</span>}
+      </span>
     </div>
   );
 }
@@ -744,6 +759,9 @@ export function AttendanceDetailsDrawer({
                   const photoSrc = side === "in" ? record.checkInPhoto : record.checkOutPhoto;
                   const label = side === "in" ? "Check-in" : "Check-out";
                   const fallback = side === "out" && record.status === "WORKING_NOW" ? "Working now" : "Not recorded";
+                  // Check-in is always on the record's day; check-out may be the next day (after midnight).
+                  const dateKey =
+                    side === "in" ? record.date : checkOutDateKey(record.date, record.checkInTime, record.checkOutTime);
                   return (
                     <div
                       key={side}
@@ -763,6 +781,7 @@ export function AttendanceDetailsDrawer({
                       </div>
 
                       <div className="space-y-2 pt-1 text-xs">
+                        {time && <DateRow dateKey={dateKey} nextDay={dateKey !== record.date} />}
                         <TimeRow value={time} fallback={fallback} />
 
                         {time && (

@@ -14,6 +14,7 @@ import {
   formatClock,
   formatLongDate,
   istDateKey,
+  isOpenSessionDay,
   workedMinutesBetween,
 } from "@/features/attendance/utils";
 import type { ActionRequiredItem } from "@/features/attendance/types";
@@ -115,7 +116,7 @@ function labelInput(day: UserDay, todayKey: string): DayLabelInput {
 function workedMinutesOf(day: UserDay, todayKey: string): number {
   const att = day.attendance;
   if (!att) return 0;
-  if (att.isLive && att.liveSince && day.key === todayKey) {
+  if (att.isLive && att.liveSince && isOpenSessionDay(day.key, todayKey)) {
     return att.workedMinutes + Math.max(0, Math.floor((Date.now() - att.liveSince.getTime()) / 60_000));
   }
   return att.workedMinutes || workedMinutesBetween(att.checkInTime, att.checkOutTime) || 0;
@@ -199,8 +200,12 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   };
 
   // ── Today ──
-  const [todayDay] = myRange.daysFor(me.id, [todayKey]);
-  const att = todayDay.attendance;
+  const yesterdayKey = addDaysToKey(todayKey, -1);
+  const [todayDay, yesterdayDay] = myRange.daysFor(me.id, [todayKey, yesterdayKey]);
+  // Still checked in from yesterday (past midnight): that session is the one to check out of.
+  const prev = yesterdayDay?.attendance;
+  const carriedOver = !todayDay.attendance?.isLive && Boolean(prev?.isLive && prev.liveSince && prev.checkInTime);
+  const att = carriedOver ? prev : todayDay.attendance;
   const isLive = Boolean(att?.isLive && att.liveSince);
 
   // ── Work schedule (this week, Sun → Sat) ──
@@ -243,7 +248,6 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
     .filter((b) => b.days > 0);
 
   // ── Absent days this month (no check-in, no leave) → "apply leave" prompts ──
-  const yesterdayKey = addDaysToKey(todayKey, -1);
   const absentKeys: string[] = [];
   for (let k = monthStartKey; k <= yesterdayKey; k = addDaysToKey(k, 1)) absentKeys.push(k);
   const absentDays = myRange
@@ -263,7 +267,7 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   const where = att?.checkInLocationName ? ` · ${att.checkInLocationName}` : "";
   // Flexible hours: the summary says what happened today, never at what clock time.
   if (isLive && att?.checkInTime) {
-    todaySummary = `${att.workMode === "REMOTE" ? "Working remotely" : "In office"} · checked in${where}`;
+    todaySummary = `${att.workMode === "REMOTE" ? "Working remotely" : "In office"} · checked in${carriedOver ? " since yesterday" : ""}${where}`;
   } else if (att?.checkInTime && att.checkOutTime) {
     todaySummary = `Checked out for the day${where}`;
   } else if (todayDay.resolved.status === "ON_LEAVE") {

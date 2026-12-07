@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { ProjectTemplate, SOPPhaseTemplate, SOPTaskSeed } from "../types";
 import { BUILT_IN_PROJECT_TEMPLATES, TemplateDraft, buildTemplateFromDraft, templateToDraft } from "../template-utils";
+import { srijanCan, srijanDenied } from "../permissions/server";
 
 const d = db as any;
 
@@ -31,8 +32,8 @@ function toProjectTemplate(row: {
 }
 
 /**
- * Re-queries the current session's DB role — mirrors the manager check used across the
- * projects feature (see `isPrivilegedViewer` in project-actions.ts).
+ * Srijan "Settings & project templates" (managers by default) — re-reads the user's role from the
+ * DB through the permission matrix.
  */
 async function requireManager(): Promise<{ userId: string } | { error: string }> {
   const session = await auth();
@@ -40,21 +41,8 @@ async function requireManager(): Promise<{ userId: string } | { error: string }>
     return { error: "Unauthorized: Please sign in to access WinOS Projects." };
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true, profileRole: true },
-  });
-
-  const roleStr = String(user?.role || "").toUpperCase();
-  const isManager =
-    roleStr === "ADMIN" ||
-    roleStr === "SUPER_ADMIN" ||
-    roleStr === "PROJECT_MANAGER" ||
-    roleStr === "MANAGER" ||
-    user?.profileRole === "ADMIN";
-
-  if (!isManager) {
-    return { error: "Only managers can manage project templates" };
+  if (!(await srijanCan(session.user.id, "workspace.settings"))) {
+    return { error: srijanDenied("workspace.settings") };
   }
 
   return { userId: session.user.id };

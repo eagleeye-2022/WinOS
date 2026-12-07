@@ -6,6 +6,7 @@ import {
   getUserModuleAccessAction,
 } from "@/features/users/actions/permission-actions";
 import { PermissionAccessWorkspace } from "@/features/users/components/permission-access-workspace";
+import { getSrijanMatrixAction } from "@/features/projects/actions/srijan-permission-actions";
 
 export default async function ProfileAccessPage() {
   const session = await auth();
@@ -14,11 +15,12 @@ export default async function ProfileAccessPage() {
     redirect(ROUTES.dashboard);
   }
 
-  const [userModules, clientModules, systemModules, userModuleAccess] = await Promise.all([
+  const [userModules, clientModules, systemModules, userModuleAccess, srijan] = await Promise.all([
     getPermissionMatrixAction("USER"),
     getPermissionMatrixAction("CLIENT"),
     getPermissionMatrixAction("SYSTEM"),
     getUserModuleAccessAction(),
+    getSrijanMatrixAction(),
   ]);
 
   return (
@@ -27,6 +29,7 @@ export default async function ProfileAccessPage() {
       clientModules={clientModules}
       systemModules={systemModules}
       userModuleAccess={userModuleAccess}
+      srijanMatrix={srijan.success ? srijan.matrix : null}
     />
   );
 }

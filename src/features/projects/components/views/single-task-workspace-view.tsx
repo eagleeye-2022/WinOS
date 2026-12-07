@@ -102,6 +102,7 @@ import {
 import { useProjectWorkspace } from "../../context/project-workspace-context";
 import {
   updateTaskAction,
+  updateTaskPlannedWorkAction,
   getOpenSubtasksReasonAction,
   duplicateTaskAction,
   deleteTaskAction,
@@ -124,6 +125,8 @@ import {
   getActiveTimerAction,
 } from "../../actions/active-timer-actions";
 import { TaskMultiOwnerSelect } from "../task-multi-owner-select";
+import { TaskPlannedWorkField } from "../task-planned-work-field";
+import { taskDayCount, type PlannedWork } from "../../planned-work";
 import { RichDescriptionEditor, RichDescriptionView, isEmptyDescription } from "@/components/shared/rich-description";
 import { useConfirm } from "@/components/shared/confirm-dialog";
 import { TaskDocumentsTab } from "../task-documents-tab";
@@ -1226,6 +1229,46 @@ export function SingleTaskWorkspaceView({
   };
 
   const formattedTotalTaskHours = formatTaskMinutesShort(totalTaskMinutes);
+
+  // Planned work hours (Work Hours field): owners as { id, name } — ownerIds and owners are built
+  // in the same order from the owner rows; fall back to the id when a name is missing.
+  const plannedWorkOwners = (activeTask.ownerIds ?? []).map((id, i) => ({
+    id,
+    name: activeTask.owners?.[i] && activeTask.owners.length === activeTask.ownerIds?.length ? activeTask.owners[i] : id,
+  }));
+  const loggedMinutesByUser = taskTimeLogs.reduce<Record<string, number>>((acc, log) => {
+    if (log.userId) acc[log.userId] = (acc[log.userId] ?? 0) + parseDurationMinutes(log.duration);
+    return acc;
+  }, {});
+
+  const handleSavePlannedWork = async (plan: PlannedWork | null): Promise<boolean> => {
+    if (!canEditFields) {
+      toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.");
+      return false;
+    }
+    const taskKey = activeTask.id;
+    const previous = activeTask.plannedWork;
+    setTasks((prev) => prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: plan ?? undefined } : t)));
+    try {
+      const result = await updateTaskPlannedWorkAction(taskKey, plan);
+      if (!result.success) {
+        setTasks((prev) => prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: previous } : t)));
+        toast.error(result.error);
+        return false;
+      }
+      // Show exactly what the server stored (e.g. owners no longer on the task are dropped).
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: result.plannedWork ?? undefined } : t))
+      );
+      toast.success(plan ? "Work hours saved" : "Work hours cleared");
+      return true;
+    } catch (err) {
+      console.error("Failed to save planned work hours:", err);
+      setTasks((prev) => prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: previous } : t)));
+      toast.error("Failed to save work hours — please try again.");
+      return false;
+    }
+  };
   // WhyFi School time isn't billed — no Billing Type column/totals, same as Pulse → WhyFi Effort Logs.
   const showBilling = !isLearningList;
 
@@ -2222,6 +2265,18 @@ export function SingleTaskWorkspaceView({
                   <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Total Effort Hours</span>
                   <span className="font-bold text-foreground font-mono text-sm dark:text-zinc-100">{formattedTotalTaskHours} h</span>
                 </div>
+                <TaskPlannedWorkField
+                  plan={activeTask.plannedWork}
+                  owners={plannedWorkOwners}
+                  dayCount={taskDayCount(activeTask.startDate, activeTask.dueDate)}
+                  loggedMinutes={totalTaskMinutes}
+                  loggedByUser={loggedMinutesByUser}
+                  canEdit={canEditFields}
+                  onDenied={() =>
+                    toast.warning(isTaskLocked ? lockedTaskMessage : "Only the task owner can edit this task.")
+                  }
+                  onSave={handleSavePlannedWork}
+                />
                 <div>
                   {/* Kept in sync with the DSM recurring templates linked to this task (recurrence-sync). */}
                   <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Recurring</span>
