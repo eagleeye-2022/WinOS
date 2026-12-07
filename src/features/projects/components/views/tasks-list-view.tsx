@@ -483,8 +483,8 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
                     </span>
                   </th>
                   <th className="py-3.5 px-4 border-r whitespace-nowrap">Effort Hours</th>
-                  <th className="py-3.5 px-4 border-r whitespace-nowrap" title="Logged / planned work hours">
-                    Planned Hours
+                  <th className="py-3.5 px-4 border-r whitespace-nowrap" title="Logged / planned effort hours">
+                    Planned Effort Hours
                   </th>
                   <th className="py-3.5 px-4 w-24 text-right">Action</th>
                 </tr>

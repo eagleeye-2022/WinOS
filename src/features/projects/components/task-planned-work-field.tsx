@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Work Hours" in a task's Task Information: the planned effort (Zoho-style — Total, Per day or
+ * "Planned Effort Hours" in a task's Task Information: the planned effort (Zoho-style — Total, Per day or
  * Per owner) shown against the hours actually logged. Editing opens a small popover; saving goes
  * through `onSave`, which the parent wires to updateTaskPlannedWorkAction. Rules: ../planned-work.ts.
  */
@@ -165,20 +165,20 @@ export function TaskPlannedWorkField({
 
   return (
     <div>
-      <span className={labelCls}>Work Hours</span>
+      <span className={labelCls}>Planned Effort Hours</span>
       <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <button
             type="button"
             className={cn("text-left rounded-md -mx-1 px-1 py-0.5", canEdit ? "cursor-pointer hover:bg-accent/60 dark:hover:bg-zinc-800/60" : "cursor-default")}
-            title={canEdit ? "Plan work hours" : undefined}
+            title={canEdit ? "Plan effort hours" : undefined}
           >
             {summary}
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-80 p-3 text-xs dark:border-zinc-800 dark:bg-[#141519]">
           <div className="space-y-3">
-            <div className="font-bold text-foreground dark:text-zinc-100">Planned work hours</div>
+            <div className="font-bold text-foreground dark:text-zinc-100">Planned effort hours</div>
 
             <div className="flex rounded-md border border-border p-0.5 dark:border-zinc-700">
               {PLANNED_MODES.map((m) => (

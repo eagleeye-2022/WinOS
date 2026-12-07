@@ -3,7 +3,7 @@
 /**
  * Compact "logged / planned" figure for a task's planned work hours (board cards, task lists).
  * Logged = the task's own `workHours` (sum of its own time logs; a parent's subtask logs aren't
- * included — the task page's Work Hours field does include them). Rules: ../planned-work.ts.
+ * included — the task page's Planned Effort Hours field does include them). Rules: ../planned-work.ts.
  */
 
 import { Clock } from "lucide-react";
@@ -31,10 +31,10 @@ export function PlannedWorkBadge({ task, className }: { task: TaskItem; classNam
   const planText = total !== null ? formatPlannedMinutes(total) : `${formatPlannedMinutes(plan.minutes)}/day`;
   const title =
     total !== null
-      ? `Planned ${formatPlannedMinutes(total)} h (${PLANNED_MODE_LABELS[plan.mode]}) · logged ${formatPlannedMinutes(logged)} h${
+      ? `Planned effort ${formatPlannedMinutes(total)} h (${PLANNED_MODE_LABELS[plan.mode]}) · logged ${formatPlannedMinutes(logged)} h${
           over ? ` · over by ${formatPlannedMinutes(logged - total)} h` : ""
         }`
-      : `Planned ${formatPlannedMinutes(plan.minutes)} h per owner per day — set start & due dates for a total`;
+      : `Planned effort ${formatPlannedMinutes(plan.minutes)} h per owner per day — set start & due dates for a total`;
 
   return (
     <span

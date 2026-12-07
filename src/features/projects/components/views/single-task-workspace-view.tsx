@@ -1230,7 +1230,7 @@ export function SingleTaskWorkspaceView({
 
   const formattedTotalTaskHours = formatTaskMinutesShort(totalTaskMinutes);
 
-  // Planned work hours (Work Hours field): owners as { id, name } — ownerIds and owners are built
+  // Planned effort hours (Planned Effort Hours field): owners as { id, name } — ownerIds and owners are built
   // in the same order from the owner rows; fall back to the id when a name is missing.
   const plannedWorkOwners = (activeTask.ownerIds ?? []).map((id, i) => ({
     id,
@@ -1260,12 +1260,12 @@ export function SingleTaskWorkspaceView({
       setTasks((prev) =>
         prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: result.plannedWork ?? undefined } : t))
       );
-      toast.success(plan ? "Work hours saved" : "Work hours cleared");
+      toast.success(plan ? "Planned effort hours saved" : "Planned effort hours cleared");
       return true;
     } catch (err) {
       console.error("Failed to save planned work hours:", err);
       setTasks((prev) => prev.map((t) => (t.id === taskKey ? { ...t, plannedWork: previous } : t)));
-      toast.error("Failed to save work hours — please try again.");
+      toast.error("Failed to save planned effort hours — please try again.");
       return false;
     }
   };
