@@ -7,6 +7,20 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { sendClientInvitationEmail, getFromEmail } from "@/lib/email";
+import { srijanCan, srijanDenied, srijanReach } from "../permissions/server";
+import { projectUserWhere } from "../project-user";
+
+/**
+ * Srijan "Invite & manage clients" (clients.manage): the user needs it on every project the
+ * invitation / client touches. Defaults: managers everywhere, a project's owner in that project.
+ */
+async function canManageClientsInAll(userId: string, projectIds: string[]): Promise<boolean> {
+  if (projectIds.length === 0) return false;
+  for (const projectId of projectIds) {
+    if (!(await srijanCan(userId, "clients.manage", { projectId, needsProject: true }))) return false;
+  }
+  return true;
+}
 
 function hashToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -124,6 +138,10 @@ export async function createClientInvitationAction(
 
   if (validProjects.length === 0) {
     return { success: false, error: "No valid projects were selected." };
+  }
+
+  if (!(await canManageClientsInAll(session.user.id, validProjects.map((p) => p.id)))) {
+    return { success: false, error: srijanDenied("clients.manage") };
   }
 
   const invitation = await db.clientInvitation.create({
@@ -429,6 +447,10 @@ export async function resendClientInvitationAction(
     return { success: false, error: "Invitation not found." };
   }
 
+  if (!(await canManageClientsInAll(session.user.id, existing.projects.map((p) => p.projectId)))) {
+    return { success: false, error: srijanDenied("clients.manage") };
+  }
+
   const newRawToken = crypto.randomBytes(32).toString("hex");
   const newTokenHash = hashToken(newRawToken);
   const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -494,10 +516,15 @@ export async function revokeClientInvitationAction(
 
   const invitation = await db.clientInvitation.findUnique({
     where: { id: invitationId },
+    include: { projects: { select: { projectId: true } } },
   });
 
   if (!invitation) {
     return { success: false, error: "Invitation not found." };
+  }
+
+  if (!(await canManageClientsInAll(session.user.id, invitation.projects.map((p) => p.projectId)))) {
+    return { success: false, error: srijanDenied("clients.manage") };
   }
 
   await db.clientInvitation.update({
@@ -532,6 +559,13 @@ export async function deactivateClientUserAction(
     return { success: false, error: "Client account not found." };
   }
 
+  // Deactivating removes the client from every project, so it needs the permission on all of them.
+  const memberships = await db.projectMember.findMany({ where: { userId }, select: { projectId: true } });
+  const reachAll = (await srijanReach(session.user.id, "clients.manage")).level === "ALL";
+  if (!reachAll && !(await canManageClientsInAll(session.user.id, memberships.map((m) => m.projectId)))) {
+    return { success: false, error: srijanDenied("clients.manage") };
+  }
+
   await db.$transaction([
     db.user.update({
       where: { id: userId },
@@ -559,6 +593,10 @@ export async function removeClientFromProjectAction(
     return { success: false, error: "Unauthorized. Please log in." };
   }
 
+  if (!(await canManageClientsInAll(session.user.id, [projectId]))) {
+    return { success: false, error: srijanDenied("clients.manage") };
+  }
+
   await db.projectMember.deleteMany({
     where: { userId, projectId },
   });
@@ -582,7 +620,26 @@ export type ClientInvitationListItem = {
 };
 
 export async function getClientInvitationsAction(): Promise<ClientInvitationListItem[]> {
+  const session = await auth();
+  if (!session?.user?.id) return [];
+
+  // Only invitations the user may manage: all of them at "All", otherwise ones that touch a project
+  // they can manage clients in (their projects at "My projects", projects they own as Project Owner).
+  const { actor, level, ownedProjects } = await srijanReach(session.user.id, "clients.manage");
+  if (!actor || actor.isClient) return [];
+  const userId = session.user.id;
+  const projectScope =
+    level === "ALL"
+      ? null
+      : level === "PROJECT"
+        ? projectUserWhere(userId)
+        : ownedProjects
+          ? { ownerId: userId }
+          : undefined;
+  if (projectScope === undefined) return [];
+
   const invitations = await db.clientInvitation.findMany({
+    where: projectScope ? { projects: { some: { project: projectScope } } } : {},
     include: {
       invitedBy: { select: { name: true, email: true } },
       projects: { include: { project: { select: { name: true } } } },

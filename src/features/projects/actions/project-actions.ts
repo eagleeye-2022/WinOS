@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { canUserActOnTask } from "../utils/task-authorization";
 import { rollUpParentDates } from "../utils/parent-date-rollup";
 import { isProjectUser, projectUserWhere } from "../project-user";
+import { srijanCan, srijanDenied, srijanReach } from "../permissions/server";
 import { openSubtasksOf, openSubtasksMessage } from "../subtask-gate";
 import { closeParentsWhenSubtasksDone, reopenParentsOfReopenedTask } from "../parent-auto-close";
 import {
@@ -188,6 +189,12 @@ async function findDefaultProjectTemplate(): Promise<ProjectTemplate> {
     };
   }
   return DEFAULT_PROJECT_TEMPLATES[0];
+}
+
+/** Srijan "View projects" at All (not a client): every project, not only the ones they're part of. */
+async function canViewAllProjects(userId: string): Promise<boolean> {
+  const { actor, level } = await srijanReach(userId, "projects.view");
+  return Boolean(actor && !actor.isClient && level === "ALL");
 }
 
 async function isClientUser(userId: string): Promise<boolean> {
@@ -600,7 +607,7 @@ export async function getProjectsAction(): Promise<Project[]> {
   const session = await requireAuth();
   const userMap = await getUserMap();
 
-  const isPrivileged = await isPrivilegedViewer(session.user.id);
+  const isPrivileged = await canViewAllProjects(session.user.id);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let whereCondition: any = {};
@@ -727,7 +734,7 @@ async function findProjectForViewer(
   userMap: Map<string, string>
 ): Promise<Project | null> {
   const session = { user: sessionUser };
-  const isPrivileged = await isPrivilegedViewer(session.user.id);
+  const isPrivileged = await canViewAllProjects(session.user.id);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let extraWhere: any = {};
@@ -875,8 +882,8 @@ async function applyTemplateTaskDefaults(
 
 export async function createProjectAction(data: NewProjectFormData): Promise<Project> {
   const session = await requireAuth();
-  if (!(await isPrivilegedViewer(session.user.id))) {
-    throw new Error("Only a manager can create a new project.");
+  if (!(await srijanCan(session.user.id, "projects.create"))) {
+    throw new Error(srijanDenied("projects.create"));
   }
 
   let ownerUser = null;
@@ -1170,8 +1177,8 @@ export async function createProjectAction(data: NewProjectFormData): Promise<Pro
 
 export async function deleteProjectAction(projectId: string): Promise<boolean> {
   const session = await requireAuth();
-  // Deletes the project and (by cascade) all its tasks — managers only.
-  if (!(await isPrivilegedViewer(session.user.id))) return false;
+  // Deletes the project and (by cascade) all its tasks — Srijan "Delete projects" (managers by default).
+  if (!(await srijanCan(session.user.id, "projects.delete", { projectId, needsProject: true }))) return false;
 
   await db.project.deleteMany({
     where: {
@@ -1226,28 +1233,42 @@ export async function getMyProjectUserProjectIdsAction(): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Srijan "Edit project info" (projects.edit): details, template, calendar, link, industry,
+ *  location, notes. Clients keep the rule from before the matrix (manager / owner / ProjectMember). */
 async function requireProjectEditor(projectId: string, userId: string) {
-  if (await isPrivilegedViewer(userId, projectId)) return;
-  const isMember = await db.projectMember.findFirst({
-    where: {
-      userId,
-      project: { OR: [{ id: projectId }, { code: projectId }] },
-    },
-    select: { id: true },
-  });
-  if (!isMember) {
-    throw new Error("You do not have permission to edit this project.");
+  const legacy = async () => {
+    if (await isPrivilegedViewer(userId, projectId)) return true;
+    const isMember = await db.projectMember.findFirst({
+      where: { userId, project: { OR: [{ id: projectId }, { code: projectId }] } },
+      select: { id: true },
+    });
+    return Boolean(isMember);
+  };
+  if (!(await srijanCan(userId, "projects.edit", { projectId, legacy }))) {
+    throw new Error(srijanDenied("projects.edit"));
   }
 }
 
-/** Stricter than `requireProjectEditor`: only an actual manager-tier user (role
- *  MANAGER/ADMIN/SUPER_ADMIN/PROJECT_MANAGER or profileRole ADMIN) passes — deliberately
- *  omits the project-owner and plain-ProjectMember fallbacks, since assigning Project Lead /
- *  Tech / Creative / Marketing roles is manager-only, unlike the calendar/links/notes fields. */
-async function requireManager(userId: string) {
-  if (!(await isPrivilegedViewer(userId))) {
-    throw new Error("Only a manager can assign project roles.");
+/** Srijan "Status, dates & project roles" (projects.admin): change status, shift all dates, assign
+ *  Project Lead / Tech / Creative / Marketing roles. Managers only by default — unlike the
+ *  calendar/links/notes fields, which any project user may edit. */
+async function requireManager(userId: string, projectId: string) {
+  if (!(await srijanCan(userId, "projects.admin", { projectId }))) {
+    throw new Error(srijanDenied("projects.admin"));
   }
+}
+
+/** The ids (as given) of the projects in a bulk action the user may do `key` on. */
+async function projectsAllowedFor(
+  userId: string,
+  key: "projects.admin",
+  projectIds: string[]
+): Promise<string[]> {
+  const allowed: string[] = [];
+  for (const projectId of projectIds) {
+    if (await srijanCan(userId, key, { projectId })) allowed.push(projectId);
+  }
+  return allowed;
 }
 
 /** Human-readable labels for `ProjectRoleAssignment.role` values. */
@@ -1407,7 +1428,7 @@ export async function updateProjectRoleAssigneesAction(
 ): Promise<{ success: boolean; error?: string }> {
   const session = await requireAuth();
   try {
-    await requireManager(session.user.id);
+    await requireManager(session.user.id, projectId);
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
@@ -1431,14 +1452,13 @@ export async function bulkUpdateProjectRoleAssigneesAction(
   userIds: string[]
 ): Promise<BulkActionResult> {
   const session = await requireAuth();
-  try {
-    await requireManager(session.user.id);
-  } catch (err) {
-    return { success: false, error: (err as Error).message, updatedCount: 0, failedIds: projectIds };
+  const allowedIds = await projectsAllowedFor(session.user.id, "projects.admin", projectIds);
+  if (allowedIds.length === 0) {
+    return { success: false, error: srijanDenied("projects.admin"), updatedCount: 0, failedIds: projectIds };
   }
 
-  const failedIds: string[] = [];
-  for (const projectId of projectIds) {
+  const failedIds: string[] = projectIds.filter((id) => !allowedIds.includes(id));
+  for (const projectId of allowedIds) {
     const result = await setProjectRoleAssignees(projectId, role, userIds, {
       id: session.user.id,
       name: session.user.name,
@@ -1464,7 +1484,7 @@ export async function updateProjectStatusAction(
 ): Promise<{ success: boolean; error?: string }> {
   const session = await requireAuth();
   try {
-    await requireManager(session.user.id);
+    await requireManager(session.user.id, projectId);
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
@@ -1564,21 +1584,20 @@ export async function bulkShiftProjectDatesAction(
   deltaDays: number
 ): Promise<BulkActionResult> {
   const session = await requireAuth();
-  try {
-    await requireManager(session.user.id);
-  } catch (err) {
-    return { success: false, error: (err as Error).message, updatedCount: 0, failedIds: projectIds };
+  const allowedIds = await projectsAllowedFor(session.user.id, "projects.admin", projectIds);
+  if (allowedIds.length === 0) {
+    return { success: false, error: srijanDenied("projects.admin"), updatedCount: 0, failedIds: projectIds };
   }
 
   const projects = await db.project.findMany({
-    where: { OR: [{ id: { in: projectIds } }, { code: { in: projectIds } }] },
+    where: { OR: [{ id: { in: allowedIds } }, { code: { in: allowedIds } }] },
     select: { id: true, code: true, startDate: true, deadline: true },
   });
 
-  const failedIds: string[] = [];
+  const failedIds: string[] = projectIds.filter((id) => !allowedIds.includes(id));
   const shiftMs = deltaDays * 86400000;
 
-  for (const projectId of projectIds) {
+  for (const projectId of allowedIds) {
     const project = projects.find((p) => p.id === projectId || p.code === projectId);
     if (!project) {
       failedIds.push(projectId);
@@ -2455,6 +2474,18 @@ export async function createTaskAction(
     });
   }
 
+  // Srijan "Create tasks & subtasks". Learning lists, clients and project-less tasks keep the old
+  // rule (anyone signed in).
+  if (
+    !(await srijanCan(session.user.id, "tasks.create", {
+      projectId: resolvedProject?.id,
+      needsProject: true,
+      legacy: true,
+    }))
+  ) {
+    throw new Error(srijanDenied("tasks.create"));
+  }
+
   const codePrefix = resolvedProject?.code || projectId || "TASK";
   const count = resolvedProject
     ? await db.projectTask.count({ where: { projectId: resolvedProject.id } })
@@ -2675,12 +2706,11 @@ export async function updateTaskAction(
 
   // These three reads are independent — run them concurrently rather than as back-to-back
   // round trips to the DB (each one is a network hop to Neon, which dominated save latency).
-  const [task, isPrivileged, dbUser] = await Promise.all([
+  const [task, dbUser] = await Promise.all([
     db.projectTask.findFirst({
       where: { OR: [{ id: taskId }, { code: taskId }] },
       include: { project: { select: { ownerId: true } }, ...TASK_OWNERS_INCLUDE },
     }),
-    isPrivilegedViewer(session.user.id),
     db.user.findUnique({
       where: { id: session.user.id },
       select: { name: true, email: true },
@@ -2706,24 +2736,21 @@ export async function updateTaskAction(
       ? [task.owner]
       : [];
   const hasOwnerRows = ownerNamesOnTask.length > 0 || ownerIdsOnTask.length > 0 || Boolean(task.ownerId);
-  const isAuthorized =
-    isPrivileged ||
-    canUserActOnTask(
-      {
-        ownerId: task.ownerId,
-        ownerIds: ownerIdsOnTask,
-        ownerNames: ownerNamesOnTask,
-        projectOwnerId: task.project?.ownerId,
-      },
-      { id: session.user.id, name: session.user.name, email: session.user.email }
-    ) ||
-    // Any project user can change and (re)assign any task in the project — see isProjectUser.
-    (await isProjectUser(session.user.id, task.projectId));
   const isUnownedAssignOrAuthor =
     !hasOwnerRows &&
     (updates.owners !== undefined || updates.owner !== undefined || task.authorId === session.user.id);
-  if (!isAuthorized && !isUnownedAssignOrAuthor) {
-    return { success: false, error: "Only users of this project can edit or assign its tasks." };
+  // Srijan "Edit tasks & subtasks" — by default any user of the task's project (see isProjectUser),
+  // its owner(s), the project owner, and — for a still-unowned task — whoever claims or authored it.
+  const allowed = await canActOnTask(session.user, "tasks.edit", {
+    projectId: task.projectId,
+    ownerId: task.ownerId,
+    ownerIds: ownerIdsOnTask,
+    ownerNames: ownerNamesOnTask,
+    projectOwnerId: task.project?.ownerId,
+    unownedOwn: isUnownedAssignOrAuthor,
+  });
+  if (!allowed) {
+    return { success: false, error: srijanDenied("tasks.edit") };
   }
 
   // Closing (status → done, or 100%) needs a completed SOP checklist — see checklistCloseBlock.
@@ -3025,10 +3052,15 @@ export async function duplicateTaskAction(
   });
   if (!original || !original.projectId) return { success: false, error: "Task not found." };
 
-  const allowed =
-    (await isPrivilegedViewer(session.user.id, original.projectId)) ||
-    (await isProjectUser(session.user.id, original.projectId));
-  if (!allowed) return { success: false, error: "Only users of this project can duplicate its tasks." };
+  // Duplicating creates tasks: Srijan "Create tasks & subtasks" in the task's project.
+  const allowed = await srijanCan(session.user.id, "tasks.create", {
+    projectId: original.projectId,
+    needsProject: true,
+    legacy: async () =>
+      (await isPrivilegedViewer(session.user.id, original.projectId!)) ||
+      (await isProjectUser(session.user.id, original.projectId)),
+  });
+  if (!allowed) return { success: false, error: srijanDenied("tasks.create") };
 
   const projectId = original.projectId;
   const isLearning = original.project?.projectCategory === LEARNING_PROJECT_CATEGORY;
@@ -3186,8 +3218,8 @@ export async function addTemplateTaskToProjectAction(
   templateName?: string
 ): Promise<MoveTaskResult> {
   const session = await requireAuth();
-  if (!(await isPrivilegedViewer(session.user.id))) {
-    return { success: false, error: "Only a manager can add template tasks to a project." };
+  if (!(await srijanCan(session.user.id, "workspace.settings"))) {
+    return { success: false, error: srijanDenied("workspace.settings") };
   }
   if (!seed?.title?.trim()) return { success: false, error: "The task has no title." };
 
@@ -3338,8 +3370,11 @@ async function canMoveOwnUnassignedTask(userId: string, taskId: string): Promise
 export async function getMoveTaskTargetsAction(taskId?: string): Promise<MoveTaskTarget[]> {
   const session = await requireAuth();
   const userId = session.user.id;
-  const privileged = await isPrivilegedViewer(userId);
-  if (!privileged && !(taskId && (await canMoveOwnUnassignedTask(userId, taskId)))) return [];
+  // Srijan "Move a task to another project": All → any task, anywhere; Own → their own Unassigned
+  // Work task, into a project they belong to; Not allowed → nothing.
+  const { level } = await srijanReach(userId, "tasks.move");
+  const privileged = level === "ALL";
+  if (!privileged && !(level === "OWN" && taskId && (await canMoveOwnUnassignedTask(userId, taskId)))) return [];
   const memberScope = privileged
     ? []
     : [
@@ -3394,9 +3429,10 @@ export async function moveTaskToProjectAction(
   targetListCode: string
 ): Promise<MoveTaskResult> {
   const session = await requireAuth();
-  const privileged = await isPrivilegedViewer(session.user.id);
-  if (!privileged && !(await canMoveOwnUnassignedTask(session.user.id, taskId))) {
-    return { success: false, error: "Only a manager can move a task to another project." };
+  const { level: moveLevel } = await srijanReach(session.user.id, "tasks.move");
+  const privileged = moveLevel === "ALL";
+  if (!privileged && !(moveLevel === "OWN" && (await canMoveOwnUnassignedTask(session.user.id, taskId)))) {
+    return { success: false, error: srijanDenied("tasks.move") };
   }
   // A member may only move it into a project they belong to.
   if (!privileged) {
@@ -3535,8 +3571,13 @@ async function deleteTaskOrSubtask(
   session: Awaited<ReturnType<typeof requireAuth>>,
   idOrCode: string
 ): Promise<boolean> {
-  const allowed =
-    (await canDeleteProjectTask(session, idOrCode)) || (await isPrivilegedViewer(session.user.id));
+  // A legacy ProjectSubtask entry has no task row: only someone with "Delete tasks" at All removes it.
+  const isTaskRow = Boolean(
+    await db.projectTask.findFirst({ where: { OR: [{ id: idOrCode }, { code: idOrCode }] }, select: { id: true } })
+  );
+  const allowed = isTaskRow
+    ? await canDeleteProjectTask(session, idOrCode)
+    : (await srijanReach(session.user.id, "tasks.delete")).level === "ALL";
   if (!allowed) return false;
 
   await deleteOneProjectTask(idOrCode);
@@ -3582,24 +3623,53 @@ async function canDeleteProjectTask(
       ? [task.owner]
       : [];
   const hasOwnerRows = task.owners.length > 0;
-  const isAuthorized =
-    (await isPrivilegedViewer(session.user.id)) ||
-    canUserActOnTask(
-      {
-        ownerId: task.ownerId,
-        ownerIds: ownerIdsOnTask,
-        ownerNames: ownerNamesOnTask,
-        projectOwnerId: task.project?.ownerId,
-      },
-      { id: session.user.id, name: session.user.name, email: session.user.email }
-    ) ||
-    (await isProjectUser(session.user.id, task.projectId));
   const isUnownedAuthor =
     !hasOwnerRows &&
     !task.ownerId &&
     ownerNamesOnTask.length === 0 &&
     task.authorId === session.user.id;
-  return isAuthorized || isUnownedAuthor;
+  return canActOnTask(session.user, "tasks.delete", {
+    projectId: task.projectId,
+    ownerId: task.ownerId,
+    ownerIds: ownerIdsOnTask,
+    ownerNames: ownerNamesOnTask,
+    projectOwnerId: task.project?.ownerId,
+    unownedOwn: isUnownedAuthor,
+  });
+}
+
+/**
+ * Srijan task permissions (tasks.edit / tasks.delete / tasks.comment) for one task. "Own" = the
+ * user owns the task (ProjectTaskOwner, legacy ownerId / name) or `unownedOwn` (an unowned task
+ * they authored or are claiming). Learning lists, clients and project-less tasks keep the rule
+ * from before the matrix: manager, task owner, project owner, project user, or `unownedOwn`
+ * (`legacyOpen` → anyone, for actions that had no check).
+ */
+async function canActOnTask(
+  user: { id: string; name?: string | null; email?: string | null },
+  key: "tasks.edit" | "tasks.delete" | "tasks.comment",
+  task: {
+    projectId: string | null;
+    ownerId: string | null;
+    ownerIds: string[];
+    ownerNames: string[];
+    projectOwnerId?: string | null;
+    unownedOwn?: boolean;
+    legacyOpen?: boolean;
+  }
+): Promise<boolean> {
+  const isTaskOwner = canUserActOnTask(
+    { ownerId: task.ownerId, ownerIds: task.ownerIds, ownerNames: task.ownerNames },
+    user
+  );
+  const isOwn = isTaskOwner || Boolean(task.unownedOwn);
+  const legacy = async () =>
+    Boolean(task.legacyOpen) ||
+    isOwn ||
+    canUserActOnTask({ projectOwnerId: task.projectOwnerId }, user) ||
+    (await isPrivilegedViewer(user.id)) ||
+    (await isProjectUser(user.id, task.projectId));
+  return srijanCan(user.id, key, { projectId: task.projectId, needsProject: true, isOwn, legacy });
 }
 
 /** Persists a drag-reordered (and optionally drag-moved-to-a-different-phase) Kanban column:
@@ -3613,8 +3683,24 @@ export async function reorderProjectTasksAction(
   orderedTaskIds: string[],
   movedTask?: { taskId: string; phaseCode: string; phaseName?: string }
 ): Promise<{ success: boolean; error?: string }> {
-  await requireAuth();
+  const session = await requireAuth();
   if (orderedTaskIds.length === 0) return { success: true };
+
+  // Dragging on the board is Srijan "Edit tasks & subtasks" in that project (learning lists, clients
+  // and project-less tasks: anyone signed in, as before).
+  const firstTask = await db.projectTask.findFirst({
+    where: { OR: [{ id: movedTask?.taskId ?? orderedTaskIds[0] }, { code: movedTask?.taskId ?? orderedTaskIds[0] }] },
+    select: { projectId: true },
+  });
+  if (
+    !(await srijanCan(session.user.id, "tasks.edit", {
+      projectId: firstTask?.projectId,
+      needsProject: true,
+      legacy: true,
+    }))
+  ) {
+    return { success: false, error: srijanDenied("tasks.edit") };
+  }
 
   if (movedTask) {
     await db.projectTask.updateMany({
@@ -3638,6 +3724,28 @@ export async function reorderProjectTasksAction(
 
   revalidatePath("/projects");
   return { success: true };
+}
+
+/** The task fields canActOnTask needs (owners, project, project owner), by id or code. */
+async function taskFactsForCheck(idOrCode: string) {
+  const task = await db.projectTask.findFirst({
+    where: { OR: [{ id: idOrCode }, { code: idOrCode }] },
+    select: {
+      projectId: true,
+      ownerId: true,
+      owner: true,
+      owners: { select: { userId: true } },
+      project: { select: { ownerId: true } },
+    },
+  });
+  if (!task) return null;
+  return {
+    projectId: task.projectId,
+    ownerId: task.ownerId,
+    ownerIds: task.owners.map((o) => o.userId),
+    ownerNames: task.owners.length === 0 && task.owner && task.owner !== "Unassigned" ? [task.owner] : [],
+    projectOwnerId: task.project?.ownerId ?? null,
+  };
 }
 
 async function resolveTaskDbId(taskId: string): Promise<string | null> {
@@ -3673,6 +3781,16 @@ export async function createSubtaskAction(
     },
   });
   if (!parentTask) return null;
+  // Srijan "Create tasks & subtasks" in the parent's project (no check before the matrix → legacy open).
+  if (
+    !(await srijanCan(session.user.id, "tasks.create", {
+      projectId: parentTask.projectId,
+      needsProject: true,
+      legacy: true,
+    }))
+  ) {
+    throw new Error(srijanDenied("tasks.create"));
+  }
 
   const parentCode = parentTask.code || taskId;
   const siblings = await db.projectTask.findMany({
@@ -3793,8 +3911,37 @@ export async function updateSubtaskAction(
 
   const subtask = await db.projectTask.findFirst({
     where: { OR: [{ id: subtaskId }, { code: subtaskId }] },
-    select: { id: true, title: true, phaseName: true, taskListName: true, status: true, completionPercentage: true },
+    select: {
+      id: true,
+      title: true,
+      phaseName: true,
+      taskListName: true,
+      status: true,
+      completionPercentage: true,
+      projectId: true,
+      ownerId: true,
+      owner: true,
+      authorId: true,
+      owners: { select: { userId: true } },
+      project: { select: { ownerId: true } },
+    },
   });
+
+  // Srijan "Edit tasks & subtasks" (no check before the matrix → learning lists / clients stay open).
+  if (subtask) {
+    const ownerIds = subtask.owners.map((o) => o.userId);
+    const ownerNames = subtask.owner && subtask.owner !== "Unassigned" ? [subtask.owner] : [];
+    const allowed = await canActOnTask(session.user, "tasks.edit", {
+      projectId: subtask.projectId,
+      ownerId: subtask.ownerId,
+      ownerIds,
+      ownerNames,
+      projectOwnerId: subtask.project?.ownerId,
+      unownedOwn: ownerIds.length === 0 && !subtask.ownerId && ownerNames.length === 0 && subtask.authorId === session.user.id,
+      legacyOpen: true,
+    });
+    if (!allowed) throw new Error(srijanDenied("tasks.edit"));
+  }
 
   // Same rule as updateTaskAction: a completed SOP checklist is needed before closing (managers may
   // skip it). Returns false (nothing saved) — callers fetch the details with
@@ -3878,6 +4025,12 @@ export async function createTaskRemarkAction(
 
   const dbTaskId = await resolveTaskDbId(taskId);
   if (!dbTaskId) return null;
+
+  // Srijan "Add remarks on tasks" (no check before the matrix → learning lists / clients stay open).
+  const facts = await taskFactsForCheck(dbTaskId);
+  if (facts && !(await canActOnTask(session.user, "tasks.comment", { ...facts, legacyOpen: true }))) {
+    throw new Error(srijanDenied("tasks.comment"));
+  }
 
   const authorName = session.user.name || "User";
   const initials = authorName
@@ -4020,9 +4173,9 @@ export async function inviteUserAction(
   projectIds: string[] = []
 ): Promise<ProjectUser> {
   const session = await requireAuth();
-  // Creates users and sets their role (an existing user's too) — managers only.
-  if (!(await isPrivilegedViewer(session.user.id))) {
-    throw new Error("Only a manager can invite users.");
+  // Creates users and sets their role (an existing user's too) — Srijan "Users page" (managers by default).
+  if (!(await srijanCan(session.user.id, "workspace.users"))) {
+    throw new Error(srijanDenied("workspace.users"));
   }
 
   // The underlying Prisma `User.role` enum only has TEAM_MEMBER|MANAGER (used site-wide for
@@ -4089,8 +4242,8 @@ export async function updateUserRoleAction(
 ): Promise<ProjectUser> {
   const session = await requireAuth();
   // Without this anyone signed in could make themselves a manager.
-  if (!(await isPrivilegedViewer(session.user.id))) {
-    throw new Error("Only a manager can change user roles.");
+  if (!(await srijanCan(session.user.id, "workspace.users"))) {
+    throw new Error(srijanDenied("workspace.users"));
   }
 
   const dbRole = role === "TEAM_MEMBER" ? "TEAM_MEMBER" : "MANAGER";
@@ -4326,7 +4479,11 @@ export async function updateProjectMemberDetailsAction(
     status?: string;
   }
 ): Promise<boolean> {
-  await requireAuth();
+  const session = await requireAuth();
+  // Rates, capacity and status of a member — Srijan "Manage project members" (had no check before).
+  if (!(await srijanCan(session.user.id, "projects.members", { projectId, needsProject: true }))) {
+    throw new Error(srijanDenied("projects.members"));
+  }
 
   const project = await db.project.findFirst({
     where: { OR: [{ id: projectId }, { code: projectId }] },
@@ -4494,7 +4651,11 @@ export async function removeProjectMemberWithReassignmentAction(
   userId: string,
   reassignToUserId?: string
 ): Promise<boolean> {
-  await requireAuth();
+  const session = await requireAuth();
+  // Same rule as removeProjectMemberAction (had no check before).
+  if (!(await srijanCan(session.user.id, "projects.members", { projectId, needsProject: true }))) {
+    throw new Error(srijanDenied("projects.members"));
+  }
 
   const project = await db.project.findFirst({
     where: { OR: [{ id: projectId }, { code: projectId }] },
@@ -4592,8 +4753,8 @@ export async function addProjectMembersAction(
   userIds: string[]
 ): Promise<boolean> {
   const session = await requireAuth();
-  if (!(await isPrivilegedViewer(session.user.id, projectId))) {
-    throw new Error("Only a manager can add members to a project.");
+  if (!(await srijanCan(session.user.id, "projects.members", { projectId, needsProject: true }))) {
+    throw new Error(srijanDenied("projects.members"));
   }
   if (!userIds || userIds.length === 0) return true;
 
@@ -4622,8 +4783,8 @@ export async function removeProjectMemberAction(
 ): Promise<boolean> {
   const session = await requireAuth();
   // Same rule as addProjectMembersAction.
-  if (!(await isPrivilegedViewer(session.user.id, projectId))) {
-    throw new Error("Only a manager can remove members from a project.");
+  if (!(await srijanCan(session.user.id, "projects.members", { projectId, needsProject: true }))) {
+    throw new Error(srijanDenied("projects.members"));
   }
 
   const project = await db.project.findFirst({
@@ -4830,6 +4991,40 @@ async function recalculateTaskWorkHours(taskCodeOrId: string) {
   });
 }
 
+/**
+ * Whose effort logs a user sees. In Srijan (one project, or Srijan → Effort Logs) it's Srijan
+ * "View effort logs": All → everyone's; My projects → their own plus everyone's in projects they're
+ * a user of; Own → their own (the Project Owner column adds projects they own). Elsewhere
+ * (Standup / Pulse effort logs, which share this action) and for clients the rule from before the
+ * matrix stays: clients and managers see all, everyone else their own.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function timeLogOwnershipFilter(
+  userId: string,
+  projectId: string | undefined,
+  options?: { learningOnly?: boolean; excludeLearning?: boolean }
+): Promise<any> {
+  const own = { userId };
+  if (await isClientUser(userId)) return {};
+  const srijanScoped = Boolean(projectId) || Boolean(options?.excludeLearning);
+  if (!srijanScoped) return (await isPrivilegedViewer(userId, projectId)) ? {} : own;
+
+  if (projectId) {
+    const all = await srijanCan(userId, "logs.view", {
+      projectId,
+      needsProject: true,
+      legacy: () => isPrivilegedViewer(userId, projectId),
+    });
+    return all ? {} : own;
+  }
+
+  const { level, ownedProjects } = await srijanReach(userId, "logs.view");
+  if (level === "ALL") return {};
+  if (level === "PROJECT") return { OR: [own, { project: { is: projectUserWhere(userId) } }] };
+  if (ownedProjects) return { OR: [own, { project: { is: { ownerId: userId } } }] };
+  return own;
+}
+
 export async function getTimeLogsAction(
   projectId?: string,
   /**
@@ -4840,8 +5035,6 @@ export async function getTimeLogsAction(
   options?: { learningOnly?: boolean; excludeLearning?: boolean }
 ): Promise<UserTimeGroup[]> {
   const session = await requireAuth();
-  const isClient = await isClientUser(session.user.id);
-  const canViewAll = isClient || (await isPrivilegedViewer(session.user.id, projectId));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
@@ -4859,9 +5052,7 @@ export async function getTimeLogsAction(
     }
   }
 
-  const ownershipFilter = canViewAll
-    ? {}
-    : { userId: session.user.id };
+  const ownershipFilter = await timeLogOwnershipFilter(session.user.id, projectId, options);
 
   const learningFilter = options?.learningOnly
     ? { project: { is: { projectCategory: LEARNING_PROJECT_CATEGORY } } }
@@ -5190,10 +5381,12 @@ export async function updateTimeLogAction(
 
   if (!existingLog) return false;
 
-  const isManager = await isPrivilegedViewer(session.user.id);
-  if (!isManager && existingLog.userId !== session.user.id) {
-    throw new Error("You do not have permission to edit this effort log.");
+  // Srijan "Edit & delete effort logs" (All → anyone's; Own → their own). Approval status only with
+  // "Approve & reject effort logs".
+  if (!(await canEditTimeLog(session.user.id, existingLog))) {
+    throw new Error(srijanDenied("logs.edit"));
   }
+  const isManager = await canApproveTimeLog(session.user.id, existingLog.projectId);
 
   const dataToUpdate: any = {};
   if (updates.date) {
@@ -5264,16 +5457,14 @@ export async function deleteTimeLogAction(logId: string): Promise<{ success: boo
   // Already gone (e.g. deleted in another tab) — treat as done so the row disappears.
   if (!existingLog) return { success: true };
 
-  // Same ownership rule as updateTimeLogAction: managers can delete any log, members only their
-  // own — and only while it hasn't been approved yet.
-  const isManager = await isPrivilegedViewer(session.user.id);
-  if (!isManager) {
-    if (existingLog.userId !== session.user.id) {
-      return { success: false, error: "You can only delete your own effort logs." };
-    }
-    if (existingLog.approvalStatus === "APPROVED") {
-      return { success: false, error: "Approved effort logs can't be deleted. Ask a manager." };
-    }
+  // Same rule as updateTimeLogAction (Srijan "Edit & delete effort logs"): at All any log; at Own
+  // only their own, and only while it hasn't been approved yet.
+  if (!(await canEditTimeLog(session.user.id, existingLog))) {
+    return { success: false, error: "You can only delete your own effort logs." };
+  }
+  const editsAny = await canEditTimeLog(session.user.id, { ...existingLog, userId: null });
+  if (!editsAny && existingLog.approvalStatus === "APPROVED") {
+    return { success: false, error: "Approved effort logs can't be deleted. Ask a manager." };
   }
 
   try {
@@ -5296,17 +5487,49 @@ export async function deleteTimeLogAction(logId: string): Promise<{ success: boo
   return { success: true };
 }
 
+/** Srijan "Edit & delete effort logs" for one log: All → any log; Own → their own. Learning-list
+ *  logs keep the rule from before the matrix (manager, or their own). */
+async function canEditTimeLog(
+  userId: string,
+  log: { userId: string | null; projectId: string | null }
+): Promise<boolean> {
+  const isOwn = log.userId === userId;
+  return srijanCan(userId, "logs.edit", {
+    projectId: log.projectId,
+    isOwn,
+    legacy: async () => isOwn || (await isPrivilegedViewer(userId)),
+  });
+}
+
+/** Srijan "Approve & reject effort logs" for a log in `projectId` (learning lists: managers, as before). */
+async function canApproveTimeLog(userId: string, projectId: string | null): Promise<boolean> {
+  return srijanCan(userId, "logs.approve", { projectId, legacy: () => isPrivilegedViewer(userId) });
+}
+
+/** Ids of the logs (of `logIds`) the user may approve / reject. */
+async function approvableLogIds(userId: string, logIds: string[]): Promise<string[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const logs: { id: string; projectId: string | null }[] = await (db as any).projectTimeLog.findMany({
+    where: { id: { in: logIds } },
+    select: { id: true, projectId: true },
+  });
+  const allowed: string[] = [];
+  for (const log of logs) {
+    if (await canApproveTimeLog(userId, log.projectId)) allowed.push(log.id);
+  }
+  return allowed;
+}
+
 export async function approveTimeLogsAction(logIds: string[]): Promise<boolean> {
   const session = await requireAuth();
-  const isManager = await isPrivilegedViewer(session.user.id);
-  if (!isManager) throw new Error("Only managers can approve effort logs.");
-
   if (!logIds || logIds.length === 0) return true;
+  const allowedIds = await approvableLogIds(session.user.id, logIds);
+  if (allowedIds.length < logIds.length) throw new Error(srijanDenied("logs.approve"));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
   await d.projectTimeLog.updateMany({
-    where: { id: { in: logIds } },
+    where: { id: { in: allowedIds } },
     data: { approvalStatus: "APPROVED", rejectionReason: null },
   });
 
@@ -5319,15 +5542,14 @@ export async function rejectTimeLogsAction(
   reason?: string
 ): Promise<boolean> {
   const session = await requireAuth();
-  const isManager = await isPrivilegedViewer(session.user.id);
-  if (!isManager) throw new Error("Only managers can reject effort logs.");
-
   if (!logIds || logIds.length === 0) return true;
+  const allowedIds = await approvableLogIds(session.user.id, logIds);
+  if (allowedIds.length < logIds.length) throw new Error(srijanDenied("logs.approve"));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
   await d.projectTimeLog.updateMany({
-    where: { id: { in: logIds } },
+    where: { id: { in: allowedIds } },
     data: { approvalStatus: "REJECTED", rejectionReason: reason || "Rejected by manager" },
   });
 
@@ -5362,8 +5584,6 @@ export interface ProjectTimeSummary {
 
 export async function getProjectTimeLogSummaryAction(projectId: string): Promise<ProjectTimeSummary> {
   const session = await requireAuth();
-  const isClient = await isClientUser(session.user.id);
-  const canViewAll = isClient || (await isPrivilegedViewer(session.user.id, projectId));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
@@ -5372,7 +5592,7 @@ export async function getProjectTimeLogSummaryAction(projectId: string): Promise
     select: { id: true, code: true, name: true },
   });
 
-  const ownershipFilter = canViewAll ? {} : { userId: session.user.id };
+  const ownershipFilter = await timeLogOwnershipFilter(session.user.id, projectId);
 
   const logs = await d.projectTimeLog.findMany({
     where: { projectId: project?.id || projectId, ...ownershipFilter },
@@ -5475,7 +5695,6 @@ export async function getProjectTimeLogSummaryAction(projectId: string): Promise
 
 export async function getTaskTimeLogsAction(taskCodeOrId: string): Promise<TimeLogEntry[]> {
   const session = await requireAuth();
-  const canViewAll = await isPrivilegedViewer(session.user.id);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
@@ -5488,6 +5707,12 @@ export async function getTaskTimeLogsAction(taskCodeOrId: string): Promise<TimeL
     return [];
   }
 
+  // Srijan "View effort logs" in the task's project (learning lists, clients: managers see all, as before).
+  const canViewAll = await srijanCan(session.user.id, "logs.view", {
+    projectId: task.projectId,
+    needsProject: true,
+    legacy: () => isPrivilegedViewer(session.user.id),
+  });
   const ownershipFilter = canViewAll ? {} : { userId: session.user.id };
 
   // A parent task's Log Hours shows its own logs plus every subtask's, any depth (children point at
@@ -5677,6 +5902,10 @@ export async function saveProjectDocumentAction(docData: {
   mimeType?: string;
 }): Promise<ProjectDocument> {
   const session = await requireAuth();
+  // Srijan "Upload project & task documents" (no check before the matrix → learning / clients stay open).
+  if (!(await srijanCan(session.user.id, "docs.upload", { projectId: docData.projectId, needsProject: true, legacy: true }))) {
+    throw new Error(srijanDenied("docs.upload"));
+  }
 
   const kind = `PROJECT:${docData.projectId}:${docData.mimeType || "file"}:${docData.sizeBytes || 0}`;
 
@@ -5913,6 +6142,21 @@ export async function saveTaskDocumentAction(docData: {
   mimeType?: string;
 }): Promise<ProjectDocument> {
   const session = await requireAuth();
+  // Same rule as saveProjectDocumentAction; a task's own owner may always attach to it.
+  const facts = await taskFactsForCheck(docData.taskId);
+  const isTaskOwner = Boolean(
+    facts && canUserActOnTask({ ownerId: facts.ownerId, ownerIds: facts.ownerIds, ownerNames: facts.ownerNames }, session.user)
+  );
+  if (
+    !(await srijanCan(session.user.id, "docs.upload", {
+      projectId: facts?.projectId ?? docData.projectId,
+      needsProject: true,
+      isOwn: isTaskOwner,
+      legacy: true,
+    }))
+  ) {
+    throw new Error(srijanDenied("docs.upload"));
+  }
 
   const kind = `TASK:${docData.taskId}:${docData.mimeType || "file"}:${docData.sizeBytes || 0}:${docData.projectId}`;
 
@@ -5977,8 +6221,18 @@ async function deleteAttachedDocument(userId: string, docId: string, kindPrefix:
   });
   if (!doc) return; // already gone
   if (!doc.kind.startsWith(kindPrefix)) throw new Error("Document not found.");
-  if (doc.userId !== userId && !(await isPrivilegedViewer(userId))) {
-    throw new Error("Only the uploader or a manager can delete this document.");
+  // Srijan "Delete documents": Own = files they uploaded. The project is in the kind:
+  // "PROJECT:<projectId>:…" or "TASK:<taskId>:<mime>:<size>:<projectId>".
+  const parts = doc.kind.split(":");
+  const docProjectId = (kindPrefix === "PROJECT:" ? parts[1] : parts[4]) || null;
+  const isOwn = doc.userId === userId;
+  const allowed = await srijanCan(userId, "docs.delete", {
+    projectId: docProjectId,
+    isOwn,
+    legacy: async () => isOwn || (await isPrivilegedViewer(userId)),
+  });
+  if (!allowed) {
+    throw new Error(srijanDenied("docs.delete"));
   }
   await db.userDocument.delete({ where: { id: docId } });
 }
@@ -6348,6 +6602,9 @@ export async function createProjectTaskListAction(
     });
 
     if (!project) return { success: false, error: "Project not found" };
+    if (!(await srijanCan(session.user.id!, "lists.manage", { projectId: project.id, legacy: true }))) {
+      return { success: false, error: srijanDenied("lists.manage") };
+    }
 
     const cleanName = data.name.trim();
     const cleanCode = (data.code || "").trim();
@@ -6431,6 +6688,9 @@ export async function renameProjectTaskListAction(
     });
 
     if (!project) return { success: false, error: "Project not found" };
+    if (!(await srijanCan(session.user.id!, "lists.manage", { projectId: project.id, legacy: true }))) {
+      return { success: false, error: srijanDenied("lists.manage") };
+    }
 
     const code = data.code.trim();
     const cleanName = data.name.trim().toUpperCase();
@@ -6493,8 +6753,15 @@ export async function deleteProjectTaskListAction(
   try {
     const session = await auth();
     if (!session?.user?.id) return { success: false, error: "Unauthorized" };
-    if (!(await isPrivilegedViewer(session.user.id))) {
-      return { success: false, error: "Only a manager can delete a task list." };
+    const userId = session.user.id;
+    if (
+      !(await srijanCan(userId, "lists.delete", {
+        projectId,
+        needsProject: true,
+        legacy: () => isPrivilegedViewer(userId),
+      }))
+    ) {
+      return { success: false, error: srijanDenied("lists.delete") };
     }
 
     const project = await db.project.findFirst({

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => {
     project: { findFirst: fn(), update: fn() },
     projectMember: { findFirst: fn() },
     projectActivity: { create: fn() },
+    // Srijan permission matrix (no saved changes → defaults).
+    permissionModule: { findMany: fn() },
   };
   return { db, auth: vi.fn() };
 });
@@ -37,8 +39,17 @@ const baseProject = {
 
 function loginAs(role: "MANAGER" | "TEAM_MEMBER", member = false) {
   mocks.auth.mockResolvedValue({ user: { id: "u1", name: "Mia", role } });
-  d.user.findUnique.mockResolvedValue({ role, profileRole: null });
+  d.user.findUnique.mockResolvedValue({ id: "u1", name: "Mia", email: "mia@x.io", role, profileRole: null, isActive: true });
   d.projectMember.findFirst.mockResolvedValue(member ? { id: "m1" } : null);
+  // The permission check reads project membership through project.findFirst (members / roles).
+  d.project.findFirst.mockResolvedValue({
+    ...baseProject,
+    ownerId: "someone-else",
+    createdByUserId: null,
+    projectCategory: null,
+    members: member ? [{ id: "m1" }] : [],
+    roleAssignments: [],
+  });
 }
 
 /** The `data` written by the last project.update call. */
@@ -50,6 +61,7 @@ beforeEach(() => {
   // update() echoes back the merged row (what the action returns as `patch`).
   d.project.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...baseProject, ...data }));
   d.projectActivity.create.mockResolvedValue({});
+  d.permissionModule.findMany.mockResolvedValue([]);
 });
 
 describe("updateProjectIndustryAction", () => {

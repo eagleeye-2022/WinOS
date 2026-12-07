@@ -311,11 +311,25 @@ export async function getMyModuleAccessAction(): Promise<{
   };
 }
 
+/** Writes here change who can do what, so only managers (same gate as /settings/profile-access). */
+async function requirePermissionEditor(): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+  const me = await db.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true, isActive: true },
+  });
+  if (!me?.isActive || me.role !== "MANAGER") {
+    throw new Error("Only managers can change permissions.");
+  }
+}
+
 export async function setUserModuleAccessAction(
   userId: string,
   moduleId: string,
   enabled: boolean
 ): Promise<void> {
+  await requirePermissionEditor();
   await db.userModuleAccess.upsert({
     where: { userId_moduleId: { userId, moduleId } },
     create: { userId, moduleId, enabled },
@@ -335,6 +349,7 @@ export interface UpdatePermissionRuleInput {
 }
 
 export async function updatePermissionRuleAction(input: UpdatePermissionRuleInput): Promise<void> {
+  await requirePermissionEditor();
   await db.permissionRule.upsert({
     where: { role_actionId: { role: input.role, actionId: input.actionId } },
     create: {
