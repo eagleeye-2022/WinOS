@@ -85,7 +85,8 @@ function ReportRequiredDialog({ open, reportHref, onClose }: { open: boolean; re
             You haven&apos;t submitted your report
           </h3>
           <p className="text-sm text-muted-foreground">
-            Submit today&apos;s report before checking out. Check-out opens as soon as it&apos;s submitted.
+            Submit the report for the day you checked in before checking out. Check-out opens as soon as it&apos;s
+            submitted.
           </p>
         </div>
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">

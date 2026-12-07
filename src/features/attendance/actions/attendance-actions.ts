@@ -7,6 +7,7 @@ import { loadAttendanceRange, MANDATORY_HOLIDAY } from "../attendance-data";
 import { compOffCredit, compOffExpiry } from "@/features/leave/leave-rules";
 import { reverseGeocode } from "@/lib/reverse-geocode";
 import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
+import { findOpenSession } from "../open-session";
 import { ROUTES } from "@/constants/routes";
 import { canManageUser, isSelfAction } from "../team-scope";
 import { approverIdsFor, loadRequester, notify } from "@/features/leave/approval-flow";
@@ -285,27 +286,34 @@ async function isReportSubmitted(userId: string, day: Date): Promise<boolean> {
 }
 
 /** Shown when someone tries to check out before submitting today's report. */
-const REPORT_REQUIRED_MESSAGE = "You haven't submitted today's report. Submit your report before checking out.";
+const REPORT_REQUIRED_MESSAGE = "You haven't submitted your report for the day you checked in. Submit it before checking out.";
 
 /** The signed-in user's check-in state today; null when signed out. Read-only. */
 export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null> {
   const user = await currentUser();
   if (!user) return null;
 
-  const todayKey = istDateKey();
+  const now = new Date();
+  const todayKey = istDateKey(now);
   const today = dateFromKey(todayKey)!;
-  const [att, holiday, fullDayLeave, reportSubmitted] = await Promise.all([
+  const [todayAtt, session, holiday, fullDayLeave] = await Promise.all([
     db.dailyAttendance.findUnique({
       where: { userId_date: { userId: user.id, date: today } },
       select: { checkInTime: true, checkOutTime: true, isLive: true, workMode: true, workedMinutes: true, liveSince: true },
     }),
+    findOpenSession(user.id, now),
     db.holiday.findFirst({ where: { date: today, ...MANDATORY_HOLIDAY }, select: { id: true } }),
     db.leaveRequest.findFirst({
       where: { userId: user.id, status: "APPROVED", durationType: "FULL_DAY", fromDate: { lte: today }, toDate: { gte: today } },
       select: { id: true },
     }),
-    isReportSubmitted(user.id, today),
   ]);
+
+  // Still checked in from yesterday (past midnight): show that session so they can check out.
+  const att = session?.carriedOver ? session.record : todayAtt;
+  const reportDay = session?.carriedOver ? session.date : today;
+  const reportSubmitted = await isReportSubmitted(user.id, reportDay);
+  const baseReportHref = user.role === "MANAGER" ? "/report/my" : "/report";
 
   const isLive = Boolean(att?.isLive);
   return {
@@ -318,7 +326,8 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
     liveSince: isLive && att?.liveSince ? att.liveSince.toISOString() : null,
     isWorkday: !isWeekendKey(todayKey, user.saturdaysOff) && !holiday && !fullDayLeave,
     reportSubmitted,
-    reportHref: user.role === "MANAGER" ? "/report/my" : "/report",
+    // Yesterday's session needs yesterday's report (the page allows it while that report is owed).
+    reportHref: session?.carriedOver ? `${baseReportHref}?date=${session.dateKey}` : baseReportHref,
   };
 }
 
@@ -342,19 +351,19 @@ export async function checkOutAction(payload?: {
   }
 
   const now = new Date();
-  const today = dateFromKey(istDateKey(now))!;
   const timeStr = istTimeString(now);
 
-  const existing = await db.dailyAttendance.findUnique({
-    where: { userId_date: { userId: user.id, date: today } },
-  });
-
-  if (!existing?.checkInTime || !existing.isLive) {
+  // Today's session, or yesterday's when they're still checked in after midnight — the check-out
+  // then goes on the day the session started.
+  const session = await findOpenSession(user.id, now);
+  if (!session) {
     return fail("You are not checked in today.");
   }
+  const { record: existing, date: day } = session;
+  if (!existing.checkInTime) return fail("You are not checked in today.");
 
-  // Today's end-of-day report must be submitted before checking out.
-  if (!(await isReportSubmitted(user.id, today))) {
+  // That day's end-of-day report must be submitted before checking out.
+  if (!(await isReportSubmitted(user.id, day))) {
     return { success: false as const, message: REPORT_REQUIRED_MESSAGE, code: "REPORT_NOT_SUBMITTED" as const };
   }
 
@@ -365,7 +374,7 @@ export async function checkOutAction(payload?: {
   const { locationName, address } = await describeOptionalLocation(payload.location);
 
   const record = await db.dailyAttendance.update({
-    where: { userId_date: { userId: user.id, date: today } },
+    where: { userId_date: { userId: user.id, date: day } },
     data: {
       status: "PRESENT",
       checkOutTime: timeStr,
