@@ -4945,6 +4945,53 @@ export async function getTimeLogsAction(
   return Array.from(userMap.values());
 }
 
+const GENERAL_EFFORT_TASK_TITLE = "General Effort Log";
+
+/**
+ * The task a project's "General" (no-task) effort logs are kept on: found by title, created the
+ * first time (top-level, Open, in the first phase if there is one).
+ */
+async function ensureGeneralEffortTask(
+  project: { id: string; code: string | null },
+  user: { id: string; name?: string | null }
+): Promise<{ id: string; code: string; title: string; phaseId: string | null; projectId: string | null }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = db as any;
+  const select = { id: true, code: true, title: true, phaseId: true, projectId: true };
+
+  const existing = await d.projectTask.findFirst({
+    where: { projectId: project.id, title: GENERAL_EFFORT_TASK_TITLE, parentTaskId: null },
+    orderBy: { createdAt: "asc" },
+    select,
+  });
+  if (existing) return existing;
+
+  const existingCodes: string[] = (
+    await d.projectTask.findMany({ where: { projectId: project.id }, select: { code: true } })
+  ).map((t: { code: string }) => t.code);
+  const firstPhase = await d.projectPhase.findFirst({
+    where: { projectId: project.id },
+    orderBy: { order: "asc" },
+    select: { id: true, name: true, code: true },
+  });
+
+  return d.projectTask.create({
+    data: {
+      code: nextTaskCode(project.code || project.id, existingCodes, existingCodes.length),
+      title: GENERAL_EFFORT_TASK_TITLE,
+      projectId: project.id,
+      phaseId: firstPhase?.id,
+      phaseCode: firstPhase?.code,
+      phaseName: firstPhase?.name,
+      status: "Open",
+      authorId: user.id,
+      authorName: user.name || "User",
+      description: "Effort logged directly on the project, not on a specific task.",
+    },
+    select,
+  });
+}
+
 export async function createTimeLogAction(
   logData: Partial<TimeLogEntry>,
   projectId?: string
@@ -4958,20 +5005,24 @@ export async function createTimeLogAction(
   const d = db as any;
 
   const rawTaskId = (logData as any).taskId || logData.taskCode;
-  // Without this, `{ id: undefined }` matches every row and the log lands on an arbitrary task.
-  if (!rawTaskId) {
-    throw new Error("Pick a task for this effort log.");
-  }
-  const task = await d.projectTask.findFirst({
-    where: { OR: [{ id: rawTaskId }, { code: rawTaskId }] },
-    select: { id: true, code: true, title: true, phaseId: true, projectId: true },
-  });
+  // A "General" (direct project) log has no task. Never query with an undefined id:
+  // `{ id: undefined }` matches every row and the log would land on an arbitrary task.
+  const isGeneralLog = !rawTaskId;
+  let task = rawTaskId
+    ? await d.projectTask.findFirst({
+        where: { OR: [{ id: rawTaskId }, { code: rawTaskId }] },
+        select: { id: true, code: true, title: true, phaseId: true, projectId: true },
+      })
+    : null;
 
   const rawProjectId = projectId || logData.projectId || (logData as any).project || task?.projectId;
-  let project = await d.project.findFirst({
-    where: { OR: [{ id: rawProjectId }, { code: rawProjectId }] },
-    select: { id: true, name: true, code: true },
-  });
+  let project = rawProjectId
+    ? await d.project.findFirst({
+        // The picker outside a project sends the project's name.
+        where: { OR: [{ id: rawProjectId }, { code: rawProjectId }, { name: rawProjectId }] },
+        select: { id: true, name: true, code: true },
+      })
+    : null;
 
   if (!project && task?.projectId) {
     project = await d.project.findUnique({
@@ -4982,6 +5033,10 @@ export async function createTimeLogAction(
 
   if (!project) {
     throw new Error("Project not found");
+  }
+  if (isGeneralLog) {
+    // ProjectTimeLog needs a task, so general logs share one "General Effort Log" task per project.
+    task = await ensureGeneralEffortTask(project, session.user);
   }
   if (!task) {
     throw new Error("Task not found");
@@ -5029,7 +5084,13 @@ export async function createTimeLogAction(
   const timePeriodStr = logData.timePeriod || "";
   const sameDayError = sameDayLogError(durationMinutes, timePeriodStr);
   if (sameDayError) throw new Error(sameDayError);
-  const description = encodeDescriptionWithTimePeriod(logData.remarks || logData.title, timePeriodStr);
+  // A general log's own title would otherwise be lost (its task is the shared general one).
+  const generalTitle = isGeneralLog && logData.title && logData.title !== GENERAL_EFFORT_TASK_TITLE ? logData.title : "";
+  const remarksText = logData.remarks && logData.remarks !== "No additional notes" ? logData.remarks : "";
+  const descriptionText = generalTitle
+    ? [generalTitle, remarksText].filter(Boolean).join(" — ")
+    : logData.remarks || logData.title;
+  const description = encodeDescriptionWithTimePeriod(descriptionText, timePeriodStr);
   const startTimePart = timePeriodStr ? timePeriodStr.split(/[-–]/)[0]?.trim() : undefined;
   const logDate = parseDateAndTimeToDate(logData.date, startTimePart);
 

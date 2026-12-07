@@ -513,7 +513,7 @@ export function NewTimeLogModal({
       };
 
       try {
-        const savedLog = await createTimeLogAction(newLogData, projectId);
+        const savedLog = await createTimeLogAction(newLogData, activeProjectId);
         if (onLogAdded) {
           onLogAdded(savedLog);
         }
