@@ -1209,7 +1209,14 @@ model ProjectTask {
   ownerId              String?
   owner                String?               @default("Unassigned")
   owners               ProjectTaskOwner[]
+  // Logged effort (sum of ProjectTimeLog durations, "hh:mm") — recalculated on every log change.
   workHours            String?               @default("00:00")
+  // Planned work hours (Zoho-style estimate). `plannedMode` null = no plan. TOTAL: plannedMinutes
+  // is the whole task, split evenly across owners; PER_DAY: plannedMinutes per owner per day of
+  // the task (start→due); PER_OWNER: each ProjectTaskOwner.plannedMinutes, plannedMinutes = their sum.
+  // Rules in src/features/projects/planned-work.ts.
+  plannedMinutes       Int?
+  plannedMode          String?
   startDate            String?               @default("--")
   dueDate              String?               @default("--")
   duration             String?               @default("2 days/hrs")
@@ -1267,6 +1274,8 @@ model ProjectTaskOwner {
   userId       String
   assignedById String?
   assignedAt   DateTime    @default(now())
+  // This owner's planned work hours when the task's plannedMode is PER_OWNER (else null).
+  plannedMinutes Int?
 
   task         ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user         User        @relation("TaskOwners", fields: [userId], references: [id], onDelete: Cascade)

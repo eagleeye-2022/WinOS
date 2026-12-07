@@ -9,6 +9,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { TaskItem, TaskStatus, WorkspaceRole, PROJECT_TASK_STATUSES, getTaskStatusBadgeClasses } from "../../types";
 import { TimerWidget } from "../timer-widget";
+import { PlannedWorkBadge, taskPlannedTotal } from "../planned-work-badge";
 import { TaskMultiOwnerSelect } from "../task-multi-owner-select";
 import { ActiveTimerProvider } from "../../context/active-timer-context";
 import {
@@ -226,7 +227,7 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
     return Array.from(map.entries()).map(([key, groupTasks]) => ({ key, label: key, tasks: groupTasks }));
   }, [displayTasks, groupMode]);
 
-  const columnCount = 7;
+  const columnCount = 8;
 
   const renderTaskRow = (task: TaskItem) => {
     const isOwner = isTaskOwner(task);
@@ -401,6 +402,10 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
           {task.workHours || "0:00"} h
         </td>
 
+        <td className="py-3.5 px-4 border-r align-middle whitespace-nowrap text-xs">
+          {task.plannedWork ? <PlannedWorkBadge task={task} /> : <span className="text-muted-foreground">--</span>}
+        </td>
+
         <td className="py-3.5 px-4 align-middle text-right" onClick={(e) => e.stopPropagation()}>
           <div className="inline-flex items-center gap-2">
             <TimerWidget
@@ -478,6 +483,9 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
                     </span>
                   </th>
                   <th className="py-3.5 px-4 border-r whitespace-nowrap">Effort Hours</th>
+                  <th className="py-3.5 px-4 border-r whitespace-nowrap" title="Logged / planned work hours">
+                    Planned Hours
+                  </th>
                   <th className="py-3.5 px-4 w-24 text-right">Action</th>
                 </tr>
               </thead>
@@ -489,6 +497,8 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
                     (sum, t) => sum + parseDurationMinutes(t.workHours),
                     0
                   );
+                  // Planned total of the tasks whose plan can be worked out (PER_DAY needs dates).
+                  const plannedMinutes = group.tasks.reduce((sum, t) => sum + (taskPlannedTotal(t) ?? 0), 0);
                   const groupProjectName =
                     groupMode !== "PROJECT" &&
                     group.tasks.length > 0 &&
@@ -517,6 +527,9 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
                           <td className="py-2 px-4 border-r" />
                           <td className="py-2 px-4 border-r font-mono text-xs text-muted-foreground font-normal">
                             {formatMinutesToHHMM(totalMinutes)}
+                          </td>
+                          <td className="py-2 px-4 border-r font-mono text-xs text-muted-foreground font-normal">
+                            {plannedMinutes > 0 ? formatMinutesToHHMM(plannedMinutes) : ""}
                           </td>
                           <td className="py-2 px-4" />
                         </tr>

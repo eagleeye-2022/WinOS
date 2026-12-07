@@ -49,6 +49,13 @@ import {
   type ScaffoldedTask,
 } from "../data/sop-templates";
 import { sopCopyCreateData } from "@/features/sop-checklists/sync";
+import {
+  describePlannedWork,
+  normalizePlannedWork,
+  plannedWorkFromRow,
+  samePlannedWork,
+  type PlannedWork,
+} from "../planned-work";
 import { recordSopEvents, type SopEventInput } from "@/features/sop-checklists/events";
 import { DEFAULT_PROJECT_PHASES } from "../data/mock-projects";
 import { joinIndustries, parseIndustries } from "../data/industries";
@@ -1951,7 +1958,7 @@ async function loadTasks(projectId: string | undefined, userMap: Map<string, str
     }),
     db.projectTaskOwner.findMany({
       where: { task: taskWhere },
-      select: { taskId: true, userId: true },
+      select: { taskId: true, userId: true, plannedMinutes: true },
     }),
     db.projectSubtask.findMany({
       where: { task: taskWhere },
@@ -1972,7 +1979,7 @@ async function loadTasks(projectId: string | undefined, userMap: Map<string, str
     author: t.authorId ? usersById.get(t.authorId) ?? null : null,
     owners: (ownersByTask.get(t.id) ?? []).flatMap((o) => {
       const user = usersById.get(o.userId);
-      return user ? [{ userId: o.userId, user }] : [];
+      return user ? [{ userId: o.userId, plannedMinutes: o.plannedMinutes, user }] : [];
     }),
     subtasks: subtasksByTask.get(t.id) ?? [],
     remarks: remarksByTask.get(t.id) ?? [],
@@ -2145,6 +2152,7 @@ async function loadTasks(projectId: string | undefined, userMap: Map<string, str
     owners: ownersDisplay.owners.length > 0 ? ownersDisplay.owners : [resolvedTaskOwner],
     ownerIds: ownersDisplay.ownerIds,
     workHours: t.workHours || "00:00",
+    plannedWork: plannedWorkFromRow(t.plannedMode, t.plannedMinutes, t.owners),
     startDate: t.startDate || "--",
     dueDate: t.dueDate || "--",
     duration: t.duration || "1 day",
@@ -2234,6 +2242,7 @@ export async function getProjectTasksAction(projectId?: string): Promise<TaskIte
     owners: ownersDisplay.owners.length > 0 ? ownersDisplay.owners : [resolvedTaskOwner],
     ownerIds: ownersDisplay.ownerIds,
     workHours: t.workHours || "00:00",
+    plannedWork: plannedWorkFromRow(t.plannedMode, t.plannedMinutes, t.owners),
     startDate: t.startDate || "--",
     dueDate: t.dueDate || "--",
     duration: t.duration || "1 day",
@@ -2366,6 +2375,7 @@ export async function getMyTasksAction(): Promise<TaskItem[]> {
     owners: ownersDisplay.owners.length > 0 ? ownersDisplay.owners : [resolvedTaskOwner],
     ownerIds: ownersDisplay.ownerIds,
     workHours: t.workHours || "00:00",
+    plannedWork: plannedWorkFromRow(t.plannedMode, t.plannedMinutes, t.owners),
     startDate: t.startDate || "--",
     dueDate: t.dueDate || "--",
     duration: t.duration || "1 day",
@@ -3035,6 +3045,82 @@ export async function updateTaskAction(
 }
 
 /**
+ * Saves a task's planned work hours (Zoho-style "Work Hours" — see ../planned-work.ts). `plan`
+ * null (or all zero) clears it. Same permission as editing any other Task Information field.
+ * PER_OWNER figures are kept only for the task's current owners; other modes clear them.
+ * Returns the plan as stored so the UI can show exactly what was saved.
+ */
+export async function updateTaskPlannedWorkAction(
+  taskId: string,
+  plan: PlannedWork | null
+): Promise<{ success: true; plannedWork: PlannedWork | null } | { success: false; error: string }> {
+  const session = await requireAuth();
+  const task = await db.projectTask.findFirst({
+    where: { OR: [{ id: taskId }, { code: taskId }] },
+    include: { project: { select: { ownerId: true } }, ...TASK_OWNERS_INCLUDE },
+  });
+  if (!task) {
+    return { success: false, error: "This task couldn't be found — reload the page and try again." };
+  }
+
+  const ownerIds = task.owners.map((o) => o.userId);
+  const ownerNames =
+    task.owners.length > 0
+      ? task.owners.map((o) => o.user.name || o.user.email)
+      : task.owner && task.owner !== "Unassigned"
+      ? [task.owner]
+      : [];
+  const hasOwnerRows = ownerNames.length > 0 || ownerIds.length > 0 || Boolean(task.ownerId);
+  const allowed = await canActOnTask(session.user, "tasks.edit", {
+    projectId: task.projectId,
+    ownerId: task.ownerId,
+    ownerIds,
+    ownerNames,
+    projectOwnerId: task.project?.ownerId,
+    unownedOwn: !hasOwnerRows && task.authorId === session.user.id,
+  });
+  if (!allowed) return { success: false, error: srijanDenied("tasks.edit") };
+
+  const parsed = normalizePlannedWork(plan, ownerIds);
+  if (!parsed.ok) return { success: false, error: parsed.error };
+  const next = parsed.plan;
+  const previous = plannedWorkFromRow(task.plannedMode, task.plannedMinutes, task.owners) ?? null;
+  if (samePlannedWork(previous, next)) return { success: true, plannedWork: next };
+
+  const actor = await db.user.findUnique({ where: { id: session.user.id }, select: { name: true, email: true } });
+  const actorName = actor?.name || session.user.name || actor?.email || "Team Member";
+
+  await db.$transaction([
+    db.projectTask.update({
+      where: { id: task.id },
+      data: {
+        plannedMode: next?.mode ?? null,
+        plannedMinutes: next?.minutes ?? null,
+        lastActivityDate: new Date(),
+      },
+    }),
+    // Clear every owner's figure, then set the PER_OWNER ones.
+    db.projectTaskOwner.updateMany({ where: { taskId: task.id }, data: { plannedMinutes: null } }),
+    ...(next?.mode === "PER_OWNER"
+      ? Object.entries(next.ownerMinutes).map(([userId, minutes]) =>
+          db.projectTaskOwner.updateMany({ where: { taskId: task.id, userId }, data: { plannedMinutes: minutes } })
+        )
+      : []),
+    db.projectTaskActivity.create({
+      data: {
+        userName: actorName,
+        userId: session.user.id,
+        userInitials: toInitials(actorName),
+        actionText: `changed planned work hours from "${describePlannedWork(previous)}" to "${describePlannedWork(next)}"`,
+        taskId: task.id,
+      },
+    }),
+  ]);
+
+  return { success: true, plannedWork: next };
+}
+
+/**
  * "Duplicate task" (board ⋮ menu): copies a task — title "(Copy)", description, owners, priority,
  * dates, tags, task list, billing… — and its subtasks (any depth), as new Open tasks. Time logs,
  * comments, activity, attachments and timers are NOT copied. Same permission as editing a task.
@@ -3046,7 +3132,7 @@ export async function duplicateTaskAction(
   const original = await db.projectTask.findFirst({
     where: { OR: [{ id: taskId }, { code: taskId }] },
     include: {
-      owners: { select: { userId: true } },
+      owners: { select: { userId: true, plannedMinutes: true } },
       project: { select: { id: true, code: true, projectCategory: true } },
     },
   });
@@ -3116,6 +3202,8 @@ export async function duplicateTaskAction(
         ownerId: src.ownerId,
         owner: src.owner,
         workHours: "00:00", // no time logs are copied
+        plannedMinutes: src.plannedMinutes, // the plan is copied (per-owner figures below)
+        plannedMode: src.plannedMode,
         startDate: src.startDate,
         dueDate: src.dueDate,
         duration: src.duration,
@@ -3135,7 +3223,12 @@ export async function duplicateTaskAction(
     });
     if (src.owners.length > 0) {
       await db.projectTaskOwner.createMany({
-        data: src.owners.map((o) => ({ taskId: created.id, userId: o.userId, assignedById: session.user.id })),
+        data: src.owners.map((o) => ({
+          taskId: created.id,
+          userId: o.userId,
+          assignedById: session.user.id,
+          plannedMinutes: o.plannedMinutes,
+        })),
         skipDuplicates: true,
       });
     }
@@ -3151,7 +3244,7 @@ export async function duplicateTaskAction(
     // Subtasks, oldest first (any depth).
     const children = await db.projectTask.findMany({
       where: { parentTaskId: src.id },
-      include: { owners: { select: { userId: true } } },
+      include: { owners: { select: { userId: true, plannedMinutes: true } } },
       orderBy: { createdAt: "asc" },
     });
     for (const child of children) await copy(child, created.id, created.code, false);
