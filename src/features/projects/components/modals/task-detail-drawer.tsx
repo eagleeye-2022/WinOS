@@ -39,8 +39,9 @@ import { TaskMultiOwnerSelect } from "../task-multi-owner-select";
 import {
   getOwnersAndTeamsAction,
   getCurrentUserContextAction,
-  getMyProjectUserProjectIdsAction,
 } from "../../actions/project-actions";
+import { isOwnTaskItem, srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 
 interface TaskDetailDrawerProps {
@@ -118,50 +119,25 @@ export function TaskDetailDrawer({
     });
   }, []);
 
-  // Projects the current user is a project user of — any project user can edit and (re)assign
-  // every task in that project, not only its owner.
-  const [myProjectIds, setMyProjectIds] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    getMyProjectUserProjectIdsAction()
-      .then((ids) => setMyProjectIds(new Set(ids)))
-      .catch(() => {});
-  }, []);
+  // Srijan permissions (matrix) — which projects the user is part of / owns, and what they may do.
+  const srijanAccess = useSrijanAccess();
 
-  /** "Can act on this task": owner, ADMIN, or a user of the task's project. */
+  /** "Can act on this task": Srijan "Edit tasks & subtasks" — by default managers, users of the
+   *  task's project, the task's own owners, and anyone claiming a still-unowned task. */
   const isOwner = React.useMemo(() => {
     if (!currentUser || !task) return false;
-    if (currentUser.role === "ADMIN") return true;
-    if (task.projectId && myProjectIds.has(task.projectId)) return true;
-
-    const uId = currentUser.id.toLowerCase();
-    const uName = currentUser.name.trim().toLowerCase();
-    const uEmail = currentUser.email.trim().toLowerCase();
-
-    if (task.ownerIds && task.ownerIds.includes(currentUser.id)) return true;
-    if (task.ownerId && task.ownerId.toLowerCase() === uId) return true;
-
     const ownerNames =
       task.owners && task.owners.length > 0
         ? task.owners
         : task.owner && task.owner !== "Unassigned"
         ? task.owner.split(",").map((s) => s.trim()).filter(Boolean)
         : [];
-
     const isUnowned = ownerNames.length === 0 && !task.ownerId && (!task.ownerIds || task.ownerIds.length === 0);
-    if (isUnowned) return true;
-
-    return ownerNames.some((raw) => {
-      const o = raw.trim().toLowerCase();
-      if (!o || o === "unassigned") return false;
-      return (
-        o === uId ||
-        o === uName ||
-        o === uEmail ||
-        (uName.length > 2 && o.includes(uName)) ||
-        (o.length > 2 && uName.includes(o))
-      );
+    return srijanAllows(srijanAccess, "tasks.edit", {
+      projectId: task.projectId,
+      isOwn: isUnowned || isOwnTaskItem(task, currentUser),
     });
-  }, [currentUser, task, myProjectIds]);
+  }, [currentUser, task, srijanAccess]);
 
   useEffect(() => {
     const pCode = (task as { projectId?: string } | null)?.projectId || (task?.code ? task.code.split("-T")[0] : undefined);

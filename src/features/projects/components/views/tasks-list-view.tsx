@@ -14,10 +14,11 @@ import { TaskMultiOwnerSelect } from "../task-multi-owner-select";
 import { ActiveTimerProvider } from "../../context/active-timer-context";
 import {
   getCurrentUserContextAction,
-  getMyProjectUserProjectIdsAction,
   updateTaskAction,
   deleteTaskAction,
 } from "../../actions/project-actions";
+import { canRunTimerOn, isOwnTaskItem, srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { getAllUserOptionsAction } from "@/features/users/actions/user-actions";
 import { parseDurationMinutes, formatMinutesToHHMM } from "../../utils/time-helpers";
 import { useConfirm } from "@/components/shared/confirm-dialog";
@@ -62,57 +63,20 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
 
   const displayTasks = useMemo(() => (tasks || []).filter((t) => !t.parentTaskId), [tasks]);
 
-  // Projects the current user is a project user of — any project user can run the timer on,
-  // edit and (re)assign every task in that project, not only the task's owner.
-  const [myProjectIds, setMyProjectIds] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    getMyProjectUserProjectIdsAction()
-      .then((ids) => setMyProjectIds(new Set(ids)))
-      .catch(() => {});
-  }, []);
+  // Srijan permissions (matrix) — which projects the user is part of / owns, and what they may do.
+  const srijanAccess = useSrijanAccess();
 
-  /** "Can act on this task": owner, ADMIN, or a user of the task's project. */
+  /** "Can act on this task": Srijan "Edit tasks & subtasks" — by default managers, users of the
+   *  task's project and the task's own owners. */
   const isTaskOwner = useCallback(
     (task: TaskItem): boolean => {
       if (!currentUser) return false;
-      if (currentUser.role === "ADMIN") return true;
-      if (task.projectId && myProjectIds.has(task.projectId)) return true;
-
-      const uId = currentUser.id.toLowerCase();
-      const uName = currentUser.name.trim().toLowerCase();
-      const uEmail = currentUser.email.trim().toLowerCase();
-
-      if (task.ownerIds && task.ownerIds.length > 0 && task.ownerIds.includes(currentUser.id)) {
-        return true;
-      }
-      if (task.ownerId && task.ownerId.toLowerCase() === uId) {
-        return true;
-      }
-
-      const ownerNames =
-        task.owners && task.owners.length > 0
-          ? task.owners
-          : task.owner && task.owner !== "Unassigned"
-          ? task.owner.split(",").map((s) => s.trim()).filter(Boolean)
-          : [];
-
-      if (ownerNames.length === 0) {
-        return false;
-      }
-
-      return ownerNames.some((raw) => {
-        const o = raw.trim().toLowerCase();
-        if (!o || o === "unassigned") return false;
-        return (
-          o === uId ||
-          o === uName ||
-          o === uEmail ||
-          (uName.length > 2 && o.includes(uName)) ||
-          (o.length > 2 && uName.includes(o))
-        );
+      return srijanAllows(srijanAccess, "tasks.edit", {
+        projectId: task.projectId,
+        isOwn: isOwnTaskItem(task, currentUser),
       });
     },
-    [currentUser, myProjectIds]
+    [currentUser, srijanAccess]
   );
 
   const handleOpenTask = (task: TaskItem) => {
@@ -231,6 +195,10 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
 
   const renderTaskRow = (task: TaskItem) => {
     const isOwner = isTaskOwner(task);
+    const canDelete = srijanAllows(srijanAccess, "tasks.delete", {
+      projectId: task.projectId,
+      isOwn: isOwnTaskItem(task, currentUser),
+    });
     const statusUpper = (task.status || "OPEN").toUpperCase();
     const isClosed = statusUpper === "CLOSED" || statusUpper === "DONE";
     const isInProgress = statusUpper === "IN PROGRESS" || statusUpper === "IN_PROGRESS";
@@ -413,20 +381,16 @@ export function TasksListView({ tasks, onUpdateTask }: TasksListViewProps) {
               taskCode={task.code}
               taskId={task.id}
               projectId={task.projectId}
-              canStart={isOwner}
+              canStart={canRunTimerOn(srijanAccess, task.projectId, isOwnTaskItem(task, currentUser))}
               disabledReason={"You're not a user of this project, so you can't start this timer"}
               onSaveLog={() => router.refresh()}
             />
             <button
               type="button"
               onClick={(e) => handleDeleteTask(e, task)}
-              disabled={!isOwner}
+              disabled={!canDelete}
               className="p-1.5 rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
-              title={
-                isOwner
-                  ? "Delete task"
-                  : "Only users of this project can delete this task"
-              }
+              title={canDelete ? "Delete task" : "You don't have permission to delete this task"}
             >
               <Trash2 size={14} />
             </button>

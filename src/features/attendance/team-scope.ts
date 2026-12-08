@@ -1,11 +1,18 @@
-// Who a manager is responsible for in Pulse (team attendance, team leave, approvals).
+// Whose Pulse records someone may see / act on (team attendance, team leave, approvals, profiles).
 // Server-only (not a "use server" module) — imported by the attendance / leave queries and actions.
 //
-// Rule: every manager (role MANAGER, or profileRole MANAGER / ADMIN / PORTAL_OWNER) manages every
-// employee except themselves. Leave steps routed to a Department Head or HR Admin keep their own
-// rules (see leave/approval-flow.ts).
+// Rule: the Pulse permission matrix (Settings → Profile Access → Pulse; pulse-permissions/catalog.ts).
+// Each check names a permission; its level for the viewer decides the reach:
+//   All  → everyone          Team → themselves + their reporting tree (managedIdsFrom)
+//   Self → only themselves   Not allowed → nobody
+// The defaults give every manager "All" and everyone else "Self" / "Not allowed", which is how Pulse
+// worked before the matrix. Leave steps routed to a Department Head or HR Admin keep their own rules
+// (see leave/approval-flow.ts).
 
-import { canManageAttendance } from "./utils";
+import { cache } from "react";
+import { db } from "@/lib/db";
+import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
+import { pulseLevel } from "@/features/pulse-permissions/server";
 
 export interface Viewer {
   id: string;
@@ -61,16 +68,36 @@ export function managedIdsFrom(viewerId: string, org: OrgRow[], includeUnassigne
   return managed;
 }
 
+/** Active people and their reporting managers, once per request. */
+const loadOrg = cache(async () => {
+  const users = await db.user.findMany({
+    where: { isActive: true },
+    select: { id: true, reportingToId: true, secondaryReportingToId: true, profileRole: true },
+  });
+  const hasAdmin = users.some((u) => ADMIN_PROFILE_ROLES.has(u.profileRole ?? ""));
+  return { users, hasAdmin };
+});
+
+/** A "Team" reach: the viewer and everyone in their reporting tree. Once per request per viewer. */
+const teamIdsOf = cache(async (viewerId: string): Promise<Set<string>> => {
+  const { users, hasAdmin } = await loadOrg();
+  const ids = managedIdsFrom(viewerId, users, !hasAdmin);
+  ids.add(viewerId);
+  return ids;
+});
+
 /**
- * Ids of the people `viewer` manages, or null for "everyone".
- * Every manager manages everyone (product decision, Nov 2026: any manager can see, approve and raise
- * requests for any team member — not just their reporting tree). Non-managers manage nobody.
- * Nobody manages themselves: canManageUser refuses the viewer's own id, so a manager's own
- * requests still go to someone else. `managedIdsFrom` keeps the reporting-tree rule if it's needed again.
+ * Ids of the people whose records `viewer` reaches for `key`, or null for "everyone".
+ * Self → just the viewer; Not allowed → nobody (an empty set).
  */
-export async function managedUserIds(viewer: Viewer): Promise<Set<string> | null> {
-  if (!canManageAttendance(viewer)) return new Set();
-  return null;
+export async function managedUserIds(viewer: Viewer, key: PulsePermissionKey): Promise<Set<string> | null> {
+  const level = await pulseLevel(viewer, key);
+  switch (level) {
+    case "ALL": return null;
+    case "TEAM": return teamIdsOf(viewer.id);
+    case "OWN": return new Set([viewer.id]);
+    default: return new Set();
+  }
 }
 
 /** True when a reviewer would be approving / rejecting / adjusting their own record. */
@@ -78,18 +105,17 @@ export function isSelfAction(viewer: Viewer, targetUserId: string): boolean {
   return viewer.id === targetUserId;
 }
 
-/** Prisma `where` fragment limiting rows to the people the viewer manages. */
+/** Prisma `where` fragment limiting rows to the people the viewer reaches. */
 export function scopeWhere(ids: Set<string> | null, field = "userId") {
   return ids === null ? {} : { [field]: { in: [...ids] } };
 }
 
 /**
- * Whether `viewer` may view / act on `targetUserId`'s Pulse records. True for the viewer's own id when
- * they're a manager, so approve / reject / adjust gates must also call `isSelfAction` — nobody approves
- * their own request.
+ * Whether `viewer` may do `key` on `targetUserId`'s Pulse records. Can be true for the viewer's own
+ * id (levels All / Team / Self include themselves), so approve / reject gates that must never be
+ * self-served also call `isSelfAction`.
  */
-export async function canManageUser(viewer: Viewer, targetUserId: string): Promise<boolean> {
-  if (!canManageAttendance(viewer)) return false;
-  const ids = await managedUserIds(viewer);
+export async function canManageUser(viewer: Viewer, targetUserId: string, key: PulsePermissionKey): Promise<boolean> {
+  const ids = await managedUserIds(viewer, key);
   return ids === null || ids.has(targetUserId);
 }

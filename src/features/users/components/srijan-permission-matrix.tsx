@@ -21,8 +21,13 @@ import {
   type SrijanMatrix,
 } from "@/features/projects/permissions/catalog";
 import { updateSrijanPermissionAction } from "@/features/projects/actions/srijan-permission-actions";
+import { resetSrijanAccess } from "@/features/projects/permissions/use-srijan-access";
 
 const ROWS = SRIJAN_PERMISSIONS as readonly PermissionRow[];
+
+// Project Owner column hidden for now (its defaults still apply). To bring it back, use COLUMNS here.
+// const VISIBLE_COLUMNS = COLUMNS;
+const VISIBLE_COLUMNS = COLUMNS.filter((c) => c.key !== "OWNER");
 
 const COLUMN_ICON: Record<Column, typeof User> = { MANAGER: UserCog, OWNER: Crown, MEMBER: User };
 const COLUMN_TONE: Record<Column, string> = {
@@ -45,11 +50,11 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
   }
 
   function exportCsv() {
-    const head = ["Section", "Permission", ...COLUMNS.map((c) => c.label)];
+    const head = ["Section", "Permission", ...VISIBLE_COLUMNS.map((c) => c.label)];
     const lines = ROWS.map((row) => [
       SECTIONS.find((s) => s.key === row.section)?.label ?? row.section,
       row.label,
-      ...COLUMNS.map((c) => {
+      ...VISIBLE_COLUMNS.map((c) => {
         const level = matrix[row.key]?.[c.key];
         return level ? labelFor(c.key, level) : "—";
       }),
@@ -69,7 +74,8 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
         <div>
           <h2 className="text-xl font-bold text-foreground">Srijan Permissions</h2>
           <p className="text-sm text-muted-foreground">
-            Manage what each role can see and do in Srijan. Project Owner applies only inside the projects a person owns.
+            Manage what each role can see and do in Srijan.
+            {/* Project Owner applies only inside the projects a person owns. */}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={exportCsv}>
@@ -82,7 +88,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
           <thead>
             <tr className="border-b bg-muted/40">
               <th className="w-[34%] px-4 py-3 text-left font-semibold text-foreground">Permissions</th>
-              {COLUMNS.map((c) => {
+              {VISIBLE_COLUMNS.map((c) => {
                 const Icon = COLUMN_ICON[c.key];
                 return (
                   <th key={c.key} title={c.hint} className="border-l px-4 py-3 text-center font-semibold">
@@ -101,7 +107,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
               return (
                 <Fragment key={section.key}>
                   <tr className="border-b bg-muted/20">
-                    <td colSpan={COLUMNS.length + 1} className="px-2 py-2">
+                    <td colSpan={VISIBLE_COLUMNS.length + 1} className="px-2 py-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -126,7 +132,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
                           <div className="text-foreground">{row.label}</div>
                           {row.hint && <div className="text-xs text-muted-foreground">{row.hint}</div>}
                         </td>
-                        {COLUMNS.map((c) => (
+                        {VISIBLE_COLUMNS.map((c) => (
                           <td key={c.key} className="border-l px-4 py-2.5">
                             <PermissionCell
                               row={row}
@@ -182,6 +188,7 @@ function PermissionCell({
     if (next !== "NONE") setLastOn(next);
     startTransition(async () => {
       const res = await updateSrijanPermissionAction(row.key, column, next);
+      resetSrijanAccess();
       if (!res.success) {
         onSaved(prev);
         toast.error(res.error);

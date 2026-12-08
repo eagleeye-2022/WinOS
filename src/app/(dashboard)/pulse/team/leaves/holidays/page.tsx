@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { TeamLeaveWorkspace } from "@/features/leave/components/team-leave-workspace";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { requirePulsePage } from "@/features/attendance/page-guards";
+import { pulseLevels } from "@/features/pulse-permissions/server";
 
 export const metadata: Metadata = {
   title: "Holidays | WinOS",
@@ -8,6 +9,6 @@ export const metadata: Metadata = {
 };
 
 export default async function TeamLeaveHolidaysPage() {
-  await requirePulseManagerPage();
-  return <TeamLeaveWorkspace initialTab="holidays" />;
+  const viewer = await requirePulsePage("leave.view");
+  return <TeamLeaveWorkspace initialTab="holidays" access={await pulseLevels(viewer)} />;
 }

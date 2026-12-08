@@ -5,7 +5,6 @@ import { db } from "@/lib/db";
 import { saveUploadFile } from "@/lib/upload-storage";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { canManageAttendance } from "@/features/attendance/utils";
 import { canManageUser, managedUserIds } from "@/features/attendance/team-scope";
 
 export interface RTDDocument {
@@ -53,7 +52,8 @@ async function requireViewer() {
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export async function getRtdDocumentsAction(_currentUserId?: string, _isManager?: boolean): Promise<RTDDocument[]> {
   const viewer = await requireViewer();
-  const scope = canManageAttendance(viewer) ? await managedUserIds(viewer) : new Set<string>();
+  // Their own, plus whoever "RTD & ICA of someone else" reaches for them.
+  const scope = await managedUserIds(viewer, "people.documents");
 
   const dbDocs = await db.roleTaskDocument.findMany({
     where: scope === null ? {} : { userId: { in: [viewer.id, ...scope] } },
@@ -101,7 +101,7 @@ export async function getRtdDocumentsAction(_currentUserId?: string, _isManager?
 export async function uploadRtdFileAction(userId: string, formData: FormData): Promise<string> {
   // Upload for yourself, or (managers) for someone in your team.
   const viewer = await requireViewer();
-  if (userId !== viewer.id && !(await canManageUser(viewer, userId))) throw new Error("Forbidden");
+  if (userId !== viewer.id && !(await canManageUser(viewer, userId, "people.documents"))) throw new Error("Forbidden");
   const file = formData.get("file") as File;
   if (!file) throw new Error("No file uploaded");
 
@@ -146,7 +146,7 @@ export async function saveRtdManagerNotesAction(docId: string, managerNotes: str
   const viewer = await requireViewer();
   const doc = await db.roleTaskDocument.findUnique({ where: { id: docId }, select: { userId: true } });
   if (!doc) throw new Error("Document not found");
-  if (!(await canManageUser(viewer, doc.userId))) throw new Error("Forbidden");
+  if (!(await canManageUser(viewer, doc.userId, "people.documents"))) throw new Error("Forbidden");
   await db.roleTaskDocument.update({
     where: { id: docId },
     data: { managerNotes },

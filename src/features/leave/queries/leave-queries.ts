@@ -18,7 +18,8 @@ import {
 } from "@/features/attendance/utils";
 import { accruedAllocation, checkEligibility, compareLeaveTypes } from "../leave-rules";
 import { effectiveAvailable } from "../balance";
-import { canManageAttendance } from "@/features/attendance/utils";
+import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
+import { pulseReaches } from "@/features/pulse-permissions/server";
 import { canManageUser, managedUserIds, scopeWhere } from "@/features/attendance/team-scope";
 import { approverIdsFor, loadRequester, type ApproverRole } from "../approval-flow";
 import { loadOffDays } from "../sandwich-server";
@@ -33,13 +34,16 @@ async function currentViewer(userId: string) {
   return user?.isActive ? user : null;
 }
 
-/** Manager-only reads: the viewer plus the people they're responsible for (null = everyone). */
-async function requireLeaveManager() {
+/**
+ * Team reads: the viewer plus the people `key` reaches for them (null = everyone). Refused unless the
+ * Pulse matrix gives them Team or All for it.
+ */
+async function requireLeaveManager(key: PulsePermissionKey = "leave.view") {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
   const viewer = await currentViewer(session.user.id);
-  if (!viewer || !canManageAttendance(viewer)) throw new Error("Forbidden");
-  return { viewer, scope: await managedUserIds(viewer) };
+  if (!viewer || !(await pulseReaches(viewer, key))) throw new Error("Forbidden");
+  return { viewer, scope: await managedUserIds(viewer, key) };
 }
 
 /**
@@ -178,16 +182,24 @@ export interface FormattedCompensatoryRequest {
 
 // ── 1. GET TRACKER DATA FOR LOGGED-IN USER ───────────────────────────────────
 
+/** Which Pulse permission a people picker lists for (whitelisted — the browser picks one). */
+const PICKER_KEYS = ["leave.applyFor", "leave.view", "attendance.view"] as const satisfies readonly PulsePermissionKey[];
+export type PeoplePickerPurpose = (typeof PICKER_KEYS)[number];
+
 /**
- * People the signed-in user can apply leave for besides themselves: everyone they manage (managers),
- * nobody otherwise. Internal staff only, sorted by name.
+ * People besides themselves the signed-in user may pick: for applying leave on their behalf
+ * (default), or for switching between members on a member's Leave / Attendance page. Whoever the
+ * Pulse matrix reaches for that permission; nobody without Team / All. Internal staff only, by name.
  */
-export async function getLeaveApplicantOptionsAction(): Promise<{ id: string; name: string }[]> {
+export async function getLeaveApplicantOptionsAction(
+  purpose: PeoplePickerPurpose = "leave.applyFor"
+): Promise<{ id: string; name: string }[]> {
   const session = await auth();
   if (!session?.user?.id) return [];
+  const key: PeoplePickerPurpose = (PICKER_KEYS as readonly string[]).includes(purpose) ? purpose : "leave.applyFor";
   const viewer = await currentViewer(session.user.id);
-  if (!viewer || !canManageAttendance(viewer)) return [];
-  const scope = await managedUserIds(viewer);
+  if (!viewer || !(await pulseReaches(viewer, key))) return [];
+  const scope = await managedUserIds(viewer, key);
   const users = await db.user.findMany({
     where: {
       isActive: true,
@@ -201,14 +213,20 @@ export async function getLeaveApplicantOptionsAction(): Promise<{ id: string; na
   return users.map((u) => ({ id: u.id, name: u.name || u.email }));
 }
 
-/** `forUserId` (managers only): another employee's balances and requests, to apply leave on their behalf. */
+/**
+ * `forUserId`: another employee's balances and requests — on their Leave page ("View leave") or to
+ * apply leave on their behalf ("Apply leave for someone else").
+ */
 export async function getMyLeaveTrackerDataAction(year = istYear(), forUserId?: string) {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
   let userId = session.user.id;
   if (forUserId && forUserId !== userId) {
     const viewer = await currentViewer(userId);
-    if (!viewer || !(await canManageUser(viewer, forUserId))) throw new Error("Forbidden");
+    const allowed =
+      viewer &&
+      ((await canManageUser(viewer, forUserId, "leave.view")) || (await canManageUser(viewer, forUserId, "leave.applyFor")));
+    if (!allowed) throw new Error("Forbidden");
     userId = forUserId;
   }
 
@@ -462,11 +480,17 @@ export async function getMyLeaveTrackerDataAction(year = istYear(), forUserId?: 
 
   // A manager may review someone else's requests here (applying on their behalf) — never their own.
   const signedIn = await currentViewer(session.user.id);
+  const [canReview, canApproveOwn] = signedIn
+    ? await Promise.all([
+        userId !== signedIn.id ? canManageUser(signedIn, userId, "leave.approve") : Promise.resolve(false),
+        canManageUser(signedIn, signedIn.id, "leave.approve"),
+      ])
+    : [false, false];
   return {
     currentUserId: userId,
-    canReview: canManageAttendance(signedIn) && userId !== session.user.id,
-    /** The signed-in person is a manager — managers may approve their own pending leave. */
-    isManager: canManageAttendance(signedIn),
+    canReview,
+    /** The signed-in person may approve their own pending leave ("Approve & reject leave" at Team / All). */
+    isManager: canApproveOwn,
     balances,
     requests: formattedRequests,
     compensatoryRequests: formattedCompRequests,
@@ -496,7 +520,7 @@ export async function getMyLeaveTrackerDataAction(year = istYear(), forUserId?: 
  */
 export async function getEmployeeLeavePolicyAction(userId: string) {
   const { viewer } = await requireLeaveManager();
-  if (userId !== viewer.id && !(await canManageUser(viewer, userId))) throw new Error("Forbidden");
+  if (userId !== viewer.id && !(await canManageUser(viewer, userId, "leave.view"))) throw new Error("Forbidden");
 
   const todayKey = istDateKey();
   const [facts, types] = await Promise.all([
@@ -719,8 +743,9 @@ export async function getCompensatoryRequestByIdAction(requestId: string) {
   // Managers review other people's comp-offs; everyone sees their own read-only (no self-approval).
   const own = c.userId === session.user.id;
   const viewer = own ? null : await currentViewer(session.user.id);
-  const canReview = Boolean(viewer && (await canManageUser(viewer, c.userId)));
-  if (!own && !canReview) return null;
+  const canReview = Boolean(viewer && (await canManageUser(viewer, c.userId, "leave.compoff")));
+  const canSee = canReview || Boolean(viewer && (await canManageUser(viewer, c.userId, "leave.view")));
+  if (!own && !canSee) return null;
 
   // Calendar dates are stored as UTC midnight; timestamps are shown in IST.
   const day = formatDayDate;
@@ -888,7 +913,7 @@ export async function getHolidaysAction(year = Number(istDateKey().slice(0, 4)))
 // ── 6. GET EMPLOYEES FOR BALANCE ADJUSTMENT ──────────────────────────────────
 
 export async function getEmployeesForAdjustmentAction() {
-  const { scope } = await requireLeaveManager();
+  const { scope } = await requireLeaveManager("leave.adjust");
   const todayKey = istDateKey();
   const year = Number(todayKey.slice(0, 4));
   const [users, allLeaveTypes] = await Promise.all([
@@ -1001,10 +1026,14 @@ export async function getLeaveRequestByIdAction(requestId: string) {
   });
 
   if (!request) return null;
-  // Only the requester, or a manager responsible for them, may open a request.
+  // Only the requester, or someone who may see (or approve) their leave, may open a request.
   if (request.userId !== session.user.id) {
     const viewer = await currentViewer(session.user.id);
-    if (!viewer || !(await canManageUser(viewer, request.userId))) return null;
+    const allowed =
+      viewer &&
+      ((await canManageUser(viewer, request.userId, "leave.view")) ||
+        (await canManageUser(viewer, request.userId, "leave.approve")));
+    if (!allowed) return null;
   }
 
   const fromStr = formatDayDate(request.fromDate);

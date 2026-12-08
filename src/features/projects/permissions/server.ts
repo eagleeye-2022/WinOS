@@ -32,6 +32,7 @@ import {
   type SrijanPermissionKey,
   type Tier,
 } from "./catalog";
+import type { SrijanAccess } from "./client";
 
 const MANAGER_TIER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "PROJECT_MANAGER", "MANAGER"]);
 
@@ -153,6 +154,38 @@ export async function srijanCan(userId: string, key: SrijanPermissionKey, check:
     inProject: facts?.isUser,
     ownsProject: Boolean(facts && facts.ownerId === userId),
   });
+}
+
+/**
+ * What the browser needs to show / hide Srijan controls with the same rules (see client.ts): the
+ * tier, the matrix, and the projects (ids and codes) the user is a user / owner of. Clients get
+ * the default matrix as members — their own read-only rules are applied by the server.
+ */
+export async function buildSrijanAccess(userId: string): Promise<SrijanAccess | null> {
+  const actor = await loadSrijanActor(userId);
+  if (!actor) return null;
+  const [matrix, projects] = await Promise.all([
+    actor.isClient ? Promise.resolve(defaultMatrix()) : loadSrijanMatrix(),
+    db.project.findMany({
+      where: {
+        OR: [
+          { ownerId: userId },
+          { createdByUserId: userId },
+          { members: { some: { userId } } },
+          { roleAssignments: { some: { userId } } },
+        ],
+      },
+      select: { id: true, code: true, ownerId: true },
+    }),
+  ]);
+  const keys = (p: { id: string; code: string | null }) => (p.code ? [p.id, p.code] : [p.id]);
+  return {
+    userId,
+    tier: actor.isClient ? "MEMBER" : actor.tier,
+    matrix,
+    projectIds: projects.flatMap(keys),
+    ownedProjectIds: projects.filter((p) => p.ownerId === userId).flatMap(keys),
+  };
 }
 
 /** Message for a refused action, e.g. "You don't have permission to delete projects." */

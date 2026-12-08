@@ -57,6 +57,8 @@ import {
   updateProjectStatusAction,
   ProjectAssigneeField,
 } from "../../actions/project-actions";
+import { srijanAllows, srijanAllowsSomewhere } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { generateAIClientStatusReport, ClientStatusReport } from "../../manager/ai-project-assistant";
 import { Sparkles, Bot, AlertTriangle } from "lucide-react";
 import { DEFAULT_PROJECT_TEMPLATES } from "../../data/sop-templates";
@@ -520,7 +522,16 @@ export function AllProjectsTableView({
     fetchMembers();
   }, []);
 
-  const canEditAssignments = userRole !== "TEAM_MEMBER";
+  // Srijan permission matrix: "Edit project settings" (projects.admin — details, status, dates,
+  // role assignees) per project; the checkbox column and bulk toolbar show when it's allowed in any.
+  const srijanAccess = useSrijanAccess();
+  const canAdminProject = (projectId: string) =>
+    srijanAllows(srijanAccess, "projects.admin", { projectId });
+  const canDeleteProject = (projectId: string) =>
+    srijanAllows(srijanAccess, "projects.delete", { projectId });
+  const canCreateProjects = srijanAllows(srijanAccess, "projects.create");
+  const canManageTemplates = srijanAllows(srijanAccess, "workspace.settings");
+  const canEditAssignments = srijanAllowsSomewhere(srijanAccess, "projects.admin");
   /** Left offset of the pinned Project Name column. The checkbox and Project ID columns are not
    *  pinned (they scroll away), so Project Name pins to the very left edge once it reaches it. */
   const stickyLeftOffset = 0;
@@ -599,7 +610,7 @@ export function AllProjectsTableView({
     allowed: PROJECT_CATEGORIES,
   });
   // Project Template: managers only (team members and clients never see the tab).
-  const canViewTemplates = userRole === "ADMIN";
+  const canViewTemplates = userRole === "ADMIN" || canManageTemplates;
   const requestedCategoryTab = categoryParam === "TEMPLATES" && !canViewTemplates ? "DIGITAL" : categoryParam;
   const [customTemplates, setCustomTemplates] = useState<ProjectTemplate[]>([]);
   const [templatesStatus, setTemplatesStatus] = useState<"LOADING" | "LOADED" | "FAILED">("LOADING");
@@ -726,7 +737,7 @@ export function AllProjectsTableView({
 
   /** "Change Status" section of a row's 3-dots menu — manager-only, same gate as Edit/Delete. */
   const renderStatusMenuItems = (project: Project) => {
-    if (!canEditAssignments) return null;
+    if (!canAdminProject(project.id)) return null;
     const current = (project.status || "").toUpperCase();
     return (
       <>
@@ -779,7 +790,7 @@ export function AllProjectsTableView({
       >
         <History size={12} /> View Timeline
       </button>
-      {canEditAssignments && (
+      {canAdminProject(project.id) && (
         <button
           type="button"
           onClick={() => {
@@ -792,7 +803,7 @@ export function AllProjectsTableView({
         </button>
       )}
       {renderStatusMenuItems(project)}
-      {canEditAssignments && (
+      {canDeleteProject(project.id) && (
         <button
           type="button"
           onClick={async () => {
@@ -1265,7 +1276,7 @@ export function AllProjectsTableView({
       <td className="border-r p-0 overflow-hidden">
         <StatusCell
           project={project}
-          editable={canEditAssignments}
+          editable={canAdminProject(project.id)}
           onUpdated={(patch) => patchProject(project.id, patch)}
         />
       </td>
@@ -1365,6 +1376,16 @@ export function AllProjectsTableView({
                 >
                   <Settings size={16} />
                 </button>
+                {/* Members only when the matrix grants "Create projects". */}
+                {canCreateProjects && categoryTab !== "TEMPLATES" && (
+                  <button
+                    type="button"
+                    onClick={onOpenAddModal}
+                    className="flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors"
+                  >
+                    <Plus size={16} /> Add New Project
+                  </button>
+                )}
               </>
             ) : (
               /* Admin Mode Header Actions */
@@ -1387,7 +1408,8 @@ export function AllProjectsTableView({
                 <Settings size={18} />
               </button> */}
 
-                {categoryTab !== "TEMPLATES" && (
+                {categoryTab !== "TEMPLATES" &&
+                  (activeTab === "TEMPLATES" ? canManageTemplates : canCreateProjects) && (
                   <button
                     type="button"
                     onClick={activeTab === "TEMPLATES" ? onOpenTemplatesModal : onOpenAddModal}
@@ -1510,7 +1532,7 @@ export function AllProjectsTableView({
           customTemplates={customTemplates}
           onCustomTemplatesChange={setCustomTemplates}
           // Without the saved templates, an edit would be built on (and overwrite with) the originals.
-          canManage={canEditAssignments && templatesStatus === "LOADED"}
+          canManage={canManageTemplates && templatesStatus === "LOADED"}
           isLoading={templatesStatus === "LOADING"}
           loadFailed={templatesStatus === "FAILED"}
         />
@@ -1822,10 +1844,15 @@ export function AllProjectsTableView({
                   >
                     <input
                       type="checkbox"
-                      checked={filteredProjects.length > 0 && filteredProjects.every((p) => selectedProjectIds.has(p.id))}
+                      checked={
+                        filteredProjects.some((p) => canAdminProject(p.id)) &&
+                        filteredProjects.filter((p) => canAdminProject(p.id)).every((p) => selectedProjectIds.has(p.id))
+                      }
                       onChange={(e) => {
                         setSelectedProjectIds(
-                          e.target.checked ? new Set(filteredProjects.map((p) => p.id)) : new Set()
+                          e.target.checked
+                            ? new Set(filteredProjects.filter((p) => canAdminProject(p.id)).map((p) => p.id))
+                            : new Set()
                         );
                       }}
                       className="cursor-pointer"
@@ -1901,12 +1928,14 @@ export function AllProjectsTableView({
                           className="py-3 px-3 border-r text-center"
                           style={{ width: CHECKBOX_COL_WIDTH, minWidth: CHECKBOX_COL_WIDTH, maxWidth: CHECKBOX_COL_WIDTH }}
                         >
-                          <input
-                            type="checkbox"
-                            checked={selectedProjectIds.has(project.id)}
-                            onChange={() => toggleProjectSelected(project.id)}
-                            className="cursor-pointer"
-                          />
+                          {canAdminProject(project.id) && (
+                            <input
+                              type="checkbox"
+                              checked={selectedProjectIds.has(project.id)}
+                              onChange={() => toggleProjectSelected(project.id)}
+                              className="cursor-pointer"
+                            />
+                          )}
                         </td>
                       )}
                       {cell(
@@ -1961,7 +1990,7 @@ export function AllProjectsTableView({
                         "projectStartDate",
                         <StartDateCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -1975,7 +2004,7 @@ export function AllProjectsTableView({
                           field="PROJECT_LEAD"
                           assignees={project.projectLead}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -1995,7 +2024,7 @@ export function AllProjectsTableView({
                         "industry",
                         <IndustryCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2004,7 +2033,7 @@ export function AllProjectsTableView({
                         "clientCountry",
                         <CountryCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2013,7 +2042,7 @@ export function AllProjectsTableView({
                         "clientCity",
                         <CityCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2025,7 +2054,7 @@ export function AllProjectsTableView({
                           field="TECH_LEAD"
                           assignees={project.techLead}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2037,7 +2066,7 @@ export function AllProjectsTableView({
                           field="TECH_ASSIGNEE"
                           assignees={project.techAssignee}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2049,7 +2078,7 @@ export function AllProjectsTableView({
                           field="CREATIVE_UIUX_LEAD"
                           assignees={project.creativeUiuxLead}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2061,7 +2090,7 @@ export function AllProjectsTableView({
                           field="CREATIVE_UIUX_ASSIGNEE"
                           assignees={project.creativeUiuxAssignee}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2073,7 +2102,7 @@ export function AllProjectsTableView({
                           field="CREATIVE_GRAPHIC_LEAD"
                           assignees={project.creativeGraphicLead}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2085,7 +2114,7 @@ export function AllProjectsTableView({
                           field="CREATIVE_GRAPHIC_ASSIGNEE"
                           assignees={project.creativeGraphicAssignee}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2097,7 +2126,7 @@ export function AllProjectsTableView({
                           field="MARKETING_LEAD"
                           assignees={project.marketingLead}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2109,7 +2138,7 @@ export function AllProjectsTableView({
                           field="MARKETING_SEO"
                           assignees={project.marketingSeo}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2122,7 +2151,7 @@ export function AllProjectsTableView({
                           field="MARKETING_CONTENT"
                           assignees={project.marketingContent}
                           members={teamMembers}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2132,7 +2161,7 @@ export function AllProjectsTableView({
                         "projectCalendar",
                         <CalendarCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}
@@ -2141,7 +2170,7 @@ export function AllProjectsTableView({
                         "assetLink",
                         <LinksCell
                           project={project}
-                          editable={canEditAssignments}
+                          editable={canAdminProject(project.id)}
                           onUpdated={(patch) => patchProject(project.id, patch)}
                         />
                       )}

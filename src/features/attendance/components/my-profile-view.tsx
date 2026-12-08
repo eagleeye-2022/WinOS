@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { getMemberProfileData, getMyProfileData } from "../queries/attendance-queries";
 import { getMyCheckInStatusAction, type MyCheckInStatus } from "../actions/attendance-actions";
-import { canManageAttendance, formatDayDate } from "../utils";
+import { formatDayDate } from "../utils";
 import { calculateAge } from "@/lib/fmt";
 import { DOCUMENT_FIELDS } from "@/features/users/constants";
 import {
@@ -64,9 +64,9 @@ const SECTION_LABEL: Record<Section, string> = { profile: "Profile", attendance:
 
 export type ProfileViewProps =
   /** The signed-in user's own profile (/pulse/profile). */
-  | { mode: "self"; canManage: boolean; currentUserId?: string }
-  /** A manager looking at someone they manage (/pulse/profile/[userId]). */
-  /** Only managers reach it (page guard + query check), and they can edit it. */
+  /** `attendance`: what its Attendance tab offers (attendanceFlags on the page). */
+  | { mode: "self"; attendance: { canManage: boolean; canReview: boolean; canEditOwn: boolean }; currentUserId?: string }
+  /** Someone else's profile (/pulse/profile/[userId]) — "Open Pulse profiles" (page guard + query check). */
   | { mode: "member"; userId: string };
 
 /** Shown for a field that hasn't been filled in — never a made-up value. */
@@ -549,8 +549,9 @@ export function ProfileView(props: ProfileViewProps) {
     }
   };
 
-  // People to pick as reporting managers — only loaded for managers, who are the only ones who can change them.
-  const viewerManages = props.mode === "member" || (profile ? canManageAttendance(profile) : false);
+  // People to pick as reporting managers — only loaded for those who can change them ("Edit someone
+  // else's profile", which the server works out per profile as `canEditAll`).
+  const viewerManages = Boolean(profile?.canEditAll);
   const [reportingOptions, setReportingOptions] = useState<{ managers: Choice[]; everyone: Choice[] } | null>(null);
   useEffect(() => {
     if (!viewerManages || reportingOptions) return;
@@ -601,10 +602,10 @@ export function ProfileView(props: ProfileViewProps) {
   const joined = profile.dateOfJoining ? formatDayDate(profile.dateOfJoining) : null;
   const age = calculateAge(profile.dateOfBirth);
 
-  // Inline editing: members change their own personal / contact details; MANAGER-role users change
-  // everything shown here (the server re-checks every save — see updateProfileFieldAction).
-  // Someone else's profile only opens for managers (page guard + query check), so they can edit it.
-  const viewerIsManager = isSelf ? canManageAttendance(profile) : true;
+  // Inline editing: members change their own personal / contact details; anyone the Pulse matrix
+  // lets edit this profile ("Edit someone else's profile") changes everything shown here. The server
+  // re-checks every save — see updateProfileFieldAction.
+  const viewerIsManager = Boolean(profile.canEditAll);
   const viewerId = isSelf ? profile.id : "";
   const saveField = async (field: ProfileField, raw: string): Promise<string | null> => {
     const res = await updateProfileFieldAction(profile.id, field, raw).catch(() => null);
@@ -979,7 +980,7 @@ export function ProfileView(props: ProfileViewProps) {
       {/* The same screens as Pulse › Attendance / Leave, opened in place with their own inner tabs. */}
       {section === "attendance" &&
         (props.mode === "self" ? (
-          <AttendanceWorkspace embedded view="my" canManage={props.canManage} currentUserId={props.currentUserId} />
+          <AttendanceWorkspace embedded view="my" {...props.attendance} currentUserId={props.currentUserId} />
         ) : (
           <EmployeeAttendanceWorkspace embedded key={props.userId} userId={props.userId} />
         ))}

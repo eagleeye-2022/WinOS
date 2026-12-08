@@ -7,7 +7,6 @@ import { after } from "next/server";
 import { db } from "@/lib/db";
 import { sendRequestUpdateEmail } from "@/lib/email";
 import { getAppBaseUrl } from "@/lib/zoho-cliq";
-import { canManageAttendance } from "@/features/attendance/utils";
 import { canManageUser, isPulseAdmin, type Viewer } from "@/features/attendance/team-scope";
 
 export type ApproverRole = "Reporting Manager" | "Department Head" | "HR Admin";
@@ -74,12 +73,13 @@ async function reportingManagerIds(r: Requester): Promise<string[]> {
     const active = await db.user.findMany({ where: { id: { in: direct }, isActive: true }, select: { id: true } });
     if (active.length) return active.map((u) => u.id);
   }
-  // No reporting manager set: every manager may approve (see team-scope), so tell them all.
-  const managers = await db.user.findMany({
+  // No reporting manager set: everyone the Pulse matrix lets approve this person's leave may, so tell them all.
+  const people = await db.user.findMany({
     where: { isActive: true, id: { not: r.id } },
     select: { id: true, role: true, profileRole: true },
   });
-  return managers.filter((m) => canManageAttendance(m)).map((m) => m.id);
+  const allowed = await Promise.all(people.map((p) => canManageUser(p, r.id, "leave.approve")));
+  return people.filter((_, i) => allowed[i]).map((p) => p.id);
 }
 
 /** Who should act on a step (used for notifications). Falls back to the reporting manager. */
@@ -107,7 +107,7 @@ export async function canActOnStep(viewer: Viewer, role: ApproverRole | string |
     // Only admins — unless the org has none, then the reporting manager can.
     if ((await adminIds(r.id)).length) return false;
   }
-  return canManageUser(viewer, r.id);
+  return canManageUser(viewer, r.id, "leave.approve");
 }
 
 type NotifyRow = { userId: string; title: string; message: string; relatedEntryId?: string };

@@ -1,0 +1,171 @@
+/**
+ * Pulse permission matrix: the rows an admin sees on Settings → Profile Access → Pulse, and the
+ * pure rules that turn a cell into an allow / deny. No DB or server imports, so the settings screen
+ * can use it too.
+ *
+ * Each cell holds a Level — whose records the permission reaches:
+ *   NONE  nobody's
+ *   OWN   only their own
+ *   TEAM  their own and their team's: everyone below them in Reporting To (direct and indirect,
+ *         primary or secondary manager), plus people who have no reporting manager set
+ *   ALL   everyone's
+ * A row lists the levels that make sense for it; a row with only NONE / ALL is an on/off switch.
+ *
+ * Columns: Manager (User.role MANAGER or profileRole MANAGER) and Member (everyone else). Admins
+ * (profileRole ADMIN / PORTAL_OWNER) always have every permission, so the matrix can never lock
+ * everyone out; CLIENT users always get the defaults.
+ *
+ * Storage: the existing PermissionModule / PermissionAction / PermissionRule tables under
+ * profileType "PULSE", no schema change (see server.ts). Nothing is written until an admin changes a
+ * cell; until then the `defaults` below apply, and they match how Pulse behaved before the matrix.
+ *
+ * Leave steps a leave type routes to a Department Head or HR Admin keep their own rules
+ * (leave/approval-flow.ts); `leave.approve` governs the Reporting Manager step.
+ */
+
+export type PulseLevel = "NONE" | "OWN" | "TEAM" | "ALL";
+export type PulseColumn = "MANAGER" | "MEMBER";
+
+export const PULSE_COLUMNS: { key: PulseColumn; label: string; hint: string }[] = [
+  { key: "MANAGER", label: "Manager", hint: "Role Manager or profile role Manager (admins always have everything)" },
+  { key: "MEMBER", label: "Member", hint: "Everyone else" },
+];
+
+export const PULSE_LEVEL_LABEL: Record<PulseLevel, string> = {
+  NONE: "Not allowed",
+  OWN: "Self",
+  TEAM: "Team",
+  ALL: "All",
+};
+
+export type PulseSectionKey = "attendance" | "leave" | "people" | "reports";
+
+export const PULSE_SECTIONS: { key: PulseSectionKey; label: string }[] = [
+  { key: "attendance", label: "Attendance" },
+  { key: "leave", label: "Leave" },
+  { key: "people", label: "People & Profiles" },
+  { key: "reports", label: "Reports" },
+];
+
+export interface PulsePermissionRow {
+  key: string;
+  section: PulseSectionKey;
+  label: string;
+  hint?: string;
+  levels: PulseLevel[];
+  defaults: Record<PulseColumn, PulseLevel>;
+}
+
+export const PULSE_PERMISSIONS = [
+  // Attendance
+  { key: "attendance.view", section: "attendance", label: "View attendance", hint: "Team Attendance, a member's attendance page and its edit history", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
+  { key: "attendance.edit", section: "attendance", label: "Edit check-in / check-out & mark absent", hint: "Every change is kept in the day's history", levels: ["NONE", "OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "attendance.regularizeFor", section: "attendance", label: "Raise regularization for someone else", hint: "Everyone can always regularize their own attendance", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "attendance.review", section: "attendance", label: "Approve & reject regularizations", hint: "Team / All include their own requests", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+
+  // Leave
+  { key: "leave.view", section: "leave", label: "View leave", hint: "Team Leave requests, comp-off requests, team calendar and a member's leave page", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
+  { key: "leave.applyFor", section: "leave", label: "Apply leave for someone else", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.approve", section: "leave", label: "Approve & reject leave", hint: "Reporting manager step — Department Head and HR steps keep their own rules. Team / All let them approve their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.cancel", section: "leave", label: "Cancel someone else's leave", hint: "Everyone can always cancel their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.compoff", section: "leave", label: "Approve & reject comp-off", hint: "Never their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.adjust", section: "leave", label: "Adjust leave balances", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.policy", section: "leave", label: "Leave types & policy", hint: "Create, edit, switch off and delete leave types", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.holidays", section: "leave", label: "Manage holidays", hint: "Add and delete holidays (everyone sees the list)", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+
+  // People & profiles
+  { key: "people.view", section: "people", label: "Open Pulse profiles", hint: "From the user card and the profile page", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
+  { key: "people.edit", section: "people", label: "Edit someone else's profile", hint: "Every field, incl. role, work email and reporting managers. Everyone edits their own personal details", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "people.sensitive", section: "people", label: "See bank & identity details", hint: "Aadhaar, bank account, IFSC and documents on someone else's profile", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "people.add", section: "people", label: "Add team members", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "people.documents", section: "people", label: "RTD & ICA of someone else", hint: "See and upload their RTD / ICA documents, write manager and coaching notes", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+
+  // Reports
+  { key: "reports.team", section: "reports", label: "Team reports & payroll", hint: "Team Shift Summary, Team Payroll Data, Team Leave for Payroll", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+] as const satisfies readonly PulsePermissionRow[];
+
+export type PulsePermissionKey = (typeof PULSE_PERMISSIONS)[number]["key"];
+
+const ROWS = PULSE_PERMISSIONS as readonly PulsePermissionRow[];
+const ROW_BY_KEY = new Map<string, PulsePermissionRow>(ROWS.map((r) => [r.key, r]));
+
+export function pulsePermissionRow(key: PulsePermissionKey): PulsePermissionRow {
+  return ROW_BY_KEY.get(key)!;
+}
+
+export function isPulsePermissionKey(key: string): key is PulsePermissionKey {
+  return ROW_BY_KEY.has(key);
+}
+
+/** A row with only NONE / ALL is shown as an on/off switch. */
+export function isPulseToggleRow(row: PulsePermissionRow): boolean {
+  return row.levels.length === 2 && row.levels.includes("NONE") && row.levels.includes("ALL");
+}
+
+/** rowKey → column → level, for every row (defaults filled in). */
+export type PulseMatrix = Record<string, Record<PulseColumn, PulseLevel>>;
+
+export function defaultPulseMatrix(): PulseMatrix {
+  const m: PulseMatrix = {};
+  for (const row of ROWS) m[row.key] = { ...row.defaults };
+  return m;
+}
+
+/** Keeps a stored level only when the row still offers it; otherwise the default. */
+export function sanitizePulseLevel(row: PulsePermissionRow, column: PulseColumn, level: PulseLevel | null | undefined): PulseLevel {
+  return level && row.levels.includes(level) ? level : row.defaults[column];
+}
+
+// ── Storage mapping (PermissionRule.enabled + PermissionRule.scope) ─────────────────────────────
+// The PermissionScope enum is NONE | OWNED | ALL | BOTH; BOTH stands for TEAM here.
+
+export function pulseLevelToStored(level: PulseLevel): { enabled: boolean; scope: "NONE" | "OWNED" | "ALL" | "BOTH" } {
+  switch (level) {
+    case "NONE": return { enabled: false, scope: "NONE" };
+    case "OWN": return { enabled: true, scope: "OWNED" };
+    case "TEAM": return { enabled: true, scope: "BOTH" };
+    case "ALL": return { enabled: true, scope: "ALL" };
+  }
+}
+
+export function storedToPulseLevel(stored: { enabled: boolean; scope: string }): PulseLevel {
+  if (!stored.enabled) return "NONE";
+  if (stored.scope === "OWNED") return "OWN";
+  if (stored.scope === "BOTH") return "TEAM";
+  if (stored.scope === "ALL") return "ALL";
+  return "NONE";
+}
+
+/** PermissionRule.role used for each column. */
+export const PULSE_COLUMN_ROLE: Record<PulseColumn, "MANAGER" | "EMPLOYEE"> = {
+  MANAGER: "MANAGER",
+  MEMBER: "EMPLOYEE",
+};
+
+export const PULSE_PROFILE_TYPE = "PULSE";
+
+// ── Decisions ──────────────────────────────────────────────────────────────────────────────────
+
+export type PulseTier = "ADMIN" | "MANAGER" | "MEMBER";
+
+const ADMIN_PROFILE_ROLES = new Set(["ADMIN", "PORTAL_OWNER"]);
+
+/** Admin = profileRole ADMIN / PORTAL_OWNER; Manager = role MANAGER or profileRole MANAGER. */
+export function pulseTierOf(user: { role?: string | null; profileRole?: string | null }): PulseTier {
+  const profileRole = String(user.profileRole ?? "").toUpperCase();
+  if (ADMIN_PROFILE_ROLES.has(profileRole)) return "ADMIN";
+  if (String(user.role ?? "").toUpperCase() === "MANAGER" || profileRole === "MANAGER") return "MANAGER";
+  return "MEMBER";
+}
+
+/** The level a user of this tier has for a row. */
+export function pulseLevelFor(matrix: PulseMatrix, key: PulsePermissionKey, tier: PulseTier): PulseLevel {
+  if (tier === "ADMIN") return "ALL";
+  const cells = matrix[key] ?? pulsePermissionRow(key).defaults;
+  return tier === "MANAGER" ? cells.MANAGER : cells.MEMBER;
+}
+
+/** Reaches other people (Team or All) — what manager screens and lists need. */
+export function reachesOthers(level: PulseLevel): boolean {
+  return level === "TEAM" || level === "ALL";
+}

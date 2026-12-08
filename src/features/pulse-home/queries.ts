@@ -8,7 +8,6 @@ import {
   DAY_NAMES,
   FULL_DAY_NAMES,
   addDaysToKey,
-  canManageAttendance,
   dateFromKey,
   dateKeyFromUtc,
   formatClock,
@@ -18,6 +17,8 @@ import {
   workedMinutesBetween,
 } from "@/features/attendance/utils";
 import type { ActionRequiredItem } from "@/features/attendance/types";
+import { managedUserIds } from "@/features/attendance/team-scope";
+import { pulseReaches } from "@/features/pulse-permissions/server";
 import {
   formatDmy,
   istGreeting,
@@ -157,11 +158,14 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   const lopRange = previousMonthRange(todayKey);
   const monthStartKey = `${todayKey.slice(0, 7)}-01`;
 
-  // Managers see every member. Everyone else sees department colleagues; without a department,
-  // people sharing the same manager.
-  const isManagerView = canManageAttendance(me);
+  // With "View attendance" at All: every member; at Team: their team. Everyone else sees department
+  // colleagues; without a department, people sharing the same manager.
+  const isManagerView = await pulseReaches(me, "attendance.view");
+  const attendanceScope = isManagerView ? await managedUserIds(me, "attendance.view") : new Set<string>();
   const peerWhere = isManagerView
-    ? {}
+    ? attendanceScope === null
+      ? {}
+      : { id: { in: [...attendanceScope] } }
     : me.department
     ? { department: me.department }
     : me.reportingToId
@@ -295,7 +299,7 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
       liveSince: isLive ? att!.liveSince!.toISOString() : null,
     },
     manager: manager ? toPerson(manager, presenceOf(manager.id)) : null,
-    departmentLabel: isManagerView ? "All Members" : me.department ? "Department Members" : "Team Members",
+    departmentLabel: isManagerView ? (attendanceScope === null ? "All Members" : "My Team") : me.department ? "Department Members" : "Team Members",
     members: peers.map((p) => toPerson(p, presenceOf(p.id))),
     todayLabel: `${FULL_DAY_NAMES[dateFromKey(todayKey)!.getUTCDay()]}, ${formatLongDate(todayKey)}`,
     todaySummary,

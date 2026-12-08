@@ -2,9 +2,9 @@
 // typed value is checked. Shared by the profile page (to show edit affordances) and
 // updateProfileFieldAction (which enforces the same rules on the server).
 //
-// Everyone edits their own personal / contact details. Managers (anyone Pulse treats as a manager —
-// canManageAttendance) edit every field User Management's member form has, on anyone: also role,
-// work email and reporting managers.
+// Everyone edits their own personal / contact details. "Managers" (`isManager` — whoever the Pulse
+// matrix's "Edit someone else's profile" reaches the target for) edit every field User Management's
+// member form has: also role, work email and reporting managers.
 
 import {
   DEPARTMENTS,

@@ -10,9 +10,9 @@ import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
 import { findOpenSession } from "../open-session";
 import { ROUTES } from "@/constants/routes";
 import { canManageUser, isSelfAction } from "../team-scope";
+import { pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
 import { approverIdsFor, loadRequester, notify } from "@/features/leave/approval-flow";
 import {
-  canManageAttendance,
   dateFromKey,
   dateKeyFromUtc,
   isWeekendKey,
@@ -419,8 +419,8 @@ export async function submitRegularizationAction(payload: {
   if (!actor) return fail("Unauthorized");
 
   const onBehalf = Boolean(payload.forUserId && payload.forUserId !== actor.id);
-  if (onBehalf && !(await canManageUser(actor, payload.forUserId!))) {
-    return fail("You can only regularize on behalf of people in your team.");
+  if (onBehalf && !(await canManageUser(actor, payload.forUserId!, "attendance.regularizeFor"))) {
+    return fail("You don't have permission to regularize attendance for this person.");
   }
   const userId = onBehalf ? payload.forUserId! : actor.id;
 
@@ -571,7 +571,7 @@ export async function reviewRegularizationAction(payload: {
 }): Promise<ActionResult> {
   const reviewer = await currentUser();
   if (!reviewer) return fail("Unauthorized");
-  if (!canManageAttendance(reviewer)) return fail("Only managers can review regularizations.");
+  if (!(await pulseReaches(reviewer, "attendance.review"))) return fail(pulseDenied("attendance.review"));
   const note = (payload.note || "").trim();
   if (note.length > APPROVAL_NOTE_MAX || (payload.rejectionReason || "").trim().length > APPROVAL_NOTE_MAX) {
     return fail(`Note must be under ${APPROVAL_NOTE_MAX} characters.`);
@@ -580,9 +580,9 @@ export async function reviewRegularizationAction(payload: {
   const current = await db.attendanceRegularization.findUnique({ where: { id: payload.requestId } });
   if (!current) return fail("Regularization request not found.");
   // A manager may review their own regularization too (Dec 2026: managers correct their own
-  // attendance); canManageUser is true for their own id.
-  if (!(await canManageUser(reviewer, current.userId))) {
-    return fail("Only this person's reporting manager (or an admin) can review it.");
+  // attendance); Team / All include their own id.
+  if (!(await canManageUser(reviewer, current.userId, "attendance.review"))) {
+    return fail("You don't have permission to review this person's regularization.");
   }
   if (current.status !== "PENDING") return fail(`This request is already ${current.status.toLowerCase()}.`);
 
@@ -645,11 +645,10 @@ export async function editAttendanceTimesAction(payload: {
 }): Promise<ActionResult> {
   const actor = await currentUser();
   if (!actor) return fail("Unauthorized");
-  if (!canManageAttendance(actor)) return fail("Only managers can edit attendance times.");
-  // Managers may correct their own attendance too (product decision, Dec 2026); canManageUser is
-  // true for their own id. Every edit is still kept in the day's history.
-  if (!(await canManageUser(actor, payload.userId))) {
-    return fail("You can only edit attendance for people in your team.");
+  // Managers may correct their own attendance too (product decision, Dec 2026): every level but
+  // Not allowed includes their own id. Every edit is still kept in the day's history.
+  if (!(await canManageUser(actor, payload.userId, "attendance.edit"))) {
+    return fail("You don't have permission to edit this person's attendance.");
   }
 
   const key = (payload.date || "").trim();
@@ -796,9 +795,8 @@ export async function markAttendanceAbsentAction(payload: {
 }): Promise<ActionResult> {
   const actor = await currentUser();
   if (!actor) return fail("Unauthorized");
-  if (!canManageAttendance(actor)) return fail("Only managers can mark attendance.");
-  if (!(await canManageUser(actor, payload.userId))) {
-    return fail("You can only mark attendance for people in your team.");
+  if (!(await canManageUser(actor, payload.userId, "attendance.edit"))) {
+    return fail("You don't have permission to mark this person's attendance.");
   }
 
   const key = (payload.date || "").trim();
@@ -913,7 +911,7 @@ export async function getAttendanceEditHistoryAction(dateKey: string, userId?: s
   const viewer = await currentUser();
   if (!viewer) return [];
   const targetId = userId || viewer.id;
-  if (targetId !== viewer.id && !(await canManageUser(viewer, targetId))) return [];
+  if (targetId !== viewer.id && !(await canManageUser(viewer, targetId, "attendance.view"))) return [];
   const date = dateFromKey((dateKey || "").trim());
   if (!date) return [];
 

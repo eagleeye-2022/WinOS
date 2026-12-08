@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 import { CreateLeaveTypeWizard } from "@/features/leave/components/create-leave-type-wizard";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { requirePulsePage } from "@/features/attendance/page-guards";
 
 export const metadata: Metadata = {
   title: "Create New Leave Type | WinOS",
@@ -8,6 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default async function CreateLeaveTypePage() {
-  await requirePulseManagerPage();
+  await requirePulsePage("leave.policy");
   return <CreateLeaveTypeWizard />;
 }

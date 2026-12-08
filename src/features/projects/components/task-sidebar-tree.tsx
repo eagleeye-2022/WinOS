@@ -26,7 +26,8 @@ import { MoveTaskToProjectDialog } from "./modals/move-task-to-project-dialog";
 import { TimerWidget } from "./timer-widget";
 import { TaskCardDueDate } from "./task-card-due-date";
 import { taskOwnerPeople } from "../utils/task-owner-people";
-import { canUserActOnTask } from "../utils/task-authorization";
+import { canRunTimerOn, isOwnTaskItem, srijanAllows } from "../permissions/client";
+import { useSrijanAccess } from "../permissions/use-srijan-access";
 import type { UniqueIdentifier } from "@dnd-kit/core";
 import { SortableBlock, SortableStack } from "@/components/shared/sortable";
 import {
@@ -113,19 +114,17 @@ export function TaskSidebarTree({
     saveCard(item, { title: trimmed });
   };
 
-  // Same rule as the board's cards (isTaskOwner there): managers, users of the project, and the
-  // task's own owners can work on it.
+  // Same rule as the board's cards (isTaskOwner there): Srijan "Edit tasks & subtasks" — by default
+  // managers, users of the project, and the task's own owners.
+  const srijanAccess = useSrijanAccess();
+  const isOwnTask = (task: TaskItem): boolean => isOwnTaskItem(task, currentUser);
   const canActOn = (task: TaskItem): boolean => {
     if (!currentUser) return false;
-    if (currentUser.role === "ADMIN" || isProjectMember) return true;
-    const ownerNames =
-      task.owners && task.owners.length > 0
-        ? task.owners
-        : task.owner && task.owner !== "Unassigned"
-        ? task.owner.split(",").map((s) => s.trim()).filter(Boolean)
-        : [];
-    return canUserActOnTask({ ownerId: task.ownerId, ownerIds: task.ownerIds, ownerNames }, currentUser);
+    return srijanAllows(srijanAccess, "tasks.edit", { projectId: task.projectId || projectId, isOwn: isOwnTask(task) });
   };
+  // Timers aren't a matrix row: managers, the task's owners and users of the project (server rule).
+  const canRunTimer = (task: TaskItem): boolean =>
+    isProjectMember || canRunTimerOn(srijanAccess, task.projectId || projectId, isOwnTask(task));
 
   /** Shown at once, saved, rolled back if the server refuses (e.g. its SOP checklist isn't done). */
   const saveCard = async (item: TaskItem, changes: CardChanges) => {
@@ -333,8 +332,8 @@ export function TaskSidebarTree({
           </button>
         ))}
       </div>
-      {/* Managers: move it (with subtasks and time logs) into another project's list. */}
-      {currentUser?.role === "ADMIN" && (
+      {/* Srijan "Move a task to another project" at All (managers by default). */}
+      {srijanAllows(srijanAccess, "tasks.move") && (
         <button
           type="button"
           onClick={() => setMoveToProjectTask(item)}
@@ -430,24 +429,28 @@ export function TaskSidebarTree({
                   className="w-40 p-1.5 text-xs z-50 bg-popover text-popover-foreground shadow-lg border border-border"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    onClick={() => duplicate(item)}
-                    disabled={duplicatingId === item.id}
-                    title="Copy this task with its description, owners, dates and subtasks (not effort logs)"
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {duplicatingId === item.id ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
-                    <span>Duplicate</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => remove(item)}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                    <span>Delete</span>
-                  </button>
+                  {srijanAllows(srijanAccess, "tasks.create", { projectId: item.projectId || projectId }) && (
+                    <button
+                      type="button"
+                      onClick={() => duplicate(item)}
+                      disabled={duplicatingId === item.id}
+                      title="Copy this task with its description, owners, dates and subtasks (not effort logs)"
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {duplicatingId === item.id ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
+                      <span>Duplicate</span>
+                    </button>
+                  )}
+                  {srijanAllows(srijanAccess, "tasks.delete", { projectId: item.projectId || projectId, isOwn: isOwnTask(item) }) && (
+                    <button
+                      type="button"
+                      onClick={() => remove(item)}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                      <span>Delete</span>
+                    </button>
+                  )}
                 </PopoverContent>
               </Popover>
 
@@ -520,7 +523,7 @@ export function TaskSidebarTree({
                 taskCode={item.code}
                 taskId={item.id}
                 projectId={item.projectId || projectId}
-                canStart={canEdit}
+                canStart={!isLocked && canRunTimer(item)}
                 disabledReason={isLocked ? lockedReason : "You're not a user of this project, so you can't start this timer"}
                 onSaveLog={() => {
                   if (isSelected) onOpenTaskLogSaved();

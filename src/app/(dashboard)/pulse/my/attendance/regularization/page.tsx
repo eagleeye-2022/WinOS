@@ -1,7 +1,6 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
 import { AttendanceWorkspace } from "@/features/attendance/components/attendance-workspace";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { attendanceFlags, currentPulseViewer } from "@/features/attendance/page-guards";
 
 export const metadata: Metadata = {
   title: "My Regularization Requests | WinOS",
@@ -10,13 +9,13 @@ export const metadata: Metadata = {
 
 /** My Attendance › Regularization: only the signed-in person's own requests. */
 export default async function MyRegularizationPage() {
-  const session = await auth();
+  const viewer = await currentPulseViewer();
   return (
     <AttendanceWorkspace
       view="my"
-      canManage={canManageAttendance(session?.user)}
+      {...await attendanceFlags(viewer)}
       initialTab="regularization"
-      currentUserId={session?.user?.id}
+      currentUserId={viewer?.id}
     />
   );
 }

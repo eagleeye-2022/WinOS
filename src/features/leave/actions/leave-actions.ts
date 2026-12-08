@@ -6,7 +6,6 @@ import { revalidatePath } from "next/cache";
 import { ROUTES } from "@/constants/routes";
 import { MANDATORY_HOLIDAY } from "@/features/attendance/attendance-data";
 import {
-  canManageAttendance,
   dateFromKey,
   dateKeyFromUtc,
   FULL_DAY_NAMES,
@@ -16,6 +15,8 @@ import {
 } from "@/features/attendance/utils";
 import { LeaveActionError, type ActionResult } from "../action-result";
 import { canManageUser, isSelfAction } from "@/features/attendance/team-scope";
+import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
+import { pulseAllowed, pulseDenied } from "@/features/pulse-permissions/server";
 import {
   approvalStepsFor,
   approverIdsFor,
@@ -70,9 +71,10 @@ async function requireUser() {
   return user;
 }
 
-async function requireManager() {
+/** The signed-in user, when the Pulse matrix gives them `key` at any level (per-person checks follow). */
+async function requirePermission(key: PulsePermissionKey) {
   const user = await requireUser();
-  if (!canManageAttendance(user)) fail("Only managers can do this");
+  if (!(await pulseAllowed(user, key))) fail(pulseDenied(key));
   return user;
 }
 
@@ -222,7 +224,7 @@ export async function previewLeaveDaysAction(data: {
     const actor = await requireUser();
     let userId = actor.id;
     if (data.forUserId && data.forUserId !== actor.id) {
-      if (!(await canManageUser(actor, data.forUserId))) fail("Only managers can apply leave for someone else.");
+      if (!(await canManageUser(actor, data.forUserId, "leave.applyFor"))) fail(pulseDenied("leave.applyFor"));
       userId = data.forUserId;
     }
     const leaveType = await db.leaveType.findUnique({ where: { code: data.leaveTypeCode } });
@@ -337,7 +339,7 @@ export async function applyLeaveAction(formData: {
     const onBehalf = Boolean(formData.forUserId && formData.forUserId !== actor.id);
     let user = actor;
     if (onBehalf) {
-      if (!(await canManageUser(actor, formData.forUserId!))) fail("Only managers can apply leave for someone else.");
+      if (!(await canManageUser(actor, formData.forUserId!, "leave.applyFor"))) fail(pulseDenied("leave.applyFor"));
       const target = await db.user.findUnique({
         where: { id: formData.forUserId! },
         select: { id: true, name: true, role: true, profileRole: true, isActive: true },
@@ -583,8 +585,8 @@ export async function cancelLeaveRequestAction(requestId: string): Promise<Actio
     const request = await db.leaveRequest.findUnique({ where: { id: requestId }, include: { leaveType: true } });
     if (!request) fail("Request not found.");
     const own = request.userId === user.id;
-    if (!own && !(await canManageUser(user, request.userId))) {
-      fail("You can only cancel your own leave, or leave of people in your team.");
+    if (!own && !(await canManageUser(user, request.userId, "leave.cancel"))) {
+      fail("You can only cancel your own leave, or leave of people you have permission to manage.");
     }
     if (request.status !== "PENDING" && request.status !== "APPROVED") {
       fail(`This request is already ${request.status.toLowerCase()}.`);
@@ -665,7 +667,9 @@ export async function approveLeaveRequestAction(
     // above them. Rejecting your own request is still refused — cancel it instead.
     const isOwn = isSelfAction(approver, request.userId);
     if (isOwn) {
-      if (!canManageAttendance(approver)) fail("You can't approve your own leave — a manager or an admin has to.");
+      if (!(await canManageUser(approver, approver.id, "leave.approve"))) {
+        fail("You can't approve your own leave — a manager or an admin has to.");
+      }
     } else if (!(await canActOnStep(approver, role, requester))) {
       fail(`This step needs approval from the ${role.toLowerCase()}${role === "HR Admin" ? "" : " (or an admin)"}.`);
     }
@@ -944,14 +948,14 @@ export async function applyCompensatoryAction(data: {
 
 export async function approveCompensatoryAction(requestId: string, comments?: string): Promise<ActionResult> {
   return run("approveCompensatory", async () => {
-    const manager = await requireManager();
+    const manager = await requirePermission("leave.compoff");
     const note = approvalNote(comments);
 
     const comp = await db.compensatoryRequest.findUnique({ where: { id: requestId } });
     if (!comp) fail("Compensatory request not found.");
     if (comp.status !== "PENDING") fail("This request has already been reviewed.");
     if (isSelfAction(manager, comp.userId)) fail("You can't approve your own comp-off — another manager or an admin has to.");
-    if (!(await canManageUser(manager, comp.userId))) fail("Only this person's reporting manager (or an admin) can approve it.");
+    if (!(await canManageUser(manager, comp.userId, "leave.compoff"))) fail("You don't have permission to approve this person's comp-off.");
 
     // The credit lands on the COMP leave type — without it, approving would credit nothing.
     const compLeaveType = await db.leaveType.findUnique({ where: { code: "COMP" } });
@@ -1004,14 +1008,14 @@ export async function approveCompensatoryAction(requestId: string, comments?: st
 
 export async function rejectCompensatoryAction(requestId: string, reason?: string): Promise<ActionResult> {
   return run("rejectCompensatory", async () => {
-    const manager = await requireManager();
+    const manager = await requirePermission("leave.compoff");
     approvalNote(reason); // length check
 
     const comp = await db.compensatoryRequest.findUnique({ where: { id: requestId } });
     if (!comp) fail("Compensatory request not found.");
     if (comp.status !== "PENDING") fail("This request has already been reviewed.");
     if (isSelfAction(manager, comp.userId)) fail("You can't reject your own comp-off — another manager or an admin has to.");
-    if (!(await canManageUser(manager, comp.userId))) fail("Only this person's reporting manager (or an admin) can reject it.");
+    if (!(await canManageUser(manager, comp.userId, "leave.compoff"))) fail("You don't have permission to reject this person's comp-off.");
 
     await db.$transaction(async (tx) => {
       const { count } = await tx.compensatoryRequest.updateMany({
@@ -1057,7 +1061,7 @@ export async function adjustLeaveBalanceAction(data: {
   year?: number;
 }): Promise<ActionResult<{ newBalance: number }>> {
   return run("adjustLeaveBalance", async () => {
-    const manager = await requireManager();
+    const manager = await requirePermission("leave.adjust");
     const year = data.year || Number(istDateKey().slice(0, 4));
     const adjustmentDays = Math.round(Number(data.adjustmentDays) * 100) / 100;
     if (!Number.isFinite(adjustmentDays) || adjustmentDays === 0) fail("Enter the number of days to add or deduct.");
@@ -1073,7 +1077,7 @@ export async function adjustLeaveBalanceAction(data: {
     ]);
     if (!employee?.isActive) fail("Team member not found.");
     if (!leaveType) fail("Leave type not found.");
-    if (!(await canManageUser(manager, data.employeeId))) fail("You can only adjust balances of people in your team.");
+    if (!(await canManageUser(manager, data.employeeId, "leave.adjust"))) fail("You don't have permission to adjust this person's balance.");
 
     const newBalance = await db.$transaction(async (tx) => {
       // Open the row the same way applying leave does, so a first adjustment doesn't drop the entitlement.
@@ -1248,7 +1252,7 @@ function leaveTypeFields(data: LeaveTypeInput) {
 
 export async function createLeaveTypeAction(data: LeaveTypeInput): Promise<ActionResult<{ id: string }>> {
   return run("createLeaveType", async () => {
-    await requireManager();
+    await requirePermission("leave.policy");
     const fields = leaveTypeFields(data);
 
     const taken = await db.leaveType.findUnique({ where: { code: fields.code }, select: { name: true } });
@@ -1276,7 +1280,7 @@ export async function createLeaveTypeAction(data: LeaveTypeInput): Promise<Actio
 
 /** Everything the wizard needs to open a leave type for editing (dates as "YYYY-MM-DD"). */
 export async function getLeaveTypeForEditAction(id: string) {
-  await requireManager();
+  await requirePermission("leave.policy");
   const t = await db.leaveType.findUnique({ where: { id } });
   if (!t) throw new Error("Leave type not found.");
   return {
@@ -1291,7 +1295,7 @@ export async function getLeaveTypeForEditAction(id: string) {
 
 export async function updateLeaveTypeAction(id: string, data: LeaveTypeInput): Promise<ActionResult> {
   return run("updateLeaveType", async () => {
-    await requireManager();
+    await requirePermission("leave.policy");
     const existing = await db.leaveType.findUnique({ where: { id }, select: { id: true, annualEntitlement: true } });
     if (!existing) fail("Leave type not found.");
     const fields = leaveTypeFields(data);
@@ -1323,7 +1327,7 @@ export async function updateLeaveTypeAction(id: string, data: LeaveTypeInput): P
  */
 export async function deleteLeaveTypeAction(id: string): Promise<ActionResult> {
   return run("deleteLeaveType", async () => {
-    await requireManager();
+    await requirePermission("leave.policy");
     const type = await db.leaveType.findUnique({
       where: { id },
       select: { name: true, _count: { select: { leaveRequests: true, adjustments: true } } },
@@ -1352,7 +1356,7 @@ export async function deleteLeaveTypeAction(id: string): Promise<ActionResult> {
 
 export async function toggleLeaveTypeStatusAction(id: string, isActive: boolean): Promise<ActionResult> {
   return run("toggleLeaveTypeStatus", async () => {
-    await requireManager();
+    await requirePermission("leave.policy");
     await db.leaveType.update({ where: { id }, data: { isActive } });
     revalidatePath(ROUTES.pulseTeamLeave, "layout");
     revalidatePath(ROUTES.pulseLeave, "layout");
@@ -1369,7 +1373,7 @@ export async function createHolidayAction(data: {
   description?: string;
 }): Promise<ActionResult> {
   return run("createHoliday", async () => {
-    const manager = await requireManager();
+    const manager = await requirePermission("leave.holidays");
 
     const name = (data.name || "").trim();
     if (!name) fail("Enter a holiday name.");
@@ -1398,7 +1402,7 @@ export async function createHolidayAction(data: {
 
 export async function deleteHolidayAction(id: string): Promise<ActionResult> {
   return run("deleteHoliday", async () => {
-    await requireManager();
+    await requirePermission("leave.holidays");
     await db.holiday.delete({ where: { id } });
     revalidateLeaveAndAttendance();
     return {};

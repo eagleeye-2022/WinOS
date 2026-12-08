@@ -1,7 +1,6 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
 import { ProfileView } from "@/features/attendance/components/my-profile-view";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { attendanceFlags, currentPulseViewer } from "@/features/attendance/page-guards";
 import { PULSE_PAGE_BG } from "@/components/pulse/pulse-ui";
 
 export const metadata: Metadata = {
@@ -10,10 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default async function PulseProfilePage() {
-  const session = await auth();
+  const viewer = await currentPulseViewer();
   return (
     <div className={`flex flex-col h-full w-full overflow-y-auto p-4 sm:p-6 select-none ${PULSE_PAGE_BG}`}>
-      <ProfileView mode="self" canManage={canManageAttendance(session?.user)} currentUserId={session?.user?.id} />
+      <ProfileView mode="self" attendance={await attendanceFlags(viewer)} currentUserId={viewer?.id} />
     </div>
   );
 }
