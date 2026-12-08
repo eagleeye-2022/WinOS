@@ -38,7 +38,7 @@ export function EmployeeAttendanceWorkspace({ userId, embedded = false }: { user
     getTeamMemberProfileAction(userId)
       .then((p) => (p ? setEmployee(p) : setError("Team member not found.")))
       .catch(() => setError("Couldn't load this team member."));
-    getLeaveApplicantOptionsAction().then(setOptions).catch(() => setOptions([]));
+    getLeaveApplicantOptionsAction("attendance.view").then(setOptions).catch(() => setOptions([]));
   }, [userId]);
 
   const name = employee?.name ?? "Team Member";

@@ -73,6 +73,8 @@ import {
   getTimeLogsAction,
   getCurrentUserRoleAction,
 } from "../../actions/project-actions";
+import { srijanAllows, srijanAllowsSomewhere } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { toast } from "@/components/shared/toast";
 import { useConfirm } from "@/components/shared/confirm-dialog";
 import { useModuleViewState, useUrlState, usePageViewState } from "@/lib/navigation/use-url-state";
@@ -240,6 +242,10 @@ export function TimeTrackerView({
     { allowed: TIME_SHEET_VIEWS }
   );
   const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
+  // Srijan matrix: "Approve effort logs" (managers; project owners when granted) per log's project.
+  const srijanAccess = useSrijanAccess();
+  const canApproveLog = (log: TimeLogEntry) =>
+    srijanAllows(srijanAccess, "logs.approve", { projectId: log.projectId ?? projectId ?? null });
 
   useEffect(() => {
     getCurrentUserRoleAction().then((role) => {
@@ -1324,7 +1330,7 @@ export function TimeTrackerView({
               <span className="text-xs font-bold text-muted-foreground mr-1">
                 {selectedLogIds.length} Selected:
               </span>
-              {roleMode === "ADMIN" ? (
+              {roleMode === "ADMIN" && srijanAllowsSomewhere(srijanAccess, "logs.approve") ? (
                 <>
                   <button
                     type="button"
@@ -1767,14 +1773,14 @@ export function TimeTrackerView({
                                     e.target.value as "Pending" | "Approved" | "Rejected"
                                   )
                                 }
-                                disabled={roleMode !== "ADMIN"}
+                                disabled={!canApproveLog(log)}
                                 title={
-                                  roleMode !== "ADMIN"
+                                  !canApproveLog(log)
                                     ? "Only a manager can change approval status"
                                     : "Click to change approval status inline"
                                 }
                                 className={`rounded-md border px-2.5 py-0.5 text-xs font-bold outline-hidden transition-all ${
-                                  roleMode !== "ADMIN" ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                                  !canApproveLog(log) ? "cursor-not-allowed opacity-70" : "cursor-pointer"
                                 } ${
                                   log.approvalStatus === "Approved"
                                     ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
@@ -2012,14 +2018,14 @@ export function TimeTrackerView({
                                   e.target.value as "Pending" | "Approved" | "Rejected"
                                 )
                               }
-                              disabled={roleMode !== "ADMIN"}
+                              disabled={!canApproveLog(log)}
                               title={
-                                roleMode !== "ADMIN"
+                                !canApproveLog(log)
                                   ? "Only a manager can change approval status"
                                   : "Click to change approval status inline"
                               }
                               className={`rounded-md border px-2.5 py-0.5 text-xs font-bold outline-hidden transition-all ${
-                                roleMode !== "ADMIN" ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                                !canApproveLog(log) ? "cursor-not-allowed opacity-70" : "cursor-pointer"
                               } ${
                                 log.approvalStatus === "Approved"
                                   ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
@@ -2233,14 +2239,14 @@ export function TimeTrackerView({
                                   e.target.value as "Pending" | "Approved" | "Rejected"
                                 )
                               }
-                              disabled={roleMode !== "ADMIN"}
+                              disabled={!canApproveLog(log)}
                               title={
-                                roleMode !== "ADMIN"
+                                !canApproveLog(log)
                                   ? "Only a manager can change approval status"
                                   : "Click to change approval status inline"
                               }
                               className={`rounded-md border px-2.5 py-0.5 text-xs font-bold outline-hidden transition-all ${
-                                roleMode !== "ADMIN" ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                                !canApproveLog(log) ? "cursor-not-allowed opacity-70" : "cursor-pointer"
                               } ${
                                 log.approvalStatus === "Approved"
                                   ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"

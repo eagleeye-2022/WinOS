@@ -64,6 +64,7 @@ const STATUS_LOOK: Record<string, { label: string; tone: PulseTone }> = {
 type StatusCounts = { pending: number; approved: number; rejected: number; cancelled: number; total: number };
 import { useUrlState, usePageViewState, usePathTab } from "@/lib/navigation/use-url-state";
 import { ROUTES } from "@/constants/routes";
+import { reachesOthers, type PulseLevel, type PulsePermissionKey } from "@/features/pulse-permissions/catalog";
 import { PeriodNav, currentPeriod, overlapsPeriod, type Period } from "@/components/shared/period-nav";
 
 type TeamLeaveListTab =
@@ -144,7 +145,10 @@ function countByStatus(rows: { status: LeaveStatus }[]) {
 
 export function TeamLeaveWorkspace({
   initialTab = "leave-requests",
+  access,
 }: {
+  /** The viewer's Pulse permission levels (pulseLevels on the page) — hides what they can't do. */
+  access: Record<PulsePermissionKey, PulseLevel>;
   initialTab?:
     | "leave-requests"
     | "employee-leave"
@@ -155,6 +159,12 @@ export function TeamLeaveWorkspace({
     | "create-leave-type";
 }) {
   const router = useRouter();
+  // Pulse permission matrix (the server re-checks every action).
+  const canViewTeam = reachesOthers(access["leave.view"]);
+  const canApprove = reachesOthers(access["leave.approve"]);
+  const canReviewComp = reachesOthers(access["leave.compoff"]);
+  const canManagePolicy = access["leave.policy"] !== "NONE";
+  const canManageHolidays = access["leave.holidays"] !== "NONE";
   // Tabs are paths (/pulse/team/leaves/requests …: restored on return, Back/Forward-able). The
   // create-leave-type wizard is a transient form on top of the Leave Policy tab.
   const [listTab, setListTab] = usePathTab<TeamLeaveListTab>(
@@ -233,6 +243,8 @@ export function TeamLeaveWorkspace({
   // Load the whole team queue once; filters (month, status, type, department, search) apply below,
   // so the metric cards and the table always describe the same rows.
   const loadData = async () => {
+    // Without "View leave" at Team / All only the Holidays / Leave Policy tabs show — nothing to load.
+    if (!canViewTeam) return;
     try {
       const [res, compRes] = await Promise.all([getTeamLeaveRequestsAction(), getTeamCompensatoryRequestsAction()]);
       // Absent (ABS) entries aren't listed as requests (so they're left out of the counts too).
@@ -373,7 +385,9 @@ export function TeamLeaveWorkspace({
 
   // Only pending rows can be acted on in bulk, so only they are selectable.
   // Only other people's pending requests can be bulk-approved / rejected.
-  const selectableIdsInView = filteredTeamRequests.filter((r) => r.status === "PENDING" && !r.isOwn).map((r) => r.id);
+  const selectableIdsInView = canApprove
+    ? filteredTeamRequests.filter((r) => r.status === "PENDING" && !r.isOwn).map((r) => r.id)
+    : [];
   const allInViewSelected =
     selectableIdsInView.length > 0 && selectableIdsInView.every((id) => selectedRowIds.includes(id));
   const toggleSelectAll = () => setSelectedRowIds(allInViewSelected ? [] : selectableIdsInView);
@@ -424,17 +438,25 @@ export function TeamLeaveWorkspace({
       {/* Top Navigation Tabs — sticky, so they stay visible on every tab while the page scrolls. */}
       <PulseStickyTabs
         tabs={[
-          { label: "Leave Requests", active: activeTab === "leave-requests", onClick: () => switchTab("leave-requests"), count: metrics.pending },
-          { label: "Team Member Leave", active: activeTab === "employee-leave", onClick: () => switchTab("employee-leave") },
-          { label: "Compensatory Requests", active: activeTab === "compensatory-requests", onClick: () => switchTab("compensatory-requests"), count: compMetrics.pending },
-          { label: "Team Calendar", active: activeTab === "team-calendar", onClick: () => switchTab("team-calendar") },
+          ...(canViewTeam
+            ? [
+                { label: "Leave Requests", active: activeTab === "leave-requests", onClick: () => switchTab("leave-requests"), count: metrics.pending },
+                { label: "Team Member Leave", active: activeTab === "employee-leave", onClick: () => switchTab("employee-leave") },
+                { label: "Compensatory Requests", active: activeTab === "compensatory-requests", onClick: () => switchTab("compensatory-requests"), count: compMetrics.pending },
+                { label: "Team Calendar", active: activeTab === "team-calendar", onClick: () => switchTab("team-calendar") },
+              ]
+            : []),
           { label: "Holidays", active: activeTab === "holidays", onClick: () => switchTab("holidays") },
-          {
-            label: "Leave Policy",
-            // The new-leave-type wizard is part of Leave Policy, so keep that tab highlighted.
-            active: activeTab === "leave-policy" || activeTab === "create-leave-type",
-            onClick: () => switchTab("leave-policy"),
-          },
+          ...(canManagePolicy
+            ? [
+                {
+                  label: "Leave Policy",
+                  // The new-leave-type wizard is part of Leave Policy, so keep that tab highlighted.
+                  active: activeTab === "leave-policy" || activeTab === "create-leave-type",
+                  onClick: () => switchTab("leave-policy"),
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -591,7 +613,7 @@ export function TeamLeaveWorkspace({
                           <input
                             type="checkbox"
                             aria-label={`Select ${req.employeeName}'s request`}
-                            disabled={req.status !== "PENDING" || req.isOwn}
+                            disabled={!canApprove || req.status !== "PENDING" || req.isOwn}
                             title={req.isOwn ? "Your own request — open it to approve" : undefined}
                             checked={selectedRowIds.includes(req.id)}
                             onChange={() => toggleSelectRow(req.id)}
@@ -686,7 +708,7 @@ export function TeamLeaveWorkspace({
             <div>
               <h1 className="text-lg font-semibold text-foreground">Compensatory Requests</h1>
             </div>
-
+
           </div>
 
           <PulseStatTiles items={statusTiles(compMetrics, "compensatory")} />
@@ -818,7 +840,7 @@ export function TeamLeaveWorkspace({
                               <Eye className="w-4 h-4" />
                             </Link>
 
-                            {comp.status === "PENDING" && (
+                            {comp.status === "PENDING" && canReviewComp && (
                               <>
                                 <button
                                   type="button"
@@ -864,7 +886,7 @@ export function TeamLeaveWorkspace({
       {activeTab === "team-calendar" && <TeamCalendarView />}
 
       {/* 5. HOLIDAYS TAB */}
-      {activeTab === "holidays" && <HolidaysView canManage />}
+      {activeTab === "holidays" && <HolidaysView canManage={canManageHolidays} />}
 
       {/* 6. LEAVE POLICY TAB (IMAGE 4) */}
       {activeTab === "leave-policy" && (

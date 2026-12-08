@@ -21,7 +21,7 @@ async function requireIcaAccess(targetUserId: string, { managerOnly = false } = 
   });
   if (!viewer?.isActive) throw new Error("Unauthorized");
   if (!managerOnly && viewer.id === targetUserId) return viewer;
-  if (await canManageUser(viewer, targetUserId)) return viewer;
+  if (await canManageUser(viewer, targetUserId, "people.documents")) return viewer;
   throw new Error("Forbidden");
 }
 

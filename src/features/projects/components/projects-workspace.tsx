@@ -29,6 +29,8 @@ import {
   updateUserRoleAction,
   getMyTaskCountAction,
 } from "../actions/project-actions";
+import { srijanAllows } from "../permissions/client";
+import { useSrijanAccess } from "../permissions/use-srijan-access";
 import {
   MemberRoleTier,
   NewProjectFormData,
@@ -87,6 +89,7 @@ export function ProjectsWorkspace() {
   );
 
   const [userRole, setUserRole] = useState<WorkspaceRole>(initialCache?.userRole ?? "TEAM_MEMBER"); // Defaults to Team Member View per user request
+  const srijanAccess = useSrijanAccess();
 
   const [projects, setProjects] = useState<Project[]>(initialCache?.projects ?? []);
   const [users, setUsers] = useState<ProjectUser[]>(initialCache?.users ?? []);
@@ -431,7 +434,7 @@ export function ProjectsWorkspace() {
             {activeNav === "CLIENT_PORTAL" && <ClientPortalView />}
 
             {activeNav === "SETTINGS" && (
-              userRole === "ADMIN" ? (
+              srijanAllows(srijanAccess, "workspace.settings") ? (
                 <AdminSettingsView />
               ) : (
                 <div className="flex h-full flex-col items-center justify-center p-8 text-center text-muted-foreground">

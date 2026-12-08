@@ -10,7 +10,7 @@ import {
 } from "@/features/users/actions/user-actions";
 import { MemberForm } from "@/features/users/components/member-form";
 import { ProfileView } from "@/features/attendance/components/my-profile-view";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { attendanceFlags, currentPulseViewer } from "@/features/attendance/page-guards";
 import { PULSE_PAGE_BG } from "@/components/pulse/pulse-ui";
 
 type Props = {
@@ -50,7 +50,7 @@ export default async function EditMemberPage({ params, searchParams }: Props) {
           </Link>
         </div>
         {isSelf ? (
-          <ProfileView mode="self" canManage={canManageAttendance(session.user)} currentUserId={session.user.id} />
+          <ProfileView mode="self" attendance={await attendanceFlags(await currentPulseViewer())} currentUserId={session.user.id} />
         ) : (
           <ProfileView key={userId} mode="member" userId={userId} />
         )}

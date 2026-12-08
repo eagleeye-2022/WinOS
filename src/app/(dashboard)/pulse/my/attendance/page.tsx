@@ -1,7 +1,6 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
 import { AttendanceWorkspace } from "@/features/attendance/components/attendance-workspace";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { attendanceFlags, currentPulseViewer } from "@/features/attendance/page-guards";
 
 export const metadata: Metadata = {
   title: "My Attendance | WinOS",
@@ -9,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AttendancePage() {
-  const session = await auth();
+  const viewer = await currentPulseViewer();
   // My Attendance: personal tabs only — the team view is its own page (Team Attendance).
-  return <AttendanceWorkspace view="my" canManage={canManageAttendance(session?.user)} currentUserId={session?.user?.id} />;
+  return <AttendanceWorkspace view="my" {...await attendanceFlags(viewer)} currentUserId={viewer?.id} />;
 }

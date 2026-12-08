@@ -569,7 +569,11 @@ export function rollupMonth(days: ResolvedDay[]): MonthRollup {
 
 // ── Permissions ──────────────────────────────────────────────────────────────
 
-/** Who may review regularizations, view other people's attendance and act on leave for others. */
+/**
+ * Pulse's manager tier (role MANAGER, profileRole MANAGER / ADMIN / PORTAL_OWNER). Pulse access itself
+ * is decided by the Pulse permission matrix (pulse-permissions/, attendance/team-scope.ts), whose
+ * defaults give this tier what it had before; this stays for code that only needs the tier.
+ */
 export function canManageAttendance(user: { role?: string | null; profileRole?: string | null } | null | undefined): boolean {
   if (!user) return false;
   return (

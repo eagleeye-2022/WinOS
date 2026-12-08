@@ -1,8 +1,7 @@
 import { Metadata } from "next";
-import { auth } from "@/lib/auth";
 import { ROUTES } from "@/constants/routes";
 import { AttendanceWorkspace } from "@/features/attendance/components/attendance-workspace";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { attendanceFlags, requirePulsePage } from "@/features/attendance/page-guards";
 
 export const metadata: Metadata = {
   title: "Team Attendance | WinOS",
@@ -10,8 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function TeamAttendancePage() {
-  await requirePulseManagerPage(ROUTES.pulseAttendance);
-  const session = await auth();
+  const viewer = await requirePulsePage("attendance.view", ROUTES.pulseAttendance);
   // Team Attendance: team tabs only — "Attendance Records" (my own) lives on My Attendance.
-  return <AttendanceWorkspace view="team" canManage initialTab="team-attendance" currentUserId={session?.user?.id} />;
+  return <AttendanceWorkspace view="team" {...await attendanceFlags(viewer)} initialTab="team-attendance" currentUserId={viewer.id} />;
 }

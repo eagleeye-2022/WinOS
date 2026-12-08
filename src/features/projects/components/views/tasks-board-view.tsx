@@ -91,7 +91,6 @@ import {
   duplicateTaskAction,
   updateSubtaskAction,
   getProjectMembersAction,
-  getMyProjectUserProjectIdsAction,
   reorderProjectTasksAction,
   createProjectTaskListAction,
   renameProjectTaskListAction,
@@ -100,6 +99,8 @@ import {
   getProjectPhasesAction,
 } from "../../actions/project-actions";
 import { getAllUserOptionsAction } from "@/features/users/actions/user-actions";
+import { canRunTimerOn, srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 
 interface TasksBoardViewProps {
   tasks: TaskItem[];
@@ -472,7 +473,7 @@ export function TasksBoardView({
   const [phaseNameDraft, setPhaseNameDraft] = useState("");
 
   const handleStartEditPhaseName = (code: string, name: string) => {
-    if (!realProjectId) return;
+    if (!realProjectId || !canManageLists) return;
     setEditingPhaseCode(code);
     setPhaseNameDraft(name);
   };
@@ -678,23 +679,16 @@ export function TasksBoardView({
     }
   }, [realProjectId]);
 
-  // Projects the current user is a project user of — any project user can run the timer on,
-  // edit and (re)assign every task in that project, not only the task's owner.
-  const [myProjectIds, setMyProjectIds] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    getMyProjectUserProjectIdsAction()
-      .then((ids) => setMyProjectIds(new Set(ids)))
-      .catch(() => {});
-  }, []);
+  // Srijan permissions (matrix) — which projects the user is part of / owns, and what they may do.
+  const srijanAccess = useSrijanAccess();
+  // On the all-projects board (no project) the server checks the project picked later.
+  const canManageLists = !realProjectId || srijanAllows(srijanAccess, "lists.manage", { projectId: realProjectId });
+  const canCreateTasks = !realProjectId || srijanAllows(srijanAccess, "tasks.create", { projectId: realProjectId });
 
-  /** "Can act on this task": owner, ADMIN, or a user of the task's project. */
-  const isTaskOwner = useCallback(
+  /** The task is the user's own (owner, co-owner, or legacy owner name). */
+  const isOwnTask = useCallback(
     (task: TaskItem): boolean => {
       if (!currentUser) return false;
-      if (currentUser.role === "ADMIN") return true;
-      const taskProjectId = task.projectId || realProjectId;
-      if (taskProjectId && myProjectIds.has(taskProjectId)) return true;
-
       const uId = currentUser.id.toLowerCase();
       const uName = currentUser.name.trim().toLowerCase();
       const uEmail = currentUser.email.trim().toLowerCase();
@@ -729,7 +723,18 @@ export function TasksBoardView({
         );
       });
     },
-    [currentUser, myProjectIds, realProjectId]
+    [currentUser]
+  );
+
+  /** "Can act on this task": Srijan "Edit tasks & subtasks" — by default managers, users of the
+   *  task's project and the task's own owners. */
+  const isTaskOwner = useCallback(
+    (task: TaskItem): boolean => {
+      if (!currentUser) return false;
+      const taskProjectId = task.projectId || realProjectId;
+      return srijanAllows(srijanAccess, "tasks.edit", { projectId: taskProjectId, isOwn: isOwnTask(task) });
+    },
+    [currentUser, srijanAccess, realProjectId, isOwnTask]
   );
 
   /**
@@ -1573,24 +1578,28 @@ export function TasksBoardView({
               className="w-40 p-1.5 text-xs z-50 bg-popover text-popover-foreground shadow-lg border border-border"
               onClick={(e) => e.stopPropagation()}
             >
-              <button
-                type="button"
-                onClick={(e) => handleDuplicateTask(e, task)}
-                disabled={duplicatingTaskId === task.id}
-                title="Copy this task with its description, owners, dates and subtasks (not effort logs)"
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60"
-              >
-                {duplicatingTaskId === task.id ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
-                <span>Duplicate</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleDeleteTask(e, task)}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-              >
-                <Trash2 size={13} />
-                <span>Delete</span>
-              </button>
+              {srijanAllows(srijanAccess, "tasks.create", { projectId: task.projectId || realProjectId }) && (
+                <button
+                  type="button"
+                  onClick={(e) => handleDuplicateTask(e, task)}
+                  disabled={duplicatingTaskId === task.id}
+                  title="Copy this task with its description, owners, dates and subtasks (not effort logs)"
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                >
+                  {duplicatingTaskId === task.id ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
+                  <span>Duplicate</span>
+                </button>
+              )}
+              {srijanAllows(srijanAccess, "tasks.delete", { projectId: task.projectId || realProjectId, isOwn: isOwnTask(task) }) && (
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteTask(e, task)}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  <span>Delete</span>
+                </button>
+              )}
             </PopoverContent>
           </Popover>
 
@@ -1636,8 +1645,9 @@ export function TasksBoardView({
                     </button>
                   ))}
                 </div>
-                {/* Managers: move it (with subtasks and time logs) into another project's list. */}
-                {currentUser?.role === "ADMIN" && !isUnsavedTaskId(task.id) && (
+                {/* Srijan "Move a task to another project" at All (managers by default): move it
+                    (with subtasks and time logs) into another project's list. */}
+                {srijanAllows(srijanAccess, "tasks.move") && !isUnsavedTaskId(task.id) && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1705,7 +1715,11 @@ export function TasksBoardView({
               taskCode={task.code}
               taskId={task.id}
               projectId={task.projectId || realProjectId}
-              canStart={canEdit && !isUnsavedTaskId(task.id)}
+              canStart={
+                !isLocked &&
+                !isUnsavedTaskId(task.id) &&
+                canRunTimerOn(srijanAccess, task.projectId || realProjectId, isOwnTask(task))
+              }
               disabledReason={isLocked ? lockedReason : "You're not a user of this project, so you can't start this timer"}
               onSaveLog={() => router.refresh()}
             />
@@ -2147,14 +2161,16 @@ export function TasksBoardView({
                 </PopoverContent>
               </Popover>
 
-              <button
-                type="button"
-                onClick={handleBulkDelete}
-                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-              >
-                <Trash2 size={13} />
-                <span>Delete</span>
-              </button>
+              {srijanAllows(srijanAccess, "tasks.delete", { projectId: realProjectId }) && (
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  <span>Delete</span>
+                </button>
+              )}
 
               <div className="flex-1" />
 
@@ -2369,7 +2385,7 @@ export function TasksBoardView({
                           >
                             <ArrowLeftToLine size={14} />
                           </button>
-                          <button
+                          {canCreateTasks && <button
                             type="button"
                             onClick={() => {
                               // No project here (all-projects board): the drawer asks which one.
@@ -2388,8 +2404,8 @@ export function TasksBoardView({
                             title="Add Task"
                           >
                             <Plus size={14} />
-                          </button>
-                          {realProjectId && currentUser?.role === "ADMIN" && (
+                          </button>}
+                          {realProjectId && srijanAllows(srijanAccess, "lists.delete", { projectId: realProjectId }) && (
                             <button
                               type="button"
                               onClick={() => handleDeleteTaskList(col.code, col.name)}
@@ -2540,7 +2556,7 @@ export function TasksBoardView({
                 })}
 
                 {/* ── Create Task List Option Column (matching user screenshot) ────────────────────── */}
-                {!isAddingTaskList ? (
+                {!canManageLists ? null : !isAddingTaskList ? (
                   <div className="w-[300px] shrink-0 rounded-2xl border-2 border-dashed border-slate-200 dark:border-neutral-800 bg-slate-50/60 dark:bg-neutral-900/30 p-3.5 flex flex-col justify-start h-full shadow-2xs hover:border-primary/50 transition-all duration-200">
                     <button
                       type="button"

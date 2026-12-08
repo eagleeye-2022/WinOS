@@ -23,6 +23,8 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { canUserActOnTask } from "../../utils/task-authorization";
+import { srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { removeTaskFromList } from "../../utils/remove-task-from-list";
 import {
   applyStatusWithRollup,
@@ -394,14 +396,14 @@ export function SingleTaskWorkspaceView({
       : activeTask.owner && activeTask.owner !== "Unassigned"
       ? activeTask.owner.split(",").map((s) => s.trim()).filter(Boolean)
       : [];
-  const isTaskOwner = Boolean(
+  const isOwnTask = Boolean(
     currentUser &&
-      (currentUser.role === "ADMIN" ||
-        canUserActOnTask(
-          { ownerId: activeTask.ownerId, ownerIds: activeTask.ownerIds, ownerNames: taskOwnerNames },
-          currentUser
-        ))
+      canUserActOnTask(
+        { ownerId: activeTask.ownerId, ownerIds: activeTask.ownerIds, ownerNames: taskOwnerNames },
+        currentUser
+      )
   );
+  const isTaskOwner = Boolean(currentUser && (currentUser.role === "ADMIN" || isOwnTask));
   // The owner of the project has full control over every task inside it, not just tasks they
   // personally own — mirrors the same rule enforced server-side in updateTaskAction.
   const isProjectOwner = Boolean(currentUser && project && project.owner.id === currentUser.id);
@@ -409,15 +411,21 @@ export function SingleTaskWorkspaceView({
   // ownership no longer gates that (same rule as isProjectUser on the server).
   const isUserOfThisProject =
     myProjectIds.has(projectId) || Boolean(project?.id && myProjectIds.has(project.id));
+  // Timers aren't a matrix row (same rule as the server's createActiveTimerAction).
   const canStartTimer = isTaskOwner || isProjectOwner || isUserOfThisProject;
   const notOwnerMessage = `You're not a user of this project, so you can't start a timer on ${activeTask.code}. Ask a manager to add you to the project.`;
-  const canEditTask = Boolean(
-    currentUser &&
-      (isTaskOwner ||
-        isProjectOwner ||
-        isUserOfThisProject ||
-        (taskOwnerNames.length === 0 && activeTask.authorId === currentUser.id))
-  );
+  const isUnownedAuthor = Boolean(currentUser && taskOwnerNames.length === 0 && activeTask.authorId === currentUser.id);
+  const taskProjectKey = activeTask.projectId || project?.id || projectId;
+  // Srijan permissions (matrix). WhyFi School lists aren't governed by it: they keep the rule above.
+  const srijanAccess = useSrijanAccess();
+  const canEditTask = isLearningList
+    ? Boolean(currentUser && (canStartTimer || isUnownedAuthor))
+    : Boolean(currentUser) &&
+      srijanAllows(srijanAccess, "tasks.edit", { projectId: taskProjectKey, isOwn: isOwnTask || isUnownedAuthor });
+  const canDeleteTask = isLearningList
+    ? canEditTask
+    : srijanAllows(srijanAccess, "tasks.delete", { projectId: taskProjectKey, isOwn: isOwnTask || isUnownedAuthor });
+  const canDuplicateTask = isLearningList ? canEditTask : srijanAllows(srijanAccess, "tasks.create", { projectId: taskProjectKey });
 
   // A done task is read-only: title, dates, priority, owners, project, the timer, its SOP checklist
   // and the Subtasks tab (add, status, dates, delete, reorder) are locked. Only the status (to
@@ -1888,16 +1896,19 @@ export function SingleTaskWorkspaceView({
                     <Copy size={14} className="text-primary" />
                     <span>Copy Task Link</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDuplicateTask}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer dark:text-zinc-200"
-                  >
-                    <CopyCheck size={14} className="text-info" />
-                    <span>Duplicate Task</span>
-                  </button>
-                  {/* Managers: move the task (with its subtasks and time logs) into another project's list. */}
-                  {currentUser?.role === "ADMIN" && !isLearningList && !isTaskLocked && (
+                  {canDuplicateTask && (
+                    <button
+                      type="button"
+                      onClick={handleDuplicateTask}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer dark:text-zinc-200"
+                    >
+                      <CopyCheck size={14} className="text-info" />
+                      <span>Duplicate Task</span>
+                    </button>
+                  )}
+                  {/* Srijan "Move a task to another project" at All (managers by default): move the
+                      task (with its subtasks and time logs) into another project's list. */}
+                  {srijanAllows(srijanAccess, "tasks.move") && !isLearningList && !isTaskLocked && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1910,15 +1921,19 @@ export function SingleTaskWorkspaceView({
                       <span className="whitespace-nowrap">Move to Another Project</span>
                     </button>
                   )}
-                  <div className="my-1 border-t border-border dark:border-zinc-800" />
-                  <button
-                    type="button"
-                    onClick={handleDeleteTask}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                  >
-                    <Trash2 size={14} />
-                    <span>Delete Task</span>
-                  </button>
+                  {canDeleteTask && (
+                    <>
+                      <div className="my-1 border-t border-border dark:border-zinc-800" />
+                      <button
+                        type="button"
+                        onClick={handleDeleteTask}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                        <span>Delete Task</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>

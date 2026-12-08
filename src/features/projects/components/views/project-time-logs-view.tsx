@@ -35,6 +35,8 @@ import {
   updateTimeLogAction,
   ProjectTimeSummary,
 } from "../../actions/project-actions";
+import { srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { NewTimeLogModal } from "../modals/new-time-log-modal";
 import { ActiveTeamTimersCard } from "../active-team-timers-card";
 import {
@@ -72,11 +74,16 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
   const [editingLog, setEditingLog] = usePageViewState<TimeLogEntry | null>("ProjectTimeLogsView:editingLog", null);
 
   const isClient = userRole === "CLIENT";
-  const isManagerOrAdmin =
-    userRole === "ADMIN" ||
-    userRole === "SUPER_ADMIN" ||
-    userRole === "PROJECT_MANAGER" ||
-    userRole === "MANAGER";
+  // Srijan matrix: "View effort logs" across this project (managers, the project's owner by default)
+  // shows the team view; "Edit effort logs" decides which rows are editable here.
+  const srijanAccess = useSrijanAccess();
+  const isManagerOrAdmin = srijanAllows(srijanAccess, "logs.view", { projectId });
+  const canEditLog = (log: TimeLogEntry) =>
+    !isClient &&
+    srijanAllows(srijanAccess, "logs.edit", {
+      projectId,
+      isOwn: Boolean(srijanAccess && log.userId === srijanAccess.userId),
+    });
 
   const canViewAll = isManagerOrAdmin || isClient;
 
@@ -207,7 +214,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
   };
 
   const handleStartEditCell = (log: TimeLogEntry, field: EditableField) => {
-    if (isClient) return;
+    if (!canEditLog(log)) return;
     setEditingCell({ logId: log.id, field });
     setEditDraft(getFieldValue(log, field));
   };
@@ -259,7 +266,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
   };
 
   const handleChangeBillingType = async (log: TimeLogEntry, billingType: "BILLABLE" | "NON BILLABLE") => {
-    if (isClient || billingType === log.billingType) return;
+    if (!canEditLog(log) || billingType === log.billingType) return;
     try {
       await updateTimeLogAction(log.id, { billingType });
       await loadData(false);
@@ -628,7 +635,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                                 {log.title}
                               </td>
                               <td className="px-3 py-2 border-r border-border text-muted-foreground max-w-[220px] truncate" title={log.remarks} onClick={(e) => e.stopPropagation()}>
-                                <RemarksPopupCell value={log.remarks || ""} onSave={(next) => saveRemarks(log, next)} editable={!isClient} subtitle={[log.taskCode || log.code, log.title].filter(Boolean).join(" — ")} />
+                                <RemarksPopupCell value={log.remarks || ""} onSave={(next) => saveRemarks(log, next)} editable={canEditLog(log)} subtitle={[log.taskCode || log.code, log.title].filter(Boolean).join(" — ")} />
                               </td>
                               <td className="px-3 py-2 border-r border-border whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                                 {editingCell?.logId === log.id && editingCell.field === "timePeriod" ? (
@@ -649,7 +656,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                                   <span
                                     onClick={() => handleStartEditCell(log, "timePeriod")}
                                     title="Click to edit"
-                                    className={cn("inline-block rounded-md px-1 -mx-1 text-xs text-muted-foreground", !isClient && "cursor-text hover:bg-muted/60")}
+                                    className={cn("inline-block rounded-md px-1 -mx-1 text-xs text-muted-foreground", canEditLog(log) && "cursor-text hover:bg-muted/60")}
                                   >
                                     {log.timePeriod || "—"}
                                   </span>
@@ -673,7 +680,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                                   <span
                                     onClick={() => handleStartEditCell(log, "duration")}
                                     title="Click to edit"
-                                    className={cn("inline-block rounded-md px-1 -mx-1 font-mono text-foreground", !isClient && "cursor-text hover:bg-muted/60")}
+                                    className={cn("inline-block rounded-md px-1 -mx-1 font-mono text-foreground", canEditLog(log) && "cursor-text hover:bg-muted/60")}
                                   >
                                     {log.duration}
                                   </span>
@@ -686,11 +693,11 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                                 <select
                                   value={log.billingType}
                                   onChange={(e) => handleChangeBillingType(log, e.target.value as "BILLABLE" | "NON BILLABLE")}
-                                  disabled={isClient}
+                                  disabled={!canEditLog(log)}
                                   title="Click to edit Billing Type inline"
                                   className={cn(
                                     "rounded border border-transparent hover:border-input bg-transparent px-2 py-0.5 text-xs font-semibold outline-hidden transition-all",
-                                    isClient ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                                    !canEditLog(log) ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                                     log.billingType === "BILLABLE" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
                                   )}
                                 >
@@ -755,7 +762,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                         {log.title}
                       </td>
                       <td className="px-3 py-2 border-r border-border text-muted-foreground max-w-[220px] truncate" title={log.remarks} onClick={(e) => e.stopPropagation()}>
-                        <RemarksPopupCell value={log.remarks || ""} onSave={(next) => saveRemarks(log, next)} editable={!isClient} subtitle={[log.taskCode || log.code, log.title].filter(Boolean).join(" — ")} />
+                        <RemarksPopupCell value={log.remarks || ""} onSave={(next) => saveRemarks(log, next)} editable={canEditLog(log)} subtitle={[log.taskCode || log.code, log.title].filter(Boolean).join(" — ")} />
                       </td>
                       <td className="px-3 py-2 border-r border-border whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {editingCell?.logId === log.id && editingCell.field === "timePeriod" ? (
@@ -775,7 +782,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                           <span
                             onClick={() => handleStartEditCell(log, "timePeriod")}
                             title="Click to edit"
-                            className={cn("inline-block rounded-md px-1 -mx-1 text-xs text-muted-foreground", !isClient && "cursor-text hover:bg-muted/60")}
+                            className={cn("inline-block rounded-md px-1 -mx-1 text-xs text-muted-foreground", canEditLog(log) && "cursor-text hover:bg-muted/60")}
                           >
                             {log.timePeriod || "—"}
                           </span>
@@ -799,7 +806,7 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                           <span
                             onClick={() => handleStartEditCell(log, "duration")}
                             title="Click to edit"
-                            className={cn("inline-block rounded-md px-1 -mx-1 font-mono text-foreground", !isClient && "cursor-text hover:bg-muted/60")}
+                            className={cn("inline-block rounded-md px-1 -mx-1 font-mono text-foreground", canEditLog(log) && "cursor-text hover:bg-muted/60")}
                           >
                             {log.duration}
                           </span>
@@ -812,11 +819,11 @@ export function ProjectTimeLogsView({ projectId, projectName }: ProjectTimeLogsV
                         <select
                           value={log.billingType}
                           onChange={(e) => handleChangeBillingType(log, e.target.value as "BILLABLE" | "NON BILLABLE")}
-                          disabled={isClient}
+                          disabled={!canEditLog(log)}
                           title="Click to edit Billing Type inline"
                           className={cn(
                             "rounded border border-transparent hover:border-input bg-transparent px-2 py-0.5 text-xs font-semibold outline-hidden transition-all",
-                            isClient ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                            !canEditLog(log) ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                             log.billingType === "BILLABLE" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
                           )}
                         >

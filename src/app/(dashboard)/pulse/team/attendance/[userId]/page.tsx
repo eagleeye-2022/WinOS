@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import { ROUTES } from "@/constants/routes";
 import { EmployeeAttendanceWorkspace } from "@/features/attendance/components/employee-attendance-workspace";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { requirePulsePage } from "@/features/attendance/page-guards";
 
 export const metadata: Metadata = {
   title: "Team Member Attendance | WinOS",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function EmployeeAttendancePage({ params }: { params: Promise<{ userId: string }> }) {
-  await requirePulseManagerPage(ROUTES.pulseAttendance);
+  await requirePulsePage("attendance.view", ROUTES.pulseAttendance);
   const { userId } = await params;
   return <EmployeeAttendanceWorkspace key={userId} userId={userId} />;
 }

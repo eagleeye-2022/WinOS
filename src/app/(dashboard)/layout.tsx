@@ -27,7 +27,7 @@ import { UserAvatar, UserAvatarProvider } from "@/components/shared/user-avatar"
 import { UserCardProvider } from "@/components/shared/user-card";
 import { cleanMobile, presenceFrom, type UserCardUser } from "@/features/users/user-card-data";
 import { dateFromKey, istDateKey } from "@/features/attendance/utils";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { loadPulseViewer, pulseReaches } from "@/features/pulse-permissions/server";
 import { db } from "@/lib/db";
 import { MobileNavDrawer, MobileNavProvider, MobileNavToggle } from "@/components/shared/mobile-nav";
 
@@ -88,8 +88,14 @@ export default async function DashboardLayout({
     .toUpperCase();
 
   const isManager = userRole === "MANAGER";
-  /** Pulse managers can open anyone's Pulse profile from the user card (same check as that page). */
-  const canOpenProfiles = canManageAttendance(session.user);
+  // Pulse permission matrix: "Open Pulse profiles" from the user card (same check as that page), and
+  // which Team pages the Pulse sidebar lists.
+  const pulseViewer = session.user.id ? await loadPulseViewer(session.user.id) : null;
+  const [canOpenProfiles, pulseTeamLeave, pulseTeamAttendance] = await Promise.all([
+    pulseReaches(pulseViewer, "people.view"),
+    pulseReaches(pulseViewer, "leave.view"),
+    pulseReaches(pulseViewer, "attendance.view"),
+  ]);
 
   const today = dateFromKey(istDateKey())!;
   const [unreadCount, recentNotifications, myModuleAccess, directory] = await Promise.all([
@@ -224,7 +230,7 @@ export default async function DashboardLayout({
             <AppSidebar
               userRole={userRole}
               userId={session?.user?.id}
-              canManagePulse={canManageAttendance(session?.user)}
+              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance }}
             />
           </MobileNavDrawer>
         </RouteDarkScope>

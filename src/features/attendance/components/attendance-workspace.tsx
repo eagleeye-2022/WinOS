@@ -96,8 +96,12 @@ const EMPTY_SUMMARY: MonthlySummary = {
 };
 
 interface AttendanceWorkspaceProps {
-  /** Managers see Team Attendance and can review / regularize on behalf. */
+  /** "View attendance" at Team / All: the Team Attendance tab. */
   canManage?: boolean;
+  /** "Approve & reject regularizations" at Team / All. */
+  canReview?: boolean;
+  /** "Edit check-in / check-out & mark absent" reaches their own attendance. */
+  canEditOwn?: boolean;
   currentUserId?: string;
   /** Tab this route opens on (Team Attendance and Regularization are separate sidebar links). */
   initialTab?: MainTab;
@@ -109,6 +113,8 @@ interface AttendanceWorkspaceProps {
 
 export function AttendanceWorkspace({
   canManage = false,
+  canReview = false,
+  canEditOwn = false,
   currentUserId,
   initialTab = "my-attendance",
   view = "all",
@@ -539,7 +545,7 @@ export function AttendanceWorkspace({
             {regularizationSubView === "details" && selectedRequest && (
               <RegularizationRequestDetails
                 request={selectedRequest}
-                canReview={canManage}
+                canReview={canReview}
                 currentUserId={currentUserId}
                 onCancelRequest={() => {
                   fetchAttendance();
@@ -615,8 +621,8 @@ export function AttendanceWorkspace({
           onRegularize={handleRegularizeDay}
           onApplyLeave={handleApplyLeaveDay}
           onRequestCompOff={handleRequestCompOff}
-          onEditTimes={canManage && currentUserId ? handleEditOwnTimes : undefined}
-          onMarkAbsent={canManage && currentUserId ? handleMarkOwnAbsent : undefined}
+          onEditTimes={canEditOwn && currentUserId ? handleEditOwnTimes : undefined}
+          onMarkAbsent={canEditOwn && currentUserId ? handleMarkOwnAbsent : undefined}
           historyUserId={currentUserId}
         />
 

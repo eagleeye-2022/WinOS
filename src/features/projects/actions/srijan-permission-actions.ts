@@ -17,7 +17,8 @@ import {
   type PermissionRow,
   type SrijanMatrix,
 } from "../permissions/catalog";
-import { loadSrijanActor, loadSrijanMatrix } from "../permissions/server";
+import { buildSrijanAccess, loadSrijanActor, loadSrijanMatrix } from "../permissions/server";
+import type { SrijanAccess } from "../permissions/client";
 
 /** Who may open and change the Srijan matrix: managers and admins (same as the settings page). */
 async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -28,6 +29,13 @@ async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error:
     return { ok: false, error: "Only managers can change Srijan permissions." };
   }
   return { ok: true };
+}
+
+/** The signed-in user's Srijan access, for showing / hiding controls (see permissions/client.ts). */
+export async function getMySrijanAccessAction(): Promise<SrijanAccess | null> {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  return buildSrijanAccess(session.user.id);
 }
 
 export async function getSrijanMatrixAction(): Promise<{ success: true; matrix: SrijanMatrix } | { success: false; error: string }> {

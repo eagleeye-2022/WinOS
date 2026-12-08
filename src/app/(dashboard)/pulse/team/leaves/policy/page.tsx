@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { TeamLeaveWorkspace } from "@/features/leave/components/team-leave-workspace";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { requirePulsePage } from "@/features/attendance/page-guards";
+import { pulseLevels } from "@/features/pulse-permissions/server";
 
 export const metadata: Metadata = {
   title: "Leave Policy & Types | WinOS",
@@ -8,6 +9,6 @@ export const metadata: Metadata = {
 };
 
 export default async function PulseLeavePolicyPage() {
-  await requirePulseManagerPage();
-  return <TeamLeaveWorkspace initialTab="leave-policy" />;
+  const viewer = await requirePulsePage("leave.policy");
+  return <TeamLeaveWorkspace initialTab="leave-policy" access={await pulseLevels(viewer)} />;
 }

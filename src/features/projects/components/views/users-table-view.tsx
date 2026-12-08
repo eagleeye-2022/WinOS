@@ -27,6 +27,8 @@ import {
   removeClientFromProjectAction,
 } from "@/features/projects/actions/client-invitation-actions";
 import { ClientPermissionsModal } from "../modals/client-permissions-modal";
+import { srijanAllows, srijanAllowsSomewhere } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { toast } from "@/components/shared/toast";
 import { PageTitle } from "@/components/shared/page-header";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
@@ -65,6 +67,12 @@ export function UsersTableView({
   onRefreshData,
 }: UsersTableViewProps) {
   const [activeTab, setActiveTab] = useState<UserType>("PORTAL");
+  // Srijan matrix: inviting members / changing roles = "Manage users"; inviting clients =
+  // "Manage client access" in at least one project.
+  const srijanAccess = useSrijanAccess();
+  const canManageUsers = srijanAllows(srijanAccess, "workspace.users");
+  const canInvite =
+    activeTab === "PORTAL" ? canManageUsers : srijanAllowsSomewhere(srijanAccess, "clients.manage");
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
@@ -207,14 +215,16 @@ export function UsersTableView({
             <span className="hidden sm:inline">Export</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onOpenInviteModal(activeTab)}
-            className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors"
-          >
-            <UserPlus size={15} />
-            {activeTab === "PORTAL" ? "Invite New Member" : "Invite Client"}
-          </button>
+          {canInvite && (
+            <button
+              type="button"
+              onClick={() => onOpenInviteModal(activeTab)}
+              className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors"
+            >
+              <UserPlus size={15} />
+              {activeTab === "PORTAL" ? "Invite New Member" : "Invite Client"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -320,17 +330,18 @@ export function UsersTableView({
                         <td className="py-3 px-4 border-r whitespace-nowrap relative">
                           <button
                             type="button"
+                            disabled={!canManageUsers}
                             onClick={() =>
                               setEditingUserId(editingUserId === user.id ? null : user.id)
                             }
-                            className={`inline-block rounded-md px-2.5 py-0.5 text-xs font-bold cursor-pointer hover:opacity-80 transition-opacity ${
+                            className={`inline-block rounded-md px-2.5 py-0.5 text-xs font-bold enabled:cursor-pointer enabled:hover:opacity-80 transition-opacity ${
                               ROLE_BADGE_CONFIG[user.role]?.className || "bg-muted text-muted-foreground"
                             }`}
                           >
                             {ROLE_BADGE_CONFIG[user.role]?.label || user.role}
                           </button>
 
-                          {editingUserId === user.id && (
+                          {canManageUsers && editingUserId === user.id && (
                             <RoleEditorPopover
                               user={user}
                               onClose={() => setEditingUserId(null)}

@@ -38,6 +38,8 @@ import { shortProjectName } from "@/features/projects/utils/project-name";
 import { SETU_NAV } from "@/features/setu/nav";
 import { useModuleViewState } from "@/lib/navigation/use-url-state";
 import { CheckInChip } from "@/features/attendance/components/check-in-chip";
+import { srijanAllows } from "@/features/projects/permissions/client";
+import { useSrijanAccess } from "@/features/projects/permissions/use-srijan-access";
 
 const NO_OPEN_GROUPS: Record<string, boolean> = {};
 
@@ -162,16 +164,19 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
 export function AppSidebar({
   userRole,
   userId,
-  canManagePulse = false,
+  pulseTeam = { leave: false, attendance: false },
 }: {
   userRole?: string;
   userId?: string;
-  /** Pulse has its own manager rule (canManageAttendance), which the Pulse pages also enforce. */
-  canManagePulse?: boolean;
+  /** Pulse Team pages the user may open (Pulse permission matrix; the pages enforce it too). */
+  pulseTeam?: { leave: boolean; attendance: boolean };
 }) {
   const pathname = usePathname();
 
   const isManager = userRole === "MANAGER";
+  // Srijan → Users follows the permission matrix ("Manage users"); the role rule until it loads.
+  const srijanAccess = useSrijanAccess();
+  const canSeeSrijanUsers = srijanAccess ? srijanAllows(srijanAccess, "workspace.users") : isManager;
   const iNotesHref = userId ? `/notes/member/${userId}` : ROUTES.notes;
   // iNotes is a Standup route; `?module=` keeps the Pulse / Srijan sidebar when opened from there.
   const iNotesIn = (module: "pulse" | "projects") => `${iNotesHref}?module=${module}`;
@@ -204,49 +209,32 @@ export function AppSidebar({
   let navItems: Array<NavLeaf & { section?: string; children?: NavLeaf[]; defaultOpen?: boolean }> = [];
 
   if (activeModuleTitle === "Pulse") {
-    navItems = canManagePulse
-      ? [
-          { label: "Home", href: ROUTES.pulseHome, icon: Home },
-          { label: "My Leaves", href: ROUTES.pulseLeave, icon: Calendar },
-          { label: "Team Leave", href: ROUTES.pulseTeamLeave, icon: Users2 },
-          { label: "My Attendance", href: ROUTES.pulseAttendance, icon: Clock },
-          { label: "Team Attendance", href: ROUTES.pulseTeamAttendance, icon: Users2 },
-          // Hidden for now — Regularization is a tab on My / Team Attendance.
-          // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
-          {
-            label: "WhyFi School",
-            href: "/pulse/whyfi-learning",
-            icon: GraduationCap,
-            // Effort logs of WhyFi School tasks only — in WhyFi School's drop-down.
-            children: [{ label: "Effort Logs", href: "/pulse/whyfi-effort-logs", icon: ClockFading }],
-          },
-          { label: "Reports", href: "/pulse/reports", icon: BarChart2 },
-          { label: "RTD Documents", href: "/people", icon: ClipboardList },
-          { label: "iNotes", href: iNotesIn("pulse"), icon: FileText },
-        ]
-      : [
-          { label: "Home", href: ROUTES.pulseHome, icon: Home },
-          { label: "My Leaves", href: ROUTES.pulseLeave, icon: Calendar },
-          { label: "My Attendance", href: ROUTES.pulseAttendance, icon: Clock },
-          // Hidden for now — Regularization is a tab on My Attendance.
-          // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
-          {
-            label: "WhyFi School",
-            href: "/pulse/whyfi-learning",
-            icon: GraduationCap,
-            // Members see only their own WhyFi School effort logs (scoped server-side).
-            children: [{ label: "Effort Logs", href: "/pulse/whyfi-effort-logs", icon: ClockFading }],
-          },
-          { label: "Reports", href: "/pulse/reports", icon: BarChart2 },
-          { label: "RTD Documents", href: "/people", icon: ClipboardList },
-          { label: "iNotes", href: iNotesIn("pulse"), icon: FileText },
-        ];
+    // Team pages follow the Pulse permission matrix ("View leave" / "View attendance" at Team or All).
+    navItems = [
+      { label: "Home", href: ROUTES.pulseHome, icon: Home },
+      { label: "My Leaves", href: ROUTES.pulseLeave, icon: Calendar },
+      ...(pulseTeam.leave ? [{ label: "Team Leave", href: ROUTES.pulseTeamLeave, icon: Users2 }] : []),
+      { label: "My Attendance", href: ROUTES.pulseAttendance, icon: Clock },
+      ...(pulseTeam.attendance ? [{ label: "Team Attendance", href: ROUTES.pulseTeamAttendance, icon: Users2 }] : []),
+      // Hidden for now — Regularization is a tab on My / Team Attendance.
+      // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
+      {
+        label: "WhyFi School",
+        href: "/pulse/whyfi-learning",
+        icon: GraduationCap,
+        // Effort logs of WhyFi School tasks only — in WhyFi School's drop-down (members see their own).
+        children: [{ label: "Effort Logs", href: "/pulse/whyfi-effort-logs", icon: ClockFading }],
+      },
+      { label: "Reports", href: "/pulse/reports", icon: BarChart2 },
+      { label: "RTD Documents", href: "/people", icon: ClipboardList },
+      { label: "iNotes", href: iNotesIn("pulse"), icon: FileText },
+    ];
   } else if (activeModuleTitle === "Srijan" || activeModuleTitle === "Projects") {
     navItems = isManager
       ? [
           { label: "All Projects", href: "/projects", icon: FolderKanban },
           // { label: "My Dashboard", href: "/projects/dashboard", icon: LayoutDashboard, section: "OVERVIEW" },
-          { label: "Users", href: "/projects/users", icon: Users2 },
+          ...(canSeeSrijanUsers ? [{ label: "Users", href: "/projects/users", icon: Users2 }] : []),
           { label: "SOPs/Checklists", href: "/projects/sop-checklists", icon: ClipboardList },
           { label: "Collaboration", href: `${ROUTES.calendar}?module=projects`, icon: Calendar },
           { label: "iNotes", href: iNotesIn("projects"), icon: FileText },
@@ -257,6 +245,7 @@ export function AppSidebar({
       : [
           { label: "All Projects", href: "/projects", icon: FolderKanban },
           // { label: "My Dashboard", href: "/projects/dashboard", icon: LayoutDashboard, section: "OVERVIEW" },
+          ...(canSeeSrijanUsers ? [{ label: "Users", href: "/projects/users", icon: Users2 }] : []),
           // Read-only for team members (managers create / edit SOPs there).
           { label: "SOPs/Checklists", href: "/projects/sop-checklists", icon: ClipboardList },
           { label: "Collaboration", href: `${ROUTES.calendar}?module=projects`, icon: Calendar },

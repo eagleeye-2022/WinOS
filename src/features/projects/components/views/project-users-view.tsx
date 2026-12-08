@@ -31,9 +31,10 @@ import {
   getProjectMembersAction,
   updateProjectMemberDetailsAction,
   removeProjectMemberWithReassignmentAction,
-  getCurrentUserRoleAction,
   ProjectMemberUser,
 } from "../../actions/project-actions";
+import { srijanAllows } from "../../permissions/client";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { AddProjectUsersModal } from "../modals/add-project-users-modal";
 import { UserDetailDrawer } from "../modals/user-detail-drawer";
 import { RemoveUserReassignModal } from "../modals/remove-user-reassign-modal";
@@ -73,11 +74,10 @@ export function ProjectUsersView({
   const [isAddModalOpen, setIsAddModalOpen] = usePageViewState("ProjectUsersView:isAddModalOpen", false);
   const [selectedDrawerUserId, setSelectedDrawerUserId] = usePageViewState<string | null>("ProjectUsersView:selectedDrawerUserId", null);
   const [userToRemove, setUserToRemove] = useState<ProjectMemberUser | null>(null);
-  const [isManager, setIsManager] = useState(false);
-
-  useEffect(() => {
-    getCurrentUserRoleAction(projectId).then((role) => setIsManager(role === "ADMIN"));
-  }, [projectId]);
+  // Srijan "Manage project members" (managers and the project's owner by default): add, remove and
+  // edit members here.
+  const srijanAccess = useSrijanAccess();
+  const isManager = srijanAllows(srijanAccess, "projects.members", { projectId });
 
   // Inline edit state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -130,6 +130,7 @@ export function ProjectUsersView({
   };
 
   const startEditUser = (member: ProjectMemberUser) => {
+    if (!isManager) return;
     setEditingUserId(member.id);
     setEditRole(member.projectRole || "Team Member");
     setEditRate(member.hourlyRate || 0);
@@ -482,14 +483,16 @@ export function ProjectUsersView({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setUserToRemove(member)}
-                      title="Remove user from project"
-                      className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {isManager && (
+                      <button
+                        type="button"
+                        onClick={() => setUserToRemove(member)}
+                        title="Remove user from project"
+                        className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -684,14 +687,16 @@ export function ProjectUsersView({
                     {/* Actions */}
                     <td className="py-3 px-4 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setUserToRemove(member)}
-                          className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
-                          title="Remove User from Project"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {isManager && (
+                          <button
+                            type="button"
+                            onClick={() => setUserToRemove(member)}
+                            className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
+                            title="Remove User from Project"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

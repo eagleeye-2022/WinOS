@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROUTES } from "@/constants/routes";
-import { canManageAttendance } from "@/features/attendance/utils";
+import { canManageUser } from "@/features/attendance/team-scope";
+import { pulseAllowed, pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
 import {
   canEditProfileField,
   isProfileField,
@@ -23,7 +24,7 @@ export type ProfileFieldSaveResult =
 /**
  * Saves one profile field inline (Pulse profile → click a value, edit, auto-save).
  * Re-checks who is asking on every call: members edit their own personal / contact details,
- * managers (anyone Pulse treats as a manager — see canManageAttendance) edit everything here on anyone.
+ * people the Pulse matrix's "Edit someone else's profile" reaches them edit everything here.
  */
 export async function updateProfileFieldAction(
   targetUserId: string,
@@ -41,8 +42,10 @@ export async function updateProfileFieldAction(
   if (!viewer?.isActive) return { ok: false, error: "Please sign in again." };
 
   if (!isProfileField(field)) return { ok: false, error: "This field can't be edited here." };
-  // "Manager" = the same people who can open a member's profile in Pulse (canManageAttendance).
-  if (!canEditProfileField(field, { id: viewer.id, isManager: canManageAttendance(viewer) }, targetUserId)) {
+  // "Manager" = the Pulse matrix's "Edit someone else's profile" reaches the target (it includes
+  // themselves at Team / All, so they can edit every field of their own profile too).
+  const isManager = await canManageUser(viewer, targetUserId, "people.edit");
+  if (!canEditProfileField(field, { id: viewer.id, isManager }, targetUserId)) {
     return { ok: false, error: `You don't have permission to change ${PROFILE_FIELDS[field].label}.` };
   }
 
@@ -87,14 +90,14 @@ export type CreateMemberResult =
   | { ok: false; error: string; fieldErrors?: Partial<Record<ProfileField, string>> };
 
 /**
- * Creates a team member from the Add Member page. Managers only (canManageAttendance — the same
- * people who can edit profiles). Every field goes through the same checks as inline editing
- * (parseProfileFieldValue), so required fields, dropdown values, dates and emails agree everywhere.
+ * Creates a team member from the Add Member page ("Add team members" in the Pulse matrix). Every
+ * field goes through the same checks as inline editing (parseProfileFieldValue), so required fields,
+ * dropdown values, dates and emails agree everywhere.
  */
 export async function createMemberAction(values: Partial<Record<string, string>>): Promise<CreateMemberResult> {
   const viewer = await profileViewer();
   if (!viewer) return { ok: false, error: "Please sign in again." };
-  if (!viewer.isManager) return { ok: false, error: "Only managers can add team members." };
+  if (!(await pulseAllowed(viewer, "people.add"))) return { ok: false, error: pulseDenied("people.add") };
 
   const data: Record<string, ProfileFieldValue> = {};
   const fieldErrors: Partial<Record<ProfileField, string>> = {};
@@ -161,11 +164,12 @@ export async function updateMemberProfileAction(
   const target = await db.user.findUnique({ where: { id: targetUserId }, select: { id: true } });
   if (!target) return { ok: false, error: "Team member not found." };
 
+  const editor = { id: viewer.id, isManager: await canManageUser(viewer, targetUserId, "people.edit") };
   const data: Record<string, ProfileFieldValue> = {};
   const fieldErrors: Partial<Record<ProfileField, string>> = {};
   for (const [field, raw] of Object.entries(changes)) {
     if (!isProfileField(field)) return { ok: false, error: "Some of these fields can't be edited here." };
-    if (!canEditProfileField(field, viewer, targetUserId)) {
+    if (!canEditProfileField(field, editor, targetUserId)) {
       return { ok: false, error: `You don't have permission to change ${PROFILE_FIELDS[field].label}.` };
     }
     const parsed = parseProfileFieldValue(field, raw ?? "");
@@ -222,7 +226,12 @@ async function profileViewer() {
     where: { id: session.user.id },
     select: { id: true, role: true, profileRole: true, isActive: true },
   });
-  return viewer?.isActive ? { id: viewer.id, isManager: canManageAttendance(viewer) } : null;
+  return viewer?.isActive ? { id: viewer.id, role: viewer.role, profileRole: viewer.profileRole } : null;
+}
+
+/** "Edit someone else's profile" reaches `targetUserId` (photo, documents, every field). */
+function canEditPerson(viewer: { id: string; role: string | null; profileRole: string | null }, targetUserId: string) {
+  return canManageUser(viewer, targetUserId, "people.edit");
 }
 
 function revalidateProfiles() {
@@ -237,7 +246,7 @@ export async function setProfilePhotoAction(
 ): Promise<{ ok: true; image: string | null } | { ok: false; error: string }> {
   const viewer = await profileViewer();
   if (!viewer) return { ok: false, error: "Please sign in again." };
-  if (viewer.id !== targetUserId && !viewer.isManager) {
+  if (viewer.id !== targetUserId && !(await canEditPerson(viewer, targetUserId))) {
     return { ok: false, error: "You can only change your own photo." };
   }
   if (fileUrl !== null && !UPLOADED_FILE_RE.test(fileUrl)) return { ok: false, error: "Upload the photo again." };
@@ -259,7 +268,7 @@ export async function saveProfileDocumentAction(
 ): Promise<{ ok: true; document: { id: string; kind: string; fileName: string; fileUrl: string } } | { ok: false; error: string }> {
   const viewer = await profileViewer();
   if (!viewer) return { ok: false, error: "Please sign in again." };
-  if (!viewer.isManager) return { ok: false, error: "Only managers can upload documents." };
+  if (!(await canEditPerson(viewer, targetUserId))) return { ok: false, error: "You don't have permission to upload documents for this person." };
   if (!DOCUMENT_FIELDS.some((d) => d.key === kind)) return { ok: false, error: "Unknown document type." };
   if (!UPLOADED_FILE_RE.test(fileUrl)) return { ok: false, error: "Upload the file again." };
 
@@ -284,7 +293,7 @@ export async function removeProfileDocumentAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const viewer = await profileViewer();
   if (!viewer) return { ok: false, error: "Please sign in again." };
-  if (!viewer.isManager) return { ok: false, error: "Only managers can remove documents." };
+  if (!(await canEditPerson(viewer, targetUserId))) return { ok: false, error: "You don't have permission to remove this person's documents." };
   if (!DOCUMENT_FIELDS.some((d) => d.key === kind)) return { ok: false, error: "Unknown document type." };
 
   await db.userDocument.deleteMany({ where: { userId: targetUserId, kind } });
@@ -306,9 +315,9 @@ export async function getReportingOptionsAction(): Promise<{ managers: Reporting
   if (!session?.user?.id) return { managers: [], everyone: [] };
   const viewer = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true, profileRole: true, isActive: true },
+    select: { id: true, role: true, profileRole: true, isActive: true },
   });
-  if (!viewer?.isActive || !canManageAttendance(viewer)) return { managers: [], everyone: [] };
+  if (!viewer?.isActive || !(await pulseReaches(viewer, "people.edit"))) return { managers: [], everyone: [] };
 
   const users = await db.user.findMany({
     where: { isActive: true, OR: [{ profileRole: null }, { profileRole: { not: "CLIENT" } }] },

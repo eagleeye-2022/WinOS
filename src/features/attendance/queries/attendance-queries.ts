@@ -6,9 +6,10 @@ import { loadAttendanceRange, MANDATORY_HOLIDAY, type UserDay } from "../attenda
 import { sandwichedDaysOf } from "@/features/leave/sandwich";
 import { getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
+import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
+import { pulseReaches } from "@/features/pulse-permissions/server";
 import {
   addDaysToKey,
-  canManageAttendance,
   dateFromKey,
   dateKeyFromUtc,
   DAY_NAMES,
@@ -62,12 +63,15 @@ async function viewerOf(userId: string) {
   return user?.isActive ? user : null;
 }
 
-/** Manager-only reads, limited to the people the manager is responsible for (null = everyone). */
-async function requireManager() {
+/**
+ * Team reads, limited to the people `key` reaches for the viewer (null = everyone). Refused unless the
+ * Pulse matrix gives them Team or All for it.
+ */
+async function requireManager(key: PulsePermissionKey) {
   const session = await requireSession();
   const viewer = await viewerOf(session.user.id);
-  if (!viewer || !canManageAttendance(viewer)) throw new Error("Forbidden");
-  return { session, viewer, scope: await managedUserIds(viewer) };
+  if (!viewer || !(await pulseReaches(viewer, key))) throw new Error("Forbidden");
+  return { session, viewer, scope: await managedUserIds(viewer, key) };
 }
 
 /** TEAM_USERS_WHERE narrowed to the manager's team. */
@@ -179,10 +183,10 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
   const session = await requireSession();
   let userId = session.user.id!;
   if (forUserId && forUserId !== userId) {
-    // Viewing only: any manager can open anyone's attendance from Team Attendance (which lists
-    // everyone). Acting on it — regularizing on their behalf, approvals — still checks canManageUser.
+    // Viewing only ("View attendance"). Acting on it — regularizing on their behalf, approvals —
+    // checks its own permission.
     const viewer = await viewerOf(userId);
-    if (!viewer || !canManageAttendance(viewer)) throw new Error("Forbidden");
+    if (!viewer || !(await canManageUser(viewer, forUserId, "attendance.view"))) throw new Error("Forbidden");
     userId = forUserId;
   }
 
@@ -227,11 +231,11 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
   return { records, actionRequired, summary, liveRecord, todayKey: range.todayKey };
 }
 
-/** A team member's profile for the per-employee Attendance page (managers only, same rule as viewing). */
+/** A team member's profile for the per-employee Attendance page (same rule as viewing their attendance). */
 export async function getTeamMemberProfileAction(userId: string): Promise<EmployeeProfile | null> {
   const session = await requireSession();
   const viewer = await viewerOf(session.user.id!);
-  if (!viewer || !canManageAttendance(viewer)) throw new Error("Forbidden");
+  if (!viewer || !(await canManageUser(viewer, userId, "attendance.view"))) throw new Error("Forbidden");
   const u = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, name: true, email: true, employeeId: true, title: true, department: true, image: true, workMobile: true, isActive: true },
@@ -272,14 +276,14 @@ export async function getTeamAttendanceData(
   selectedDateStr?: string,
   filters?: { search?: string; status?: string; workMode?: string }
 ) {
-  // Any manager sees everyone's attendance here (view only). Approving leave / regularization still
-  // follows reporting lines (canManageUser), so this doesn't widen who can approve what.
-  await requireManager();
+  // "View attendance" at Team / All (view only). Approving leave / regularization checks its own
+  // permission, so this doesn't widen who can approve what.
+  const { scope } = await requireManager("attendance.view");
 
   const key = selectedDateStr && dateFromKey(selectedDateStr) ? selectedDateStr : istDateKey();
 
   const users = await db.user.findMany({
-    where: teamUsersWhere(null),
+    where: teamUsersWhere(scope),
     select: teamUserSelect,
     orderBy: { name: "asc" },
   });
@@ -452,8 +456,9 @@ export async function getRegularizationRequestsData(filters?: {
 }) {
   const session = await requireSession();
   const viewer = await viewerOf(session.user.id);
-  const isManager = canManageAttendance(viewer);
-  const scope = isManager && viewer ? await managedUserIds(viewer) : null;
+  // Team lists follow "Approve & reject regularizations" — the people whose requests they can act on.
+  const isManager = await pulseReaches(viewer, "attendance.review");
+  const scope = isManager && viewer ? await managedUserIds(viewer, "attendance.review") : null;
   const me = session.user.id;
   const listScope = filters?.scope ?? "all";
 
@@ -513,7 +518,11 @@ export async function getRegularizationRequestById(id: string) {
   if (!r) return null;
   if (r.userId !== session.user.id) {
     const viewer = await viewerOf(session.user.id);
-    if (!viewer || !(await canManageUser(viewer, r.userId))) return null;
+    const allowed =
+      viewer &&
+      ((await canManageUser(viewer, r.userId, "attendance.review")) ||
+        (await canManageUser(viewer, r.userId, "attendance.view")));
+    if (!allowed) return null;
   }
 
   return toRegularizationRequest(r);
@@ -590,7 +599,7 @@ export async function getMyShiftSummaryData(
 // ── 6. GET TEAM SHIFT SUMMARY DATA ───────────────────────────────────────────
 
 export async function getTeamShiftSummaryData(selectedDateStr?: string) {
-  const { scope } = await requireManager();
+  const { scope } = await requireManager("reports.team");
 
   const key = selectedDateStr && dateFromKey(selectedDateStr) ? selectedDateStr : istDateKey();
 
@@ -653,7 +662,7 @@ export async function getMyPayrollReportData(year?: number) {
 }
 
 export async function getTeamPayrollReportData(monthIndex?: number, year?: number) {
-  const { scope } = await requireManager();
+  const { scope } = await requireManager("reports.team");
   const fallback = currentMonth();
   const m = monthIndex ?? fallback.monthIndex;
   const y = year ?? fallback.year;
@@ -723,7 +732,7 @@ async function sandwichDaysByUser(userIds: string[], fromKey: string, toKey: str
 }
 
 export async function getTeamLeavePayrollData(monthIndex?: number, year?: number) {
-  const { scope } = await requireManager();
+  const { scope } = await requireManager("reports.team");
   const fallback = currentMonth();
   const m = monthIndex ?? fallback.monthIndex;
   const y = year ?? fallback.year;
@@ -822,30 +831,40 @@ const profileSelect = {
 export async function getMyProfileData() {
   const session = await requireSession();
 
-  const user = await db.user.findUnique({ where: { id: session.user.id }, select: profileSelect });
+  const [user, viewer] = await Promise.all([
+    db.user.findUnique({ where: { id: session.user.id }, select: profileSelect }),
+    viewerOf(session.user.id),
+  ]);
+  // Every field of their own profile (role, work email, reporting managers…) with "Edit someone
+  // else's profile" at Team / All, which include themselves; otherwise only personal details.
+  const canEditAll = viewer ? await canManageUser(viewer, viewer.id, "people.edit") : false;
   // Your own Aadhaar / bank / documents are always yours to see.
-  return user ? { ...user, canSeeSensitive: true as boolean } : null;
+  return user ? { ...user, canSeeSensitive: true as boolean, canEditAll } : null;
 }
 
 // ── 11. GET A TEAM MEMBER'S PROFILE (manager view) ──────────────────────────
 
 /**
- * Another member's profile for the Pulse profile page, for managers who manage them (the same people
- * who can edit it inline — see updateProfileFieldAction). Anyone else is refused before any read.
+ * Another member's profile for the Pulse profile page ("Open Pulse profiles"). Anyone else is refused
+ * before any read. Bank / identity details only with "See bank & identity details".
  */
 export async function getMemberProfileData(userId: string) {
   const session = await requireSession();
   const viewer = await viewerOf(session.user.id!);
-  if (!viewer || !(await canManageUser(viewer, userId))) throw new Error("Forbidden");
+  if (!viewer || !(await canManageUser(viewer, userId, "people.view"))) throw new Error("Forbidden");
 
   const user = await db.user.findUnique({ where: { id: userId }, select: profileSelect });
   if (!user) return null;
-  // Managers who can open this profile can also see (and edit) its bank / identity details.
-  const canSeeSensitive: boolean = canManageAttendance(viewer);
+  const [canSeeSensitive, canEdit] = await Promise.all([
+    canManageUser(viewer, userId, "people.sensitive"),
+    canManageUser(viewer, userId, "people.edit"),
+  ]);
   const hide = !canSeeSensitive;
   return {
     ...user,
     canSeeSensitive,
+    /** "Edit someone else's profile" reaches them: every field is editable inline. */
+    canEditAll: canEdit,
     aadharNumber: hide ? null : user.aadharNumber,
     bankAccountNumber: hide ? null : user.bankAccountNumber,
     ifscCode: hide ? null : user.ifscCode,

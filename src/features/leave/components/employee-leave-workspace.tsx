@@ -77,7 +77,7 @@ export function EmployeeLeaveWorkspace({ userId, embedded = false }: { userId: s
   }, [load]);
 
   useEffect(() => {
-    getLeaveApplicantOptionsAction().then(setOptions).catch(() => setOptions([]));
+    getLeaveApplicantOptionsAction("leave.view").then(setOptions).catch(() => setOptions([]));
   }, []);
 
   const name = data?.profile.name ?? "Team Member";

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { ROUTES } from "@/constants/routes";
 import { ProfileView } from "@/features/attendance/components/my-profile-view";
-import { requirePulseManagerPage } from "@/features/attendance/page-guards";
+import { requirePulsePage } from "@/features/attendance/page-guards";
 import { PULSE_PAGE_BG } from "@/components/pulse/pulse-ui";
 
 export const metadata: Metadata = {
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 /** A manager's view of someone else's profile, with their Attendance and Leave as tabs. */
 export default async function PulseMemberProfilePage({ params }: { params: Promise<{ userId: string }> }) {
-  await requirePulseManagerPage(ROUTES.pulseProfile);
+  await requirePulsePage("people.view", ROUTES.pulseProfile);
   const session = await auth();
   const { userId } = await params;
   // Your own id → your own profile (status pill, log out, personal attendance/leave).
