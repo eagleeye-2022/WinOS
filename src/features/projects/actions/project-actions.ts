@@ -3045,7 +3045,7 @@ export async function updateTaskAction(
 }
 
 /**
- * Saves a task's planned work hours (Zoho-style "Work Hours" — see ../planned-work.ts). `plan`
+ * Saves a task's planned effort hours (Zoho's "Work Hours" — see ../planned-work.ts). `plan`
  * null (or all zero) clears it. Same permission as editing any other Task Information field.
  * PER_OWNER figures are kept only for the task's current owners; other modes clear them.
  * Returns the plan as stored so the UI can show exactly what was saved.
@@ -3111,7 +3111,7 @@ export async function updateTaskPlannedWorkAction(
         userName: actorName,
         userId: session.user.id,
         userInitials: toInitials(actorName),
-        actionText: `changed planned work hours from "${describePlannedWork(previous)}" to "${describePlannedWork(next)}"`,
+        actionText: `changed planned effort hours from "${describePlannedWork(previous)}" to "${describePlannedWork(next)}"`,
         taskId: task.id,
       },
     }),

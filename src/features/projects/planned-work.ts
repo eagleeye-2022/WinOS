@@ -164,7 +164,7 @@ export function normalizePlannedWork(
   ownerIds: string[]
 ): { ok: true; plan: PlannedWork | null } | { ok: false; error: string } {
   if (input === null || input === undefined) return { ok: true, plan: null };
-  if (typeof input !== "object") return { ok: false, error: "Invalid work hours." };
+  if (typeof input !== "object") return { ok: false, error: "Invalid planned effort hours." };
   const { mode, minutes, ownerMinutes } = input as Record<string, unknown>;
   if (!isPlannedMode(mode)) return { ok: false, error: "Choose Total, Per day or Per owner." };
 
@@ -185,7 +185,7 @@ export function normalizePlannedWork(
     return { ok: true, plan: { mode, minutes: sum, ownerMinutes: kept } };
   }
 
-  if (!isAmount(minutes)) return { ok: false, error: "Work hours must be a whole number of minutes." };
+  if (!isAmount(minutes)) return { ok: false, error: "Planned effort hours must be a whole number of minutes." };
   if (mode === "PER_DAY" && minutes > MAX_PER_DAY_MINUTES) {
     return { ok: false, error: "Per-day hours can't be more than 24:00." };
   }
