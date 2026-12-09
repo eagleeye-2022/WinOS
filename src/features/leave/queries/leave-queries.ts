@@ -673,7 +673,7 @@ export async function getTeamCompensatoryRequestsAction(filters?: {
   status?: string;
 }) {
   const { viewer, scope } = await requireLeaveManager();
-  const team = teamQueueWhere(viewer.id, scope);
+  const team = scope === null ? {} : { userId: { in: [...new Set([...scope, viewer.id])] } };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const whereClause: any = { ...team };
@@ -694,6 +694,7 @@ export async function getTeamCompensatoryRequestsAction(filters?: {
 
   const formatted = compRequests.map((c) => ({
     id: c.id,
+    isOwn: c.userId === viewer.id,
     employeeName: c.user.name || "Team Member",
     designation: c.user.title || "Team Member",
     avatarText: (c.user.name || "EM").slice(0, 2).toUpperCase(),
@@ -740,9 +741,9 @@ export async function getCompensatoryRequestByIdAction(requestId: string) {
   });
   if (!c) return null;
 
-  // Managers review other people's comp-offs; everyone sees their own read-only (no self-approval).
+  // Managers may approve their own comp-off; everyone else sees their own read-only.
   const own = c.userId === session.user.id;
-  const viewer = own ? null : await currentViewer(session.user.id);
+  const viewer = await currentViewer(session.user.id);
   const canReview = Boolean(viewer && (await canManageUser(viewer, c.userId, "leave.compoff")));
   const canSee = canReview || Boolean(viewer && (await canManageUser(viewer, c.userId, "leave.view")));
   if (!own && !canSee) return null;
@@ -756,6 +757,7 @@ export async function getCompensatoryRequestByIdAction(requestId: string) {
 
   return {
     id: c.id,
+    isOwn: own,
     canReview,
     employeeName: c.user.name || "Team Member",
     employeeCode: employeeCode(c.user.employeeId, c.userId),

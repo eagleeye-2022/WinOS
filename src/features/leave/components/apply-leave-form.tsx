@@ -240,6 +240,7 @@ export function ApplyLeaveForm({
       previewLeaveDaysAction({
         leaveTypeCode: selectedCode,
         durationType: dayType === "HALF_DAY" ? "HALF_DAY" : "FULL_DAY",
+        halfDayType: dayType === "HALF_DAY" ? session : undefined,
         fromDate: rangeFrom,
         toDate: rangeTo,
         forUserId: forUserId || undefined,
@@ -254,7 +255,7 @@ export function ApplyLeaveForm({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [isEarlyLeave, selectedCode, dayType, rangeFrom, rangeTo, rangeError, forUserId]);
+  }, [isEarlyLeave, selectedCode, dayType, session, rangeFrom, rangeTo, rangeError, forUserId]);
 
   // Sandwich policy: a Sonner toast (top left) each time the picked dates pull in weekend / holiday
   // days. One toast id, so changing the dates updates it instead of stacking; it goes away when the

@@ -269,16 +269,18 @@ export function CompensatoryDetailsView({
             <div className="space-y-3 rounded-xl border border-border/60 bg-card px-5 py-3">
             <ApprovalNoteField value={note} onChange={setNote} disabled={isProcessing} />
             <div className="flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isProcessing}
-                onClick={() => handleReject(note.trim())}
-                className="flex h-9 items-center gap-1.5 rounded-md border-red-200 px-4 text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/50 dark:hover:bg-red-950/30"
-              >
-                <X className="w-4 h-4 text-red-500" />
-                <span>{isProcessing ? "Processing..." : "Reject"}</span>
-              </Button>
+              {!request.isOwn && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isProcessing}
+                  onClick={() => handleReject(note.trim())}
+                  className="flex h-9 items-center gap-1.5 rounded-md border-red-200 px-4 text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/50 dark:hover:bg-red-950/30"
+                >
+                  <X className="w-4 h-4 text-red-500" />
+                  <span>{isProcessing ? "Processing..." : "Reject"}</span>
+                </Button>
+              )}
 
               <Button
                 type="button"

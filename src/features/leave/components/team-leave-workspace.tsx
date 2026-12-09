@@ -118,6 +118,7 @@ interface TeamLeaveItem {
 
 interface TeamCompItem {
   id: string;
+  isOwn?: boolean;
   employeeName: string;
   designation: string;
   department: string;
@@ -238,6 +239,7 @@ export function TeamLeaveWorkspace({
     setSelectedDept("ALL");
     setSelectedRowIds([]);
     setActiveTab(tab);
+    void loadData();
   };
 
   // Load the whole team queue once; filters (month, status, type, department, search) apply below,
@@ -283,13 +285,18 @@ export function TeamLeaveWorkspace({
     setSelectedRowIds([]);
   }, [searchEmployee, selectedStatus, selectedType, selectedDept, period]);
 
+  const [compFilterByPeriod, setCompFilterByPeriod] = useState(false);
+
   const inPeriodRequests = useMemo(
     () => teamRequests.filter((r) => overlapsPeriod(r.fromKey, r.toKey, period)),
     [teamRequests, period]
   );
   const inPeriodComp = useMemo(
-    () => teamCompRequests.filter((r) => overlapsPeriod(r.workKey, r.workKey, period)),
-    [teamCompRequests, period]
+    () =>
+      compFilterByPeriod
+        ? teamCompRequests.filter((r) => overlapsPeriod(r.workKey, r.workKey, period))
+        : teamCompRequests,
+    [teamCompRequests, period, compFilterByPeriod]
   );
   const metrics = useMemo(() => countByStatus(inPeriodRequests), [inPeriodRequests]);
   const compMetrics = useMemo(() => countByStatus(inPeriodComp), [inPeriodComp]);
@@ -528,7 +535,24 @@ export function TeamLeaveWorkspace({
                 </SelectContent>
               </Select>
 
-              <PeriodNav value={period} onChange={setPeriod} />
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant={!compFilterByPeriod ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setCompFilterByPeriod(false)}
+                  className="h-8 rounded-md px-2.5 text-xs"
+                >
+                  All
+                </Button>
+                <PeriodNav
+                  value={period}
+                  onChange={(next) => {
+                    setPeriod(next);
+                    setCompFilterByPeriod(true);
+                  }}
+                />
+              </div>
             </div>
 
             {/* Bulk actions for the selected pending requests */}
@@ -753,7 +777,24 @@ export function TeamLeaveWorkspace({
                 </SelectContent>
               </Select>
 
-              <PeriodNav value={period} onChange={setPeriod} />
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant={!compFilterByPeriod ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setCompFilterByPeriod(false)}
+                  className="h-8 rounded-md px-2.5 text-xs"
+                >
+                  All
+                </Button>
+                <PeriodNav
+                  value={period}
+                  onChange={(next) => {
+                    setPeriod(next);
+                    setCompFilterByPeriod(true);
+                  }}
+                />
+              </div>
             </div>
 
             {/* Table */}
@@ -852,14 +893,16 @@ export function TeamLeaveWorkspace({
                                 >
                                   <Check className="w-4 h-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickCompReject(comp.id)}
-                                  className="rounded-md p-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
-                                  title="Quick Reject"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
+                                {!comp.isOwn && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickCompReject(comp.id)}
+                                    className="rounded-md p-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
+                                    title="Quick Reject"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>

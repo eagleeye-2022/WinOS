@@ -26,9 +26,16 @@ export interface SandwichLeave {
   fromKey: string;
   toKey: string;
   durationType: LeaveDurationType | string;
+  halfDayType?: "FIRST_HALF" | "SECOND_HALF" | string | null;
   /** What the request is charged (working days + sandwiched days). */
   durationDays: number;
 }
+
+const connectsBefore = (l: { durationType: string; halfDayType?: string | null }) =>
+  !(l.durationType === "HALF_DAY" && l.halfDayType === "SECOND_HALF");
+
+const connectsAfter = (l: { durationType: string; halfDayType?: string | null }) =>
+  !(l.durationType === "HALF_DAY" && l.halfDayType === "FIRST_HALF");
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
@@ -119,6 +126,7 @@ export function applySandwich(args: {
   fromKey: string;
   toKey: string;
   durationType: LeaveDurationType | string;
+  halfDayType?: "FIRST_HALF" | "SECOND_HALF" | string | null;
   /** The working days of the request and their cost (from countLeaveDays). */
   workingKeys: string[];
   baseDays: number;
@@ -140,30 +148,43 @@ export function applySandwich(args: {
   }
   const isAway = (k: string) => isOff(k) || awayOnLeave.has(k);
 
+  const canBefore = connectsBefore(args);
+  const canAfter = connectsAfter(args);
+
   const first = workingKeys[0];
   const last = workingKeys[workingKeys.length - 1];
   let start = first;
-  for (let k = addDaysToKey(first, -1), i = 0; i < MAX_WALK && isAway(k); i++, k = addDaysToKey(k, -1)) start = k;
+  if (canBefore) {
+    for (let k = addDaysToKey(first, -1), i = 0; i < MAX_WALK && isAway(k); i++, k = addDaysToKey(k, -1)) start = k;
+  }
   let end = last;
-  for (let k = addDaysToKey(last, 1), i = 0; i < MAX_WALK && isAway(k); i++, k = addDaysToKey(k, 1)) end = k;
+  if (canAfter) {
+    for (let k = addDaysToKey(last, 1), i = 0; i < MAX_WALK && isAway(k); i++, k = addDaysToKey(k, 1)) end = k;
+  }
   if (keysBetween(start, end).length < SANDWICH_MIN_RUN) return { days: baseDays, sandwichKeys: [] };
 
   const sandwichKeys = [
-    ...offBefore(first, isOff).filter((k) => !taken.has(k)),
+    ...(canBefore ? offBefore(first, isOff).filter((k) => !taken.has(k)) : []),
     ...keysBetween(first, last).filter(isOff),
-    ...offAfter(last, isOff).filter((k) => !taken.has(k)),
+    ...(canAfter ? offAfter(last, isOff).filter((k) => !taken.has(k)) : []),
   ];
   return { days: round(baseDays + sandwichKeys.length), sandwichKeys };
 }
 
 /** Whether only off days (or nothing) lie between two ranges — i.e. they can share a run. */
 export function touchesThroughOffDays(
-  a: { fromKey: string; toKey: string },
-  b: { fromKey: string; toKey: string },
+  a: { fromKey: string; toKey: string; durationType?: string; halfDayType?: string | null },
+  b: { fromKey: string; toKey: string; durationType?: string; halfDayType?: string | null },
   isOff: (k: string) => boolean
 ): boolean {
   const [earlier, later] = a.fromKey <= b.fromKey ? [a, b] : [b, a];
   if (later.fromKey <= earlier.toKey) return true;
+  if (earlier.durationType && !connectsAfter({ durationType: earlier.durationType, halfDayType: earlier.halfDayType })) {
+    return false;
+  }
+  if (later.durationType && !connectsBefore({ durationType: later.durationType, halfDayType: later.halfDayType })) {
+    return false;
+  }
   const gap = keysBetween(addDaysToKey(earlier.toKey, 1), addDaysToKey(later.fromKey, -1));
   return gap.length <= MAX_WALK && gap.every(isOff);
 }
