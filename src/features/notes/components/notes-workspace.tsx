@@ -1556,7 +1556,10 @@ export function NotesWorkspace({
                           <div className="flex-1 overflow-hidden min-h-0 flex flex-col gap-2">
                             {note.content && (
                               <div
-                                className="html-content text-xs text-slate-800 dark:text-slate-200 leading-relaxed line-clamp-3 overflow-hidden select-none"
+                                className={cn(
+                                  "html-content text-xs text-slate-800 dark:text-slate-200 leading-relaxed overflow-hidden select-none",
+                                  !note.content.includes("<table") && "line-clamp-3"
+                                )}
                                 dangerouslySetInnerHTML={{ __html: note.content }}
                               />
                             )}

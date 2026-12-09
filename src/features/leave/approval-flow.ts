@@ -6,7 +6,6 @@
 import { after } from "next/server";
 import { db } from "@/lib/db";
 import { sendRequestUpdateEmail } from "@/lib/email";
-import { getAppBaseUrl } from "@/lib/zoho-cliq";
 import { canManageUser, isPulseAdmin, type Viewer } from "@/features/attendance/team-scope";
 
 export type ApproverRole = "Reporting Manager" | "Department Head" | "HR Admin";
@@ -164,13 +163,9 @@ const teamLeaveLink = (link: string) =>
 const PRODUCTION_BASE_URL = "https://winos.eagleeyedigital.io";
 
 /**
- * Base URL for the email buttons: APP_BASE_URL / NEXTAUTH_URL / AUTH_URL when set, else localhost
- * in development and the live WinOS site in production.
+ * Base URL for the email buttons (hardcoded to the live WinOS domain).
  */
 function emailBaseUrl(): string {
-  const configured = getAppBaseUrl();
-  if (configured) return configured;
-  if (process.env.NODE_ENV !== "production") return `http://localhost:${process.env.PORT || 3000}`;
   return PRODUCTION_BASE_URL;
 }
 

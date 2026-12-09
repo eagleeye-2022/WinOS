@@ -1172,7 +1172,7 @@ function getYesterdayTasksForEntry(
 
   const entryTime = new Date(entry.date).getTime();
   const prevEntry = allEntries
-    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED")
+    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED" && e.status !== "DRAFT")
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 
   const result: { id?: string; text: string; isCompleted: boolean }[] = [];
@@ -1220,7 +1220,7 @@ function isTaskCarriedOver(
 
   const entryTime = new Date(entry.date).getTime();
   const prevEntry = allEntries
-    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED")
+    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED" && e.status !== "DRAFT")
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 
   if (!prevEntry) return false;
@@ -1236,7 +1236,7 @@ function isTaskCarriedOver(
 function getPrevEntry(entry: MemberReviewEntry, allEntries: MemberReviewEntry[] = []): MemberReviewEntry | undefined {
   const entryTime = new Date(entry.date).getTime();
   return allEntries
-    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED")
+    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED" && e.status !== "DRAFT")
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 }
 
@@ -2008,7 +2008,7 @@ function TaskRow({
 function getPreviousEntry(entry: MemberReviewEntry, allEntries: MemberReviewEntry[] = []): MemberReviewEntry | undefined {
   const entryTime = new Date(entry.date).getTime();
   return allEntries
-    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED")
+    .filter((e) => new Date(e.date).getTime() < entryTime && e.status !== "MISSED" && e.status !== "DRAFT")
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 }
 
@@ -2638,29 +2638,47 @@ function YesterdayTasksSection({
             {totalCount} task{totalCount !== 1 ? "s" : ""}
           </span>
         </h3>
-        {totalCount > 0 && (
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            {prevEntry && (
-              <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
-                {new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(prevEntry.date))},{" "}
-                {formatShortDate(prevEntry.date)}
-              </span>
-            )}
-            {/* "From Report" / "No Report" chip hidden by request.
-            {prevEntry && dsr && (
+        {(entry.yesterdayAttendance || totalCount > 0) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            {entry.yesterdayAttendance && (
               <span
                 className={cn(
-                  "rounded-full px-2 py-0.5",
-                  dsr.hasDsr ? "bg-primary/10 text-primary" : "bg-warning/10 text-warning"
+                  "rounded-full border px-2 py-0.5",
+                  entry.yesterdayAttendance.tone === "leave"
+                    ? "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                    : entry.yesterdayAttendance.tone === "absent"
+                    ? "border-destructive/25 bg-destructive/10 text-destructive"
+                    : "border-border bg-muted text-muted-foreground"
                 )}
-                title={dsr.hasDsr ? "Done status is taken from the member's report for this day" : "The member did not fill a report for this day"}
               >
-                {dsr.hasDsr ? "From Report" : "No Report"}
+                {entry.yesterdayAttendance.label}
               </span>
-            )} */}
-            <span className="rounded-full bg-success/10 px-2 py-0.5 text-success">{doneCount}/{totalCount} done</span>
-            {totalMinutes > 0 && (
-              <span className="rounded-full bg-info/10 px-2 py-0.5 text-info">{formatEffortMinutes(totalMinutes)} logged</span>
+            )}
+            {totalCount > 0 && (
+              <>
+                {prevEntry && (
+                  <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+                    {new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(prevEntry.date))},{" "}
+                    {formatShortDate(prevEntry.date)}
+                  </span>
+                )}
+                {/* "From Report" / "No Report" chip hidden by request.
+                {prevEntry && dsr && (
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5",
+                      dsr.hasDsr ? "bg-primary/10 text-primary" : "bg-warning/10 text-warning"
+                    )}
+                    title={dsr.hasDsr ? "Done status is taken from the member's report for this day" : "The member did not fill a report for this day"}
+                  >
+                    {dsr.hasDsr ? "From Report" : "No Report"}
+                  </span>
+                )} */}
+                <span className="rounded-full bg-success/10 px-2 py-0.5 text-success">{doneCount}/{totalCount} done</span>
+                {totalMinutes > 0 && (
+                  <span className="rounded-full bg-info/10 px-2 py-0.5 text-info">{formatEffortMinutes(totalMinutes)} logged</span>
+                )}
+              </>
             )}
           </div>
         )}

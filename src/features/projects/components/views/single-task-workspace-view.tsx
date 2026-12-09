@@ -2276,10 +2276,6 @@ export function SingleTaskWorkspaceView({
                     {computeDuration(activeTask.startDate, activeTask.dueDate, activeTask.duration)}
                   </span>
                 </div>
-                <div>
-                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Total Effort Hours</span>
-                  <span className="font-bold text-foreground font-mono text-sm dark:text-zinc-100">{formattedTotalTaskHours} h</span>
-                </div>
                 <TaskPlannedWorkField
                   plan={activeTask.plannedWork}
                   owners={plannedWorkOwners}
@@ -2292,6 +2288,10 @@ export function SingleTaskWorkspaceView({
                   }
                   onSave={handleSavePlannedWork}
                 />
+                <div>
+                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Total Log Hours</span>
+                  <span className="font-bold text-foreground font-mono text-sm dark:text-zinc-100">{formattedTotalTaskHours} h</span>
+                </div>
                 <div>
                   {/* Kept in sync with the DSM recurring templates linked to this task (recurrence-sync). */}
                   <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Recurring</span>

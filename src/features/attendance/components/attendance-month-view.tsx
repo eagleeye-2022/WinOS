@@ -41,7 +41,9 @@ function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; 
     case "HOLIDAY":
       return { label: "Holiday", sub: record.holidayInfo?.name, tone: "violet" };
     case "WEEKEND":
-      return { label: "Weekend", tone: "gray" };
+      return record.checkInTime
+        ? { label: "Present", sub: "Weekend", tone: "green" }
+        : { label: "Weekend", tone: "gray" };
     default:
       // A manager marked the day absent (markAttendanceAbsentAction).
       if (record.markedAbsent) return { label: "Absent", tone: "red" };
@@ -113,7 +115,27 @@ export function AttendanceMonthView({
           const record = records[cell.dateStr];
           const isSelected = cell.dateStr === selectedDate;
           const isToday = cell.dateStr === todayKey;
+          const isHalfDay = cell.isCurrentMonth && record?.status === "HALF_DAY_LEAVE";
           const look = cell.isCurrentMonth && record ? cellLook(record, isToday) : null;
+
+          // Half-day split: 1st half vs 2nd half (leave vs working/present).
+          const workTone: PulseTone =
+            record?.checkOutTime || (!isToday && record?.checkInTime) ? "green" : "blue";
+          const workLabel =
+            record?.checkOutTime || (!isToday && record?.checkInTime) ? "Present" : "Working";
+          const leaveFirst = record?.leaveInfo?.session !== "Second Half";
+          const leftHalf = {
+            tone: leaveFirst ? ("amber" as PulseTone) : workTone,
+            label: leaveFirst ? "Half day" : workLabel,
+            sub: leaveFirst ? record?.leaveInfo?.leaveType : undefined,
+            pulse: !leaveFirst && workTone === "blue" && Boolean(record?.checkInTime),
+          };
+          const rightHalf = {
+            tone: leaveFirst ? workTone : ("amber" as PulseTone),
+            label: leaveFirst ? workLabel : "Half day",
+            sub: leaveFirst ? undefined : record?.leaveInfo?.leaveType,
+            pulse: leaveFirst && workTone === "blue" && Boolean(record?.checkInTime),
+          };
 
           return (
             <button
@@ -122,15 +144,26 @@ export function AttendanceMonthView({
               onClick={() => record && onSelectDate(record)}
               disabled={!record}
               className={cn(
-                "relative flex min-h-[96px] flex-col items-stretch border-b border-r border-border/60 p-2 text-left transition-colors [&:nth-child(7n)]:border-r-0",
+                "relative flex min-h-[96px] flex-col items-stretch overflow-hidden border-b border-r border-border/60 p-2 text-left transition-colors [&:nth-child(7n)]:border-r-0",
                 cell.isCurrentMonth ? "hover:bg-muted/50" : "bg-muted/20",
-                look && CELL_TINT[look.tone],
+                look && !isHalfDay && CELL_TINT[look.tone],
                 isSelected && "z-10 ring-2 ring-inset ring-blue-500"
               )}
             >
+              {isHalfDay && (
+                <div className="pointer-events-none absolute inset-0 grid grid-cols-2">
+                  <div className={cn("relative border-r border-border/40", CELL_TINT[leftHalf.tone])}>
+                    <span className={cn("absolute inset-x-0 bottom-0 h-0.5", BAR[leftHalf.tone])} />
+                  </div>
+                  <div className={cn("relative", CELL_TINT[rightHalf.tone])}>
+                    <span className={cn("absolute inset-x-0 bottom-0 h-0.5", BAR[rightHalf.tone])} />
+                  </div>
+                </div>
+              )}
+
               <span
                 className={cn(
-                  "flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold",
+                  "relative z-10 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold",
                   isToday
                     ? "bg-blue-600 text-white dark:bg-blue-500"
                     : cell.isCurrentMonth
@@ -141,18 +174,38 @@ export function AttendanceMonthView({
                 {cell.day}
               </span>
 
-              {look && (
-                <div className="mt-auto min-w-0 space-y-0.5 pt-1">
-                  <p className={cn("flex items-center gap-1 truncate text-[11px] font-semibold", TONE_TEXT[look.tone])}>
-                    <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[look.tone], record?.status === "WORKING_NOW" && "animate-pulse")} />
-                    {look.label}
-                  </p>
-                  {look.sub && <p className="truncate pl-2.5 text-[11px] text-muted-foreground">{look.sub}</p>}
+              {isHalfDay ? (
+                <div className="relative z-10 mt-auto grid grid-cols-2 gap-1.5 pt-1">
+                  {[leftHalf, rightHalf].map((half, i) => (
+                    <div key={i} className="min-w-0 space-y-0.5">
+                      <p className={cn("flex items-center gap-1 truncate text-[10px] font-semibold", TONE_TEXT[half.tone])}>
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 shrink-0 rounded-full",
+                            TONE_DOT[half.tone],
+                            half.pulse && "animate-pulse"
+                          )}
+                        />
+                        <span className="truncate">{half.label}</span>
+                      </p>
+                      {half.sub && <p className="truncate pl-2.5 text-[10px] text-muted-foreground">{half.sub}</p>}
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                look && (
+                  <div className="mt-auto min-w-0 space-y-0.5 pt-1">
+                    <p className={cn("flex items-center gap-1 truncate text-[11px] font-semibold", TONE_TEXT[look.tone])}>
+                      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[look.tone], record?.status === "WORKING_NOW" && "animate-pulse")} />
+                      {look.label}
+                    </p>
+                    {look.sub && <p className="truncate pl-2.5 text-[11px] text-muted-foreground">{look.sub}</p>}
+                  </div>
+                )
               )}
 
               {/* Status strip along the bottom of the cell */}
-              {look && <span className={cn("absolute inset-x-0 bottom-0 h-0.5", BAR[look.tone])} />}
+              {look && !isHalfDay && <span className={cn("absolute inset-x-0 bottom-0 h-0.5", BAR[look.tone])} />}
             </button>
           );
         })}
