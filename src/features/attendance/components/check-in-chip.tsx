@@ -116,14 +116,22 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
     }
     if (offeredRef.current) return;
     offeredRef.current = true;
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("checkout");
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    // Fresh status: the redirect can land on the same path, so the loaded one may predate the submit.
+    let cancelled = false;
+    // Fresh status first (before router.replace drops ?checkout=1 and re-renders):
+    // open Check-out straight away if still checked in and report is submitted.
     void loadStatus().then((fresh) => {
-      if (fresh?.isLive && fresh.reportSubmitted) setCaptureMode("check-out");
+      if (cancelled) return;
+      if (fresh?.isLive && fresh.reportSubmitted) {
+        setCaptureMode("check-out");
+      }
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("checkout");
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [offerCheckout, searchParams, pathname, router, loadStatus]);
 
   // Esc dismisses the reminder.

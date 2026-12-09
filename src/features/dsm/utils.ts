@@ -384,6 +384,8 @@ export function sortTeamMembers<
       if (name.includes("ujjwal") || name.includes("ujjawal")) return 1;
       if (name.includes("mohit") || name.includes("thakre") || name.includes("m.thakre")) return 2;
       if (name.includes("dhruv")) return 3;
+      if (name.includes("ajay test")) return 998;
+      if (name.includes("test d")) return 999;
     }
 
     if (isSMM) {

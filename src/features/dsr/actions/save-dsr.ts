@@ -352,16 +352,14 @@ export async function saveDsr(
   revalidatePath(`/report/member/${user.id}`);
 
   if (action === "submit") {
-    // First submit of the report for the day of the person's running check-in session (today's, or
+    // Submitting the report for the day of the person's running check-in session (today's, or
     // yesterday's when still checked in past midnight) → the top bar opens Check-out (see
-    // CheckInChip). Not for an edit, or a report for a day with no open session.
+    // CheckInChip). Not for a report for a day with no open session.
     let offerCheckout = false;
-    if (!wasSubmitted) {
-      try {
-        offerCheckout = (await findOpenSession(user.id))?.dateKey === dateStr;
-      } catch (err) {
-        console.error("[saveDsr] Couldn't look up the open check-in session:", err);
-      }
+    try {
+      offerCheckout = (await findOpenSession(user.id))?.dateKey === dateStr;
+    } catch (err) {
+      console.error("[saveDsr] Couldn't look up the open check-in session:", err);
     }
     const checkoutParam = offerCheckout ? "checkout=1" : "";
     // A previous day's report sent after its cut-off (via the DSM "submit your report first"
