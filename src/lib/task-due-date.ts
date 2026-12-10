@@ -37,7 +37,6 @@ export function effectiveDsmDueDate(
   ownDueDate: Date | string | null | undefined,
   linkedProjectDueDate: string | null | undefined
 ): Date | null {
-  if (linkedProjectDueDate && linkedProjectDueDate.trim() === "--") return null;
   const linked = projectDueDateToDate(linkedProjectDueDate);
   if (linked) return linked;
   if (!ownDueDate) return null;
