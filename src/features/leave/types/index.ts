@@ -124,6 +124,7 @@ export interface HolidayItem {
 
 export interface CompensatoryRequest {
   id: string;
+  isOwn?: boolean;
   workDate: string; // e.g., "18 Apr 2025"
   workDayOfWeek: string; // e.g., "Fri"
   hoursWorkedDisplay?: string; // e.g., "10:30 AM - 12:00 PM\n2h 30m"

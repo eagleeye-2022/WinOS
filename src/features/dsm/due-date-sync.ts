@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { dateToProjectDueDate, effectiveDsmDueDate, projectDueDateToDate } from "@/lib/task-due-date";
 
@@ -16,21 +17,33 @@ const d = db as any;
  * the same task, so all of them agree. A DSM row saved *without* a date doesn't clear the Srijan
  * date — the DSM form often re-saves rows whose date field was simply left empty.
  */
-export async function syncDueDateFromDsm(projectTaskId: string | null | undefined, dueDate: Date | null | undefined) {
-  if (!projectTaskId || !dueDate || Number.isNaN(dueDate.getTime())) return;
+export async function syncDueDateFromDsm(
+  projectTaskId: string | null | undefined,
+  dueDate: Date | null | undefined,
+  opts?: { allowClear?: boolean }
+) {
+  if (!projectTaskId) return;
+  if (dueDate == null && !opts?.allowClear) return;
+  if (dueDate != null && Number.isNaN(dueDate.getTime())) return;
   try {
     const task = await d.projectTask.findUnique({ where: { id: projectTaskId }, select: { dueDate: true } });
     if (!task) return;
-    const next = dateToProjectDueDate(dueDate);
+    const nextDate = dueDate ?? null;
+    const next = dateToProjectDueDate(nextDate);
     await Promise.all([
       task.dueDate === next
         ? null
         : d.projectTask.update({ where: { id: projectTaskId }, data: { dueDate: next, lastActivityDate: new Date() } }),
       d.standupTask.updateMany({
-        where: { projectTaskId, NOT: { dueDate } },
-        data: { dueDate },
+        where: { projectTaskId, NOT: { dueDate: nextDate } },
+        data: { dueDate: nextDate },
       }),
     ]);
+    try {
+      revalidatePath("/projects", "layout");
+    } catch {
+      // Ignore outside request context (e.g. unit tests).
+    }
   } catch (err) {
     // Best effort: the DSM save itself already succeeded.
     console.error("[due-date-sync] DSM → Srijan failed:", err);

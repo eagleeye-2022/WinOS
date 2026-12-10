@@ -1238,11 +1238,25 @@ export function SingleTaskWorkspaceView({
 
   const formattedTotalTaskHours = formatTaskMinutesShort(totalTaskMinutes);
 
-  // Planned effort hours (Planned Effort Hours field): owners as { id, name } — ownerIds and owners are built
-  // in the same order from the owner rows; fall back to the id when a name is missing.
-  const plannedWorkOwners = (activeTask.ownerIds ?? []).map((id, i) => ({
+  // Planned effort hours (Planned Effort Hours field): resolve owner names from `ownersOptions` by ID
+  // first (and keep `ownerIds` synced when `owners` changes), falling back to positional name / ID.
+  const ownerNameById = new Map(ownersOptions.map((o) => [o.id, o.name]));
+  const ownerIdByName = new Map(ownersOptions.map((o) => [o.name.trim().toLowerCase(), o.id]));
+  const resolvedOwnerIds =
+    activeTask.ownerIds &&
+    activeTask.ownerIds.length > 0 &&
+    (!activeTask.owners || activeTask.owners.length === activeTask.ownerIds.length)
+      ? activeTask.ownerIds
+      : (activeTask.owners ?? [])
+          .map((n) => ownerIdByName.get(n.trim().toLowerCase()))
+          .filter((id): id is string => Boolean(id));
+  const plannedWorkOwners = resolvedOwnerIds.map((id, i) => ({
     id,
-    name: activeTask.owners?.[i] && activeTask.owners.length === activeTask.ownerIds?.length ? activeTask.owners[i] : id,
+    name:
+      ownerNameById.get(id) ??
+      (activeTask.owners?.[i] && activeTask.owners.length === resolvedOwnerIds.length
+        ? activeTask.owners[i]
+        : id),
   }));
   const loggedMinutesByUser = taskTimeLogs.reduce<Record<string, number>>((acc, log) => {
     if (log.userId) acc[log.userId] = (acc[log.userId] ?? 0) + parseDurationMinutes(log.duration);
@@ -1978,7 +1992,10 @@ export function SingleTaskWorkspaceView({
                       if (!canEditFields) return;
                       const cleanOwners = newOwners.filter((o) => o && o.trim().toLowerCase() !== "unassigned");
                       const primaryOwner = cleanOwners.length > 0 ? cleanOwners.join(", ") : "Unassigned";
-                      handleUpdateTaskField({ owners: cleanOwners, owner: primaryOwner }).then((ok) => {
+                      const nextOwnerIds = cleanOwners
+                        .map((n) => ownerIdByName.get(n.trim().toLowerCase()))
+                        .filter((id): id is string => Boolean(id));
+                      handleUpdateTaskField({ owners: cleanOwners, owner: primaryOwner, ownerIds: nextOwnerIds }).then((ok) => {
                         if (ok) showToast("Task assigned members updated");
                       });
                     }}
@@ -2172,10 +2189,14 @@ export function SingleTaskWorkspaceView({
                       }
                       const cleanOwners = newOwners.filter((o) => o && o.trim().toLowerCase() !== "unassigned");
                       const primaryOwnerStr = cleanOwners.length > 0 ? cleanOwners.join(", ") : "Unassigned";
+                      const nextOwnerIds = cleanOwners
+                        .map((n) => ownerIdByName.get(n.trim().toLowerCase()))
+                        .filter((id): id is string => Boolean(id));
                       const updatedTask = {
                         ...activeTask,
                         owners: cleanOwners,
                         owner: primaryOwnerStr,
+                        ownerIds: nextOwnerIds,
                       };
                       setTasks((prev) =>
                         prev.map((t) => (t.id === activeTask.id ? updatedTask : t))
@@ -2276,10 +2297,6 @@ export function SingleTaskWorkspaceView({
                     {computeDuration(activeTask.startDate, activeTask.dueDate, activeTask.duration)}
                   </span>
                 </div>
-                <div>
-                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Total Effort Hours</span>
-                  <span className="font-bold text-foreground font-mono text-sm dark:text-zinc-100">{formattedTotalTaskHours} h</span>
-                </div>
                 <TaskPlannedWorkField
                   plan={activeTask.plannedWork}
                   owners={plannedWorkOwners}
@@ -2292,6 +2309,10 @@ export function SingleTaskWorkspaceView({
                   }
                   onSave={handleSavePlannedWork}
                 />
+                <div>
+                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Total Log Hours</span>
+                  <span className="font-bold text-foreground font-mono text-sm dark:text-zinc-100">{formattedTotalTaskHours} h</span>
+                </div>
                 <div>
                   {/* Kept in sync with the DSM recurring templates linked to this task (recurrence-sync). */}
                   <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Recurring</span>

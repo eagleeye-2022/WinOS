@@ -26,9 +26,14 @@ import {
   Image as ImageIcon,
   Upload,
   Loader2,
+  Table as TableIcon,
+  Rows3,
+  Columns3,
+  Trash2,
 } from "lucide-react";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Highlight } from "@tiptap/extension-highlight";
+import { TableKit } from "@tiptap/extension-table";
 import { cn } from "@/lib/utils";
 
 // Import custom SCSS node styles
@@ -104,10 +109,13 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           class: "max-w-full h-auto rounded-lg shadow-xs my-2 inline-block border border-border/50",
         },
       }),
+      TableKit.configure({
+        table: { resizable: true },
+      }),
     ],
     editorProps: {
       attributes: {
-        class: "prose max-w-none focus:outline-none min-h-[160px] p-3 text-sm leading-snug text-foreground prose-p:my-0.5 prose-p:leading-snug",
+        class: "rich-text-editor prose max-w-none focus:outline-none min-h-[160px] p-3 text-sm leading-snug text-foreground prose-p:my-0.5 prose-p:leading-snug",
       },
       handlePaste: (_view, event) => {
         const items = Array.from(event.clipboardData?.items || []);
@@ -359,6 +367,62 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
         >
           <Quote size={14} />
         </button>
+
+        <div className="w-px h-5 bg-border mx-1" />
+
+        {/* Table */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          className={toolbarBtnClass(editor.isActive("table"))}
+          title="Insert Table"
+        >
+          <TableIcon size={14} />
+        </button>
+        {editor.isActive("table") && (
+          <>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+              className={toolbarBtnClass(false)}
+              title="Add row below"
+            >
+              <Rows3 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+              className={toolbarBtnClass(false)}
+              title="Add column right"
+            >
+              <Columns3 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteRow().run()}
+              className={toolbarBtnClass(false)}
+              title="Delete row"
+            >
+              <Rows3 size={14} className="text-destructive" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+              className={toolbarBtnClass(false)}
+              title="Delete column"
+            >
+              <Columns3 size={14} className="text-destructive" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteTable().run()}
+              className={toolbarBtnClass(false)}
+              title="Delete table"
+            >
+              <Trash2 size={14} className="text-destructive" />
+            </button>
+          </>
+        )}
 
         <div className="w-px h-5 bg-border mx-1" />
 

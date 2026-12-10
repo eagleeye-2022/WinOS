@@ -14,22 +14,27 @@ type Client = typeof db | Tx;
 /** Days either side of a request that are read: covers the 31-day walk of a run plus a neighbour's own walk. */
 const WINDOW_DAYS = 70;
 
-/** The person's off days (their weekend days + mandatory holidays) around a range. */
+/** The person's off days (their weekend days + mandatory holidays, minus approved comp-off work days) around a range. */
 export async function loadOffDays(client: Client, userId: string, fromKey: string, toKey: string) {
   const start = dateFromKey(addDaysToKey(fromKey, -WINDOW_DAYS))!;
   const endExclusive = dateFromKey(addDaysToKey(toKey, WINDOW_DAYS + 1))!;
-  const [user, holidays] = await Promise.all([
+  const [user, holidays, approvedComps] = await Promise.all([
     client.user.findUnique({ where: { id: userId }, select: { saturdaysOff: true } }),
     client.holiday.findMany({
       where: { date: { gte: start, lt: endExclusive }, ...MANDATORY_HOLIDAY },
       select: { date: true, name: true },
     }),
+    client.compensatoryRequest.findMany({
+      where: { userId, status: "APPROVED", workDate: { gte: start, lt: endExclusive } },
+      select: { workDate: true },
+    }),
   ]);
   const holidayNames = new Map(holidays.map((h) => [dateKeyFromUtc(h.date), h.name]));
+  const workedOffKeys = new Set(approvedComps.map((c) => dateKeyFromUtc(c.workDate)));
   const saturdaysOff = user?.saturdaysOff;
   return {
     holidayNames,
-    isOff: (k: string) => holidayNames.has(k) || isWeekendKey(k, saturdaysOff),
+    isOff: (k: string) => (holidayNames.has(k) || isWeekendKey(k, saturdaysOff)) && !workedOffKeys.has(k),
   };
 }
 
@@ -53,6 +58,7 @@ async function liveLeaveAround(client: Client, userId: string, fromKey: string, 
       fromKey: dateKeyFromUtc(r.fromDate),
       toKey: dateKeyFromUtc(r.toDate),
       durationType: r.durationType,
+      halfDayType: r.halfDayType,
       durationDays: r.durationDays,
     } satisfies SandwichLeave,
   }));
@@ -69,6 +75,7 @@ export async function sandwichForNewRequest(
     fromKey: string;
     toKey: string;
     durationType: string;
+    halfDayType?: "FIRST_HALF" | "SECOND_HALF" | null;
     workingKeys: string[];
     baseDays: number;
   }
@@ -136,6 +143,58 @@ export async function resandwichNeighbours(
     }
 
     const lopAfter = round(Math.max(0, r.lopDaysCount + lopDelta));
+    await tx.leaveRequest.update({
+      where: { id: r.id },
+      data: { durationDays: days, lopDaysCount: lopAfter, isLossOfPay: lopAfter > 0 },
+    });
+    await tx.userLeaveBalance.updateMany({
+      where: { userId: r.userId, leaveTypeId: r.leaveTypeId, year },
+      data:
+        r.status === "APPROVED"
+          ? { bookedDays: { increment: delta }, lossOfPayDays: lopDelta ? { increment: lopDelta } : undefined }
+          : { pendingDays: { increment: delta } },
+    });
+    item.leave.durationDays = days;
+    changed.push({ id: r.id, leaveTypeName: r.leaveType.name, fromKey: item.leave.fromKey, toKey: item.leave.toKey, before, after: days });
+  }
+  return changed;
+}
+
+/**
+ * After a compensatory off request is approved on `workKey`, that day is no longer an off day,
+ * so any neighbouring live leaves that had sandwiched it (or lost their 3-day run) are recalculated
+ * and refunded (reducing durationDays, bookedDays/pendingDays, and LOP days if applicable).
+ */
+export async function resandwichAroundCompOff(
+  tx: Tx,
+  comp: { userId: string; workKey: string }
+): Promise<{ id: string; leaveTypeName: string; fromKey: string; toKey: string; before: number; after: number }[]> {
+  const [{ isOff }, live] = await Promise.all([
+    loadOffDays(tx, comp.userId, comp.workKey, comp.workKey),
+    liveLeaveAround(tx, comp.userId, comp.workKey, comp.workKey),
+  ]);
+
+  const changed: Awaited<ReturnType<typeof resandwichAroundCompOff>> = [];
+  for (const item of live) {
+    const base = baseCharge(item.leave, isOff);
+    if (base.workingKeys.length === 0) continue;
+    const others = live.filter((o) => o !== item).map((o) => o.leave);
+    const { days } = applySandwich({
+      ...item.leave,
+      workingKeys: base.workingKeys,
+      baseDays: base.days,
+      others,
+      isOff,
+    });
+    const before = item.leave.durationDays;
+    const delta = round(days - before);
+    if (delta >= -0.01) continue;
+
+    const r = item.row;
+    const year = r.fromDate.getUTCFullYear();
+    const lopDelta = r.isLossOfPay ? -Math.min(r.lopDaysCount, -delta) : 0;
+    const lopAfter = round(Math.max(0, r.lopDaysCount + lopDelta));
+
     await tx.leaveRequest.update({
       where: { id: r.id },
       data: { durationDays: days, lopDaysCount: lopAfter, isLossOfPay: lopAfter > 0 },

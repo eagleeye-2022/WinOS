@@ -17,12 +17,26 @@ const offDays = (holidays: string[] = [], saturdaysOff?: number[]) => (k: string
 function charge(
   fromKey: string,
   toKey: string,
-  opts: { durationType?: string; others?: SandwichLeave[]; isOff?: (k: string) => boolean } = {}
+  opts: {
+    durationType?: string;
+    halfDayType?: "FIRST_HALF" | "SECOND_HALF";
+    others?: SandwichLeave[];
+    isOff?: (k: string) => boolean;
+  } = {}
 ) {
   const isOff = opts.isOff ?? offDays();
   const durationType = opts.durationType ?? "FULL_DAY";
   const base = baseCharge({ fromKey, toKey, durationType }, isOff);
-  return applySandwich({ fromKey, toKey, durationType, workingKeys: base.workingKeys, baseDays: base.days, others: opts.others ?? [], isOff });
+  return applySandwich({
+    fromKey,
+    toKey,
+    durationType,
+    halfDayType: opts.halfDayType,
+    workingKeys: base.workingKeys,
+    baseDays: base.days,
+    others: opts.others ?? [],
+    isOff,
+  });
 }
 
 const leave = (fromKey: string, toKey: string, durationDays: number, durationType = "FULL_DAY"): SandwichLeave => ({
@@ -71,10 +85,28 @@ describe("sandwich policy — one request", () => {
     expect(charge("2026-12-12", "2026-12-12", { isOff })).toEqual({ days: 1, sandwichKeys: [] });
   });
 
-  it("a half day counts like a full day: Friday half day = 0.5 + Sat + Sun", () => {
-    expect(charge("2026-12-04", "2026-12-04", { durationType: "HALF_DAY" })).toEqual({
+  it("a half day counts like a full day when adjacent to the off days (Fri 2nd half = 0.5 + Sat + Sun)", () => {
+    expect(charge("2026-12-04", "2026-12-04", { durationType: "HALF_DAY", halfDayType: "SECOND_HALF" })).toEqual({
       days: 2.5,
       sandwichKeys: ["2026-12-05", "2026-12-06"],
+    });
+  });
+
+  it("Friday first half does not sandwich Sat–Sun (worked Friday 2nd half)", () => {
+    expect(charge("2026-12-04", "2026-12-04", { durationType: "HALF_DAY", halfDayType: "FIRST_HALF" })).toEqual({
+      days: 0.5,
+      sandwichKeys: [],
+    });
+  });
+
+  it("Monday first half sandwiches Sat–Sun before it, Monday second half does not", () => {
+    expect(charge("2026-12-07", "2026-12-07", { durationType: "HALF_DAY", halfDayType: "FIRST_HALF" })).toEqual({
+      days: 2.5,
+      sandwichKeys: ["2026-12-05", "2026-12-06"],
+    });
+    expect(charge("2026-12-07", "2026-12-07", { durationType: "HALF_DAY", halfDayType: "SECOND_HALF" })).toEqual({
+      days: 0.5,
+      sandwichKeys: [],
     });
   });
 
@@ -129,6 +161,18 @@ describe("sandwich policy — with the person's other leave", () => {
 
   it("when the Friday is cancelled, recounting the Monday alone gives it the weekend", () => {
     expect(charge("2026-12-07", "2026-12-07", { others: [] }).days).toBe(3);
+  });
+
+  it("working Saturday (approved comp-off) breaks the sandwich for Friday and Monday", () => {
+    const isOffWithSatWorked = (k: string) => k !== "2026-12-05" && offDays()(k);
+    expect(charge("2026-12-04", "2026-12-04", { isOff: isOffWithSatWorked })).toEqual({
+      days: 1,
+      sandwichKeys: [],
+    });
+    expect(charge("2026-12-07", "2026-12-07", { isOff: isOffWithSatWorked })).toEqual({
+      days: 1,
+      sandwichKeys: [],
+    });
   });
 });
 

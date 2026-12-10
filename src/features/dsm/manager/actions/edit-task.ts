@@ -66,8 +66,10 @@ export async function editTask(
   });
 
   // Keep the linked Srijan task's due date (and other DSM rows for it) in step with this row.
-  if (dataToUpdate.dueDate instanceof Date) {
-    await syncDueDateFromDsm(task.projectTaskId, dataToUpdate.dueDate);
+  if (formData.has("dueDate")) {
+    await syncDueDateFromDsm(task.projectTaskId, (dataToUpdate.dueDate as Date | null | undefined) ?? null, {
+      allowClear: true,
+    });
   }
 
   // Only a NAT task (the "Not Aligned Task (NAT)" list — created from a DSM row with no task

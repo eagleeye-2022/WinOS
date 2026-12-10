@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { toUtcDate, toIsoDateStr, getWeekRange, getTeamRank, sortTeamGroups, sortTeamMembers } from "../utils";
 import { entriesWithLinkedDueDates } from "../due-date-sync";
 import { isFullDayLeave } from "./leave-utils";
+import { loadAttendanceRange } from "@/features/attendance/attendance-data";
+import { addDaysToKey } from "@/features/attendance/utils";
 
 export { getTeamRank, sortTeamGroups, sortTeamMembers };
 
@@ -190,6 +192,11 @@ export type TeamWithMembers = {
   members: { id: string; userId: string; user: { id: string; name: string | null; email: string; title: string | null } }[];
 };
 
+export type YesterdayAttendanceChip = {
+  label: string;
+  tone: "leave" | "absent" | "off";
+};
+
 export type MemberReview = {
   user: { id: string; name: string | null; email: string; title: string | null };
   entries: MemberReviewEntry[];
@@ -266,6 +273,8 @@ export type MemberReviewEntry = {
    * includes this member (attendee or organizer). Read-only here — they belong to the other entry.
    */
   sharedSupportMeetings?: SharedSupportMeeting[];
+  /** Pulse attendance status for the day before this entry (when On Leave / Absent / Off). */
+  yesterdayAttendance?: YesterdayAttendanceChip | null;
 };
 
 export type SharedSupportMeeting = {
@@ -783,6 +792,111 @@ export async function getMemberReview(
 
   const entries = entriesWithLinkedDueDates(await attachMentionedUsers(entriesRaw)) as MemberReviewEntry[];
 
+  // Ensure we have the member's most recent submitted DSM even if they were away > 7 days before `start`.
+  const hasPrevSubmitted = entries.some(
+    (e) =>
+      new Date(e.date).getTime() < start.getTime() &&
+      e.status !== "MISSED" &&
+      e.status !== "DRAFT"
+  );
+  if (!hasPrevSubmitted) {
+    const olderSubmitted = await d.standupEntry.findFirst({
+      where: {
+        userId: memberId,
+        date: { lt: extendedStart },
+        status: { in: ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"] },
+      },
+      include: {
+        tasks: {
+          orderBy: { order: "asc" },
+          include: {
+            addedBy: { select: { id: true, name: true, email: true, image: true, role: true } },
+            editedBy: { select: { id: true, name: true, email: true, image: true, role: true } },
+            projectTask: {
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                status: true,
+                dueDate: true,
+                ownerId: true,
+                owner: true,
+                owners: { select: { userId: true } },
+                project: { select: { id: true, name: true, code: true, ownerId: true, projectCategory: true } },
+              },
+            },
+            project: { select: { id: true, name: true } },
+            recurringTask: { select: { id: true, recurrenceRule: true, startDate: true } },
+          },
+        },
+        blockers: {
+          include: {
+            mentionedUser: { select: { id: true, name: true, email: true } },
+            editedBy: { select: { id: true, name: true, email: true } },
+          },
+        },
+        supportNeeds: {
+          orderBy: { order: "asc" },
+          include: {
+            mentionedUser: { select: { id: true, name: true, email: true } },
+            editedBy: { select: { id: true, name: true, email: true } },
+            event: {
+              select: {
+                id: true,
+                title: true,
+                description: true,
+                start: true,
+                end: true,
+                isAllDay: true,
+                updatedAt: true,
+                organizer: { select: { email: true } },
+                attendees: { select: { email: true, status: true } },
+              },
+            },
+          },
+        },
+        reviewedBy: { select: { name: true, email: true } },
+        timelineEvents: { orderBy: { occurredAt: "asc" } },
+      },
+      orderBy: { date: "desc" },
+    });
+    if (olderSubmitted) {
+      const [enriched] = entriesWithLinkedDueDates(await attachMentionedUsers([olderSubmitted])) as MemberReviewEntry[];
+      if (enriched) entries.push(enriched);
+    }
+  }
+
+  // Pulse attendance status for the day before each entry (shown as a chip when On Leave / Absent / Off).
+  const yesterdayKeys = Array.from(
+    new Set(entries.map((e) => addDaysToKey(toIsoDateStr(toUtcDate(new Date(e.date))), -1)))
+  );
+  const yesterdayChipByDate = new Map<string, YesterdayAttendanceChip | null>();
+  if (yesterdayKeys.length > 0) {
+    const sortedKeys = [...yesterdayKeys].sort();
+    const range = await loadAttendanceRange([memberId], sortedKeys[0], sortedKeys[sortedKeys.length - 1]);
+    for (const day of range.daysFor(memberId, sortedKeys)) {
+      const { status, beforeJoining } = day.resolved;
+      let chip: YesterdayAttendanceChip | null = null;
+      if (status === "ON_LEAVE") {
+        chip = { label: "Yesterday: On Leave", tone: "leave" };
+      } else if (status === "HALF_DAY_LEAVE") {
+        chip = { label: "Yesterday: Half Day Leave", tone: "leave" };
+      } else if (status === "EARLY_LEAVE") {
+        chip = { label: "Yesterday: Early Leave", tone: "leave" };
+      } else if ((status === "ABSENT" || status === "ACTION_REQUIRED") && !beforeJoining) {
+        chip = { label: "Yesterday: Absent", tone: "absent" };
+      } else if (status === "HOLIDAY") {
+        chip = {
+          label: day.holiday?.name ? `Yesterday: Holiday (${day.holiday.name})` : "Yesterday: Holiday",
+          tone: "off",
+        };
+      } else if (status === "WEEKEND") {
+        chip = { label: "Yesterday: Weekend", tone: "off" };
+      }
+      yesterdayChipByDate.set(day.key, chip);
+    }
+  }
+
   // Meetings scheduled from other members' "Support Needed" items that include this member.
   const sharedRaw: {
     id: string;
@@ -832,10 +946,15 @@ export async function getMemberReview(
     sharedByDate.set(key, list);
   }
 
-  const withShared = entries.map((e) => ({
-    ...e,
-    sharedSupportMeetings: sharedByDate.get(toIsoDateStr(toUtcDate(new Date(e.date)))) ?? [],
-  }));
+  const withShared = entries.map((e) => {
+    const entryKey = toIsoDateStr(toUtcDate(new Date(e.date)));
+    const yesterdayKey = addDaysToKey(entryKey, -1);
+    return {
+      ...e,
+      sharedSupportMeetings: sharedByDate.get(entryKey) ?? [],
+      yesterdayAttendance: yesterdayChipByDate.get(yesterdayKey) ?? null,
+    };
+  });
 
   return { user, entries: withShared };
 }

@@ -37,7 +37,7 @@ import {
   validateLeaveRequest,
   type LeaveDurationType,
 } from "../leave-rules";
-import { resandwichNeighbours, sandwichDayLabels, sandwichForNewRequest } from "../sandwich-server";
+import { resandwichAroundCompOff, resandwichNeighbours, sandwichDayLabels, sandwichForNewRequest } from "../sandwich-server";
 
 // Every action returns an ActionResult instead of throwing (see ../action-result for why).
 // `fail()` inside an action body ends it with a user-facing message.
@@ -204,6 +204,7 @@ function attachmentRows(files: UploadedAttachment[], uploadedById: string) {
 export async function previewLeaveDaysAction(data: {
   leaveTypeCode: string;
   durationType: "FULL_DAY" | "HALF_DAY";
+  halfDayType?: "FIRST_HALF" | "SECOND_HALF";
   fromDate: string;
   toDate: string;
   /** Manager applying for someone: check that person's eligibility and other requests. */
@@ -261,6 +262,7 @@ export async function previewLeaveDaysAction(data: {
       fromKey,
       toKey,
       durationType: data.durationType,
+      halfDayType: data.durationType === "HALF_DAY" ? data.halfDayType : undefined,
       workingKeys: base.workingKeys,
       baseDays: base.days,
     });
@@ -396,6 +398,7 @@ export async function applyLeaveAction(formData: {
       fromKey,
       toKey,
       durationType: formData.durationType,
+      halfDayType: formData.durationType === "HALF_DAY" ? formData.halfDayType : undefined,
       workingKeys: base.workingKeys,
       baseDays: base.days,
     });
@@ -470,13 +473,19 @@ export async function applyLeaveAction(formData: {
       // Pending requests already hold part of the balance; monthly types only offer what's accrued;
       // comp-off only counts credits that haven't expired.
       const available = await effectiveAvailable(tx, { userId, type: leaveType, balance, onKey: fromKey });
-      const outcome = applyExceededRule({
+      const rawOutcome = applyExceededRule({
         policy: leaveType,
         days: count.days,
         available,
         toKey,
         yearEndKey: leaveType.yearEndDate ? dateKeyFromUtc(leaveType.yearEndDate) : null,
       });
+      // For sandwich days, deduct the remaining leave balance down to 0 first and mark only the
+      // excess as Loss of Pay instead of blocking when the user had enough balance for their working days.
+      const outcome =
+        "error" in rawOutcome && sandwich.sandwichKeys.length > 0 && available >= base.days
+          ? { isLossOfPay: true, lopDays: Math.round((count.days - Math.max(0, available)) * 100) / 100 }
+          : rawOutcome;
       if ("error" in outcome) fail(outcome.error);
 
       // No approval steps (manager approval not required) → approved on submit and booked at once.
@@ -954,7 +963,6 @@ export async function approveCompensatoryAction(requestId: string, comments?: st
     const comp = await db.compensatoryRequest.findUnique({ where: { id: requestId } });
     if (!comp) fail("Compensatory request not found.");
     if (comp.status !== "PENDING") fail("This request has already been reviewed.");
-    if (isSelfAction(manager, comp.userId)) fail("You can't approve your own comp-off — another manager or an admin has to.");
     if (!(await canManageUser(manager, comp.userId, "leave.compoff"))) fail("You don't have permission to approve this person's comp-off.");
 
     // The credit lands on the COMP leave type — without it, approving would credit nothing.
@@ -963,7 +971,7 @@ export async function approveCompensatoryAction(requestId: string, comments?: st
       fail('No "Compensatory Off" leave type (code COMP) is set up. Create it under Leave Policy before approving.');
     }
 
-    await db.$transaction(async (tx) => {
+    const resandwiched = await db.$transaction(async (tx) => {
       // Conditional on PENDING so approving twice can't credit the balance twice.
       const { count } = await tx.compensatoryRequest.updateMany({
         where: { id: requestId, status: "PENDING" },
@@ -988,13 +996,19 @@ export async function approveCompensatoryAction(requestId: string, comments?: st
         update: { allocatedDays: { increment: comp.creditedDays } },
         create: { userId: comp.userId, leaveTypeId: compLeaveType.id, year, allocatedDays: comp.creditedDays },
       });
+
+      return resandwichAroundCompOff(tx, { userId: comp.userId, workKey: dateKeyFromUtc(comp.workDate) });
     });
+
+    const refundNote = resandwiched.length
+      ? ` Adjacent leave recalculated (${resandwiched.map((c) => `${c.leaveTypeName}: ${c.before}→${c.after} day(s)`).join(", ")}).`
+      : "";
 
     await notify(manager.id, [
       {
         userId: comp.userId,
         title: "Comp-off approved",
-        message: `${manager.name || "Your manager"} approved your comp-off for ${leaveDateLabel(dateKeyFromUtc(comp.workDate), dateKeyFromUtc(comp.workDate))}: ${comp.creditedDays} day(s) added to your balance.${withNote(note)}`,
+        message: `${manager.name || "Your manager"} approved your comp-off for ${leaveDateLabel(dateKeyFromUtc(comp.workDate), dateKeyFromUtc(comp.workDate))}: ${comp.creditedDays} day(s) added to your balance.${refundNote}${withNote(note)}`,
         relatedEntryId: comp.id,
       },
     ], { link: ROUTES.pulseCompensatoryRequest(comp.id) });
