@@ -8,5 +8,5 @@ export default async function UsersPage() {
   if ((session.user as { role?: string })?.role !== "MANAGER") {
     redirect(ROUTES.dashboard);
   }
-  redirect(ROUTES.settingsUsers);
+  redirect(ROUTES.pulseUsers);
 }

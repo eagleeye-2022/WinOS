@@ -61,6 +61,8 @@ export const ROUTES = {
   pulseProfile: "/pulse/profile",
   pulseMemberProfile: (userId: string) => `/pulse/profile/${userId}` as const,
   pulseAddMember: "/pulse/profile/new",
+  pulseUsers: "/pulse/users",
+  pulseProfileAccess: "/pulse/profile-access",
   setu: "/setu",
   // Setu (BNI networking): five feature tabs.
   setu121: "/setu/121-meetings",

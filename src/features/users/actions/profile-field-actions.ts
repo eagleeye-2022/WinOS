@@ -5,7 +5,13 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROUTES } from "@/constants/routes";
 import { canManageUser } from "@/features/attendance/team-scope";
-import { pulseAllowed, pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
+import { canAccessPulseAdmin, pulseAllowed, pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
+
+function roleDbFields(selected: string): { role: "TEAM_MEMBER" | "MANAGER"; profileRole: "EMPLOYEE" | "MANAGER" | "ADMIN" } {
+  if (selected === "ADMIN") return { role: "MANAGER", profileRole: "ADMIN" };
+  if (selected === "MANAGER") return { role: "MANAGER", profileRole: "MANAGER" };
+  return { role: "TEAM_MEMBER", profileRole: "EMPLOYEE" };
+}
 import {
   canEditProfileField,
   isProfileField,
@@ -54,6 +60,9 @@ export async function updateProfileFieldAction(
 
   const parsed = parseProfileFieldValue(field, raw);
   if ("error" in parsed) return { ok: false, error: parsed.error };
+  if (field === "role" && parsed.value === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
+    return { ok: false, error: "Only an Admin can assign the Admin role." };
+  }
 
   // Reporting managers: a real member, never yourself; the primary must be a manager (as in the form).
   if (PROFILE_FIELDS[field].kind === "user" && typeof parsed.value === "string") {
@@ -65,8 +74,12 @@ export async function updateProfileFieldAction(
     }
   }
 
+  const updateData = field === "role" && typeof parsed.value === "string"
+    ? roleDbFields(parsed.value)
+    : { [field]: parsed.value };
+
   try {
-    await db.user.update({ where: { id: targetUserId }, data: { [field]: parsed.value } });
+    await db.user.update({ where: { id: targetUserId }, data: updateData });
   } catch (err) {
     if ((err as { code?: string })?.code === "P2002") {
       // Unique columns: Member ID and work email.
@@ -76,6 +89,7 @@ export async function updateProfileFieldAction(
     return { ok: false, error: "Couldn't save. Try again." };
   }
 
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
   revalidatePath(ROUTES.pulseProfile);
 
@@ -118,13 +132,19 @@ export async function createMemberAction(values: Partial<Record<string, string>>
     }
   }
 
+  if (data.role === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
+    fieldErrors.role = "Only an Admin can assign the Admin role.";
+  }
+
   const firstError = Object.values(fieldErrors)[0];
   if (firstError) return { ok: false, error: firstError, fieldErrors };
+
+  const roleFields = typeof data.role === "string" ? roleDbFields(data.role) : {};
 
   try {
     const user = await db.user.create({
       // Same as User Management's Add Member: they sign in with an OTP to this (verified) work email.
-      data: { ...data, email: data.email as string, emailVerified: new Date() } as Parameters<typeof db.user.create>[0]["data"],
+      data: { ...data, ...roleFields, email: data.email as string, emailVerified: new Date() } as Parameters<typeof db.user.create>[0]["data"],
       select: { id: true },
     });
     revalidateProfiles();
@@ -191,12 +211,18 @@ export async function updateMemberProfileAction(
     }
   }
 
+  if (data.role === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
+    fieldErrors.role = "Only an Admin can assign the Admin role.";
+  }
+
   const firstError = Object.values(fieldErrors)[0];
   if (firstError) return { ok: false, error: firstError, fieldErrors };
   if (Object.keys(data).length === 0) return { ok: true };
 
+  const roleFields = typeof data.role === "string" ? roleDbFields(data.role) : {};
+
   try {
-    await db.user.update({ where: { id: targetUserId }, data });
+    await db.user.update({ where: { id: targetUserId }, data: { ...data, ...roleFields } });
   } catch (err) {
     const e = err as { code?: string; meta?: { target?: string[] | string } };
     if (e?.code === "P2002") {
@@ -235,6 +261,7 @@ function canEditPerson(viewer: { id: string; role: string | null; profileRole: s
 }
 
 function revalidateProfiles() {
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
   revalidatePath(ROUTES.pulseProfile);
 }

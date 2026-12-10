@@ -16,6 +16,7 @@ export interface TeamMemberRow {
   email: string;
   initials: string;
   role: UserRole;
+  profileRole?: string | null;
   image: string | null;
   title: string | null;
   department: string | null;
@@ -90,6 +91,7 @@ export async function getTeamMembersAction(): Promise<TeamMemberRow[]> {
       email: u.email,
       initials: getInitials(name),
       role: u.role,
+      profileRole: u.profileRole,
       image: u.image || null,
       title: u.title,
       department: u.department,
@@ -242,6 +244,7 @@ export async function addTeamMemberAction(input: MemberFormInput): Promise<{ id:
     },
   });
 
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
   return { id: user.id };
 }
@@ -295,6 +298,7 @@ export async function updateTeamMemberAction(input: UpdateTeamMemberInput): Prom
     },
   });
 
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 
@@ -412,6 +416,7 @@ export async function deleteUserDocumentAction(userId: string, kind: string): Pr
   await db.userDocument.deleteMany({
     where: { userId, kind },
   });
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 
@@ -422,6 +427,7 @@ export async function uploadProfileImageAction(userId: string, formData: FormDat
   const { url } = await saveUploadedFile(file);
 
   await db.user.update({ where: { id: userId }, data: { image: url } });
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
   return { url };
 }
@@ -429,17 +435,20 @@ export async function uploadProfileImageAction(userId: string, formData: FormDat
 export async function updateUserImageAction(userId: string, imageUrl: string | null): Promise<{ url: string | null }> {
   const finalUrl = imageUrl && imageUrl.trim() ? imageUrl.trim() : null;
   await db.user.update({ where: { id: userId }, data: { image: finalUrl } });
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
   return { url: finalUrl };
 }
 
 export async function toggleUserLoginAction(userId: string, isActive: boolean): Promise<void> {
   await db.user.update({ where: { id: userId }, data: { isActive } });
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 
 export async function deleteTeamMemberAction(userId: string): Promise<void> {
   await db.user.delete({ where: { id: userId } });
+  revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 

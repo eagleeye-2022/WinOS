@@ -51,7 +51,7 @@ export function TeamWorkspace({
           </TabsList>
 
           <Button asChild className="gap-1.5">
-            <Link href={ROUTES.settingsUsersNew}>
+            <Link href={ROUTES.pulseAddMember}>
               <Plus size={16} />
               Add Member
             </Link>

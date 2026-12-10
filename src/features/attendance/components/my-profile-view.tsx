@@ -618,14 +618,24 @@ export function ProfileView(props: ProfileViewProps) {
         : kind === "saturdays"
         ? decodeSaturdaysOff(res.value ?? "")
         : res.value;
-    setProfile((p) => (p ? { ...p, [field]: value } : p));
+    setProfile((p) => {
+      if (!p) return p;
+      if (field === "role") {
+        if (value === "ADMIN") return { ...p, role: "MANAGER", profileRole: "ADMIN" };
+        if (value === "MANAGER") return { ...p, role: "MANAGER", profileRole: "MANAGER" };
+        return { ...p, role: "TEAM_MEMBER", profileRole: "EMPLOYEE" };
+      }
+      return { ...p, [field]: value };
+    });
     // A new reporting manager needs their name / photo / ID for the card.
     if (PROFILE_FIELDS[field].kind === "user") await refreshProfile();
     return null;
   };
   /** Props for an editable detail: its stored value, plus onSave when this viewer may change it. */
+  const effectiveRole =
+    profile.profileRole === "ADMIN" || profile.profileRole === "PORTAL_OWNER" ? "ADMIN" : profile.role;
   const edit = (field: ProfileField) => {
-    const v = (profile as Record<string, unknown>)[field];
+    const v = field === "role" ? effectiveRole : (profile as Record<string, unknown>)[field];
     return {
       field,
       label: PROFILE_FIELDS[field].label,
@@ -714,7 +724,7 @@ export function ProfileView(props: ProfileViewProps) {
     // viewer may change it (the server re-checks on save).
     const initialValues = emptyMemberValues();
     for (const f of Object.keys(PROFILE_FIELDS) as ProfileField[]) {
-      const v = (profile as Record<string, unknown>)[f];
+      const v = f === "role" ? effectiveRole : (profile as Record<string, unknown>)[f];
       if (v instanceof Date) initialValues[f] = toDateInput(v);
       else if (Array.isArray(v)) initialValues[f] = encodeSaturdaysOff(v);
       else if (typeof v === "string" && v) initialValues[f] = v;

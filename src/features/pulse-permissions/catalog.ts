@@ -24,11 +24,12 @@
  */
 
 export type PulseLevel = "NONE" | "OWN" | "TEAM" | "ALL";
-export type PulseColumn = "MANAGER" | "MEMBER";
+export type PulseColumn = "MEMBER" | "RM1" | "RM2";
 
 export const PULSE_COLUMNS: { key: PulseColumn; label: string; hint: string }[] = [
-  { key: "MANAGER", label: "Manager", hint: "Role Manager or profile role Manager (admins always have everything)" },
-  { key: "MEMBER", label: "Member", hint: "Everyone else" },
+  { key: "MEMBER", label: "Team Member", hint: "Regular team members" },
+  { key: "RM1", label: "Reporting Manager 1", hint: "Primary reporting managers (reportingToId)" },
+  { key: "RM2", label: "Reporting Manager 2", hint: "Secondary reporting managers (secondaryReportingToId)" },
 ];
 
 export const PULSE_LEVEL_LABEL: Record<PulseLevel, string> = {
@@ -58,30 +59,30 @@ export interface PulsePermissionRow {
 
 export const PULSE_PERMISSIONS = [
   // Attendance
-  { key: "attendance.view", section: "attendance", label: "View attendance", hint: "Team Attendance, a member's attendance page and its edit history", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
-  { key: "attendance.edit", section: "attendance", label: "Edit check-in / check-out & mark absent", hint: "Every change is kept in the day's history", levels: ["NONE", "OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "attendance.regularizeFor", section: "attendance", label: "Raise regularization for someone else", hint: "Everyone can always regularize their own attendance", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "attendance.review", section: "attendance", label: "Approve & reject regularizations", hint: "Team / All include their own requests", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "attendance.view", section: "attendance", label: "View attendance", hint: "Team Attendance, a member's attendance page and its edit history", levels: ["OWN", "TEAM", "ALL"], defaults: { MEMBER: "OWN", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "attendance.edit", section: "attendance", label: "Edit check-in / check-out & mark absent", hint: "Every change is kept in the day's history", levels: ["NONE", "OWN", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "attendance.regularizeFor", section: "attendance", label: "Raise regularization for someone else", hint: "Everyone can always regularize their own attendance", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "attendance.review", section: "attendance", label: "Approve & reject regularizations", hint: "Team / All include their own requests", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
 
   // Leave
-  { key: "leave.view", section: "leave", label: "View leave", hint: "Team Leave requests, comp-off requests, team calendar and a member's leave page", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
-  { key: "leave.applyFor", section: "leave", label: "Apply leave for someone else", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.approve", section: "leave", label: "Approve & reject leave", hint: "Reporting manager step — Department Head and HR steps keep their own rules. Team / All let them approve their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.cancel", section: "leave", label: "Cancel someone else's leave", hint: "Everyone can always cancel their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.compoff", section: "leave", label: "Approve & reject comp-off", hint: "Never their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.adjust", section: "leave", label: "Adjust leave balances", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.policy", section: "leave", label: "Leave types & policy", hint: "Create, edit, switch off and delete leave types", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "leave.holidays", section: "leave", label: "Manage holidays", hint: "Add and delete holidays (everyone sees the list)", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "leave.view", section: "leave", label: "View leave", hint: "Team Leave requests, comp-off requests, team calendar and a member's leave page", levels: ["OWN", "TEAM", "ALL"], defaults: { MEMBER: "OWN", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "leave.applyFor", section: "leave", label: "Apply leave for someone else", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "leave.approve", section: "leave", label: "Approve & reject leave", hint: "Reporting manager step — Department Head and HR steps keep their own rules. Team / All let them approve their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "leave.cancel", section: "leave", label: "Cancel someone else's leave", hint: "Everyone can always cancel their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "leave.compoff", section: "leave", label: "Approve & reject comp-off", hint: "Never their own", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "leave.adjust", section: "leave", label: "Adjust leave balances", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "TEAM" } },
+  { key: "leave.policy", section: "leave", label: "Leave types & policy", hint: "Create, edit, switch off and delete leave types", levels: ["NONE", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
+  { key: "leave.holidays", section: "leave", label: "Manage holidays", hint: "Add and delete holidays (everyone sees the list)", levels: ["NONE", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
 
   // People & profiles
-  { key: "people.view", section: "people", label: "Open Pulse profiles", hint: "From the user card and the profile page", levels: ["OWN", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "OWN" } },
-  { key: "people.edit", section: "people", label: "Edit someone else's profile", hint: "Every field, incl. role, work email and reporting managers. Everyone edits their own personal details", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "people.sensitive", section: "people", label: "See bank & identity details", hint: "Aadhaar, bank account, IFSC and documents on someone else's profile", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "people.add", section: "people", label: "Add team members", levels: ["NONE", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
-  { key: "people.documents", section: "people", label: "RTD & ICA of someone else", hint: "See and upload their RTD / ICA documents, write manager and coaching notes", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "people.view", section: "people", label: "Open Pulse profiles", hint: "From the user card and the profile page", levels: ["OWN", "TEAM", "ALL"], defaults: { MEMBER: "OWN", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "people.edit", section: "people", label: "Edit someone else's profile", hint: "Every field, incl. role, work email and reporting managers. Everyone edits their own personal details", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "people.sensitive", section: "people", label: "See bank & identity details", hint: "Aadhaar, bank account, IFSC and documents on someone else's profile", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
+  { key: "people.add", section: "people", label: "Add team members", levels: ["NONE", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
+  { key: "people.documents", section: "people", label: "RTD & ICA of someone else", hint: "See and upload their RTD / ICA documents, write manager and coaching notes", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
 
   // Reports
-  { key: "reports.team", section: "reports", label: "Team reports & payroll", hint: "Team Shift Summary, Team Payroll Data, Team Leave for Payroll", levels: ["NONE", "TEAM", "ALL"], defaults: { MANAGER: "ALL", MEMBER: "NONE" } },
+  { key: "reports.team", section: "reports", label: "Team reports & payroll", hint: "Team Shift Summary, Team Payroll Data, Team Leave for Payroll", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "TEAM" } },
 ] as const satisfies readonly PulsePermissionRow[];
 
 export type PulsePermissionKey = (typeof PULSE_PERMISSIONS)[number]["key"];
@@ -136,25 +137,34 @@ export function storedToPulseLevel(stored: { enabled: boolean; scope: string }):
   return "NONE";
 }
 
-/** PermissionRule.role used for each column. */
-export const PULSE_COLUMN_ROLE: Record<PulseColumn, "MANAGER" | "EMPLOYEE"> = {
-  MANAGER: "MANAGER",
+/** PermissionRule.role used for each column (scoped to profileType "PULSE"). */
+export const PULSE_COLUMN_ROLE: Record<PulseColumn, "EMPLOYEE" | "MANAGER" | "SUPPORT"> = {
   MEMBER: "EMPLOYEE",
+  RM1: "MANAGER",
+  RM2: "SUPPORT",
 };
 
 export const PULSE_PROFILE_TYPE = "PULSE";
 
 // ── Decisions ──────────────────────────────────────────────────────────────────────────────────
 
-export type PulseTier = "ADMIN" | "MANAGER" | "MEMBER";
+export type PulseTier = "ADMIN" | "RM1" | "RM2" | "MEMBER";
 
 const ADMIN_PROFILE_ROLES = new Set(["ADMIN", "PORTAL_OWNER"]);
 
-/** Admin = profileRole ADMIN / PORTAL_OWNER; Manager = role MANAGER or profileRole MANAGER. */
-export function pulseTierOf(user: { role?: string | null; profileRole?: string | null }): PulseTier {
+/** Admin = profileRole ADMIN / PORTAL_OWNER; RM2 = secondary reporting manager only; RM1 = Manager / primary reporting manager. */
+export function pulseTierOf(user: {
+  role?: string | null;
+  profileRole?: string | null;
+  isPrimaryManager?: boolean;
+  isSecondaryManager?: boolean;
+}): PulseTier {
   const profileRole = String(user.profileRole ?? "").toUpperCase();
   if (ADMIN_PROFILE_ROLES.has(profileRole)) return "ADMIN";
-  if (String(user.role ?? "").toUpperCase() === "MANAGER" || profileRole === "MANAGER") return "MANAGER";
+  if (user.isSecondaryManager && !user.isPrimaryManager) return "RM2";
+  if (String(user.role ?? "").toUpperCase() === "MANAGER" || profileRole === "MANAGER" || user.isPrimaryManager) {
+    return "RM1";
+  }
   return "MEMBER";
 }
 
@@ -162,7 +172,9 @@ export function pulseTierOf(user: { role?: string | null; profileRole?: string |
 export function pulseLevelFor(matrix: PulseMatrix, key: PulsePermissionKey, tier: PulseTier): PulseLevel {
   if (tier === "ADMIN") return "ALL";
   const cells = matrix[key] ?? pulsePermissionRow(key).defaults;
-  return tier === "MANAGER" ? cells.MANAGER : cells.MEMBER;
+  if (tier === "RM1") return cells.RM1;
+  if (tier === "RM2") return cells.RM2;
+  return cells.MEMBER;
 }
 
 /** Reaches other people (Team or All) — what manager screens and lists need. */
