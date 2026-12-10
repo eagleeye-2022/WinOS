@@ -44,14 +44,20 @@ import {
 } from "@/features/users/actions/user-actions";
 
 const ROLE_BADGE: Record<string, string> = {
+  ADMIN: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-transparent",
   MANAGER: "bg-info/10 text-info border-transparent",
   TEAM_MEMBER: "bg-success/10 text-success border-transparent",
 };
 
 const ROLE_LABEL: Record<string, string> = {
+  ADMIN: "Admin",
   MANAGER: "Manager",
   TEAM_MEMBER: "Member",
 };
+
+function effectiveRoleOf(m: TeamMemberRow): string {
+  return m.profileRole === "ADMIN" || m.profileRole === "PORTAL_OWNER" ? "ADMIN" : m.role;
+}
 
 interface TeamTableProps {
   members: TeamMemberRow[];
@@ -69,7 +75,7 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
 
   const filtered = useMemo(() => {
     return members.filter((m) => {
-      if (roleFilter !== "ALL" && m.role !== roleFilter) return false;
+      if (roleFilter !== "ALL" && effectiveRoleOf(m) !== roleFilter) return false;
       if (statusFilter === "ACTIVE" && !m.isActive) return false;
       if (statusFilter === "INACTIVE" && m.isActive) return false;
       return true;
@@ -103,6 +109,7 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Role: All</SelectItem>
+              <SelectItem value="ADMIN">Admin</SelectItem>
               <SelectItem value="MANAGER">Manager</SelectItem>
               <SelectItem value="TEAM_MEMBER">Member</SelectItem>
             </SelectContent>
@@ -173,8 +180,8 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
                     </button>
                   </TableCell>
                   <TableCell className="text-center">
-                    <Badge className={ROLE_BADGE[member.role] ?? ""} variant="outline">
-                      {ROLE_LABEL[member.role] ?? member.role}
+                    <Badge className={ROLE_BADGE[effectiveRoleOf(member)] ?? ""} variant="outline">
+                      {ROLE_LABEL[effectiveRoleOf(member)] ?? member.role}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-center text-muted-foreground">
@@ -195,7 +202,7 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                        onClick={() => router.push(ROUTES.settingsUsersEdit(member.id))}
+                        onClick={() => router.push(ROUTES.pulseMemberProfile(member.id))}
                         title="Edit member"
                       >
                         <Pencil size={15} />

@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   PULSE_COLUMN_ROLE,
+  PULSE_COLUMNS,
   PULSE_PERMISSIONS,
   PULSE_PROFILE_TYPE,
   PULSE_SECTIONS,
@@ -50,7 +51,7 @@ export async function updatePulsePermissionAction(
   if (!gate.ok) return { success: false, error: gate.error };
 
   if (!isPulsePermissionKey(rowKey)) return { success: false, error: "Unknown permission." };
-  if (column !== "MANAGER" && column !== "MEMBER") return { success: false, error: "Unknown column." };
+  if (!PULSE_COLUMNS.some((c) => c.key === column)) return { success: false, error: "Unknown column." };
   const row = pulsePermissionRow(rowKey);
   if (!row.levels.includes(level)) return { success: false, error: "That option isn't available here." };
 
@@ -88,6 +89,7 @@ export async function updatePulsePermissionAction(
     return { success: false, error: "Couldn't save the permission. Please try again." };
   }
 
+  revalidatePath("/pulse/profile-access");
   revalidatePath("/settings/profile-access");
   // Sidebar, user cards and every Pulse / RTD page read the matrix.
   revalidatePath("/", "layout");

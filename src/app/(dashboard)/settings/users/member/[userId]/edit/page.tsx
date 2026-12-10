@@ -1,7 +1,6 @@
 import { auth } from "@/lib/auth";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import {
   getAllUserOptionsAction,
@@ -9,9 +8,6 @@ import {
   getUserDetailsAction,
 } from "@/features/users/actions/user-actions";
 import { MemberForm } from "@/features/users/components/member-form";
-import { ProfileView } from "@/features/attendance/components/my-profile-view";
-import { attendanceFlags, currentPulseViewer } from "@/features/attendance/page-guards";
-import { PULSE_PAGE_BG } from "@/components/pulse/pulse-ui";
 
 type Props = {
   params: Promise<{ userId: string }>;
@@ -37,25 +33,7 @@ export default async function EditMemberPage({ params, searchParams }: Props) {
   }
 
   if (form !== "full") {
-    return (
-      // Padded scroller like the Pulse pages, so the Edit Profile form's pinned Save bar sits flush at the bottom.
-      <div className={`flex h-full w-full flex-col overflow-y-auto p-4 sm:p-6 ${PULSE_PAGE_BG}`}>
-        <div className="mx-auto mb-4 w-full max-w-[1400px]">
-          <Link
-            href={isManager ? ROUTES.settingsUsers : ROUTES.dashboard}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {isManager ? "Back to User Management" : "Back to Dashboard"}
-          </Link>
-        </div>
-        {isSelf ? (
-          <ProfileView mode="self" attendance={await attendanceFlags(await currentPulseViewer())} currentUserId={session.user.id} />
-        ) : (
-          <ProfileView key={userId} mode="member" userId={userId} />
-        )}
-      </div>
-    );
+    redirect(isSelf ? ROUTES.pulseProfile : ROUTES.pulseMemberProfile(userId));
   }
 
   const [managers, allUsers, initialData] = await Promise.all([

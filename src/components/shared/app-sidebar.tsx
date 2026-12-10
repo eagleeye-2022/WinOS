@@ -113,6 +113,9 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   if (label === "Team Leave") {
     return isUnder(pathname, ROUTES.pulseTeamLeave);
   }
+  if (label === "Users" && pathname.startsWith("/pulse")) {
+    return isUnder(pathname, ROUTES.pulseUsers) || (isUnder(pathname, ROUTES.pulseProfile) && pathname !== ROUTES.pulseProfile);
+  }
   if (label === "Users" && pathname.startsWith("/settings")) {
     return pathname.startsWith(ROUTES.settingsUsers);
   }
@@ -164,12 +167,12 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
 export function AppSidebar({
   userRole,
   userId,
-  pulseTeam = { leave: false, attendance: false },
+  pulseTeam = { leave: false, attendance: false, admin: false },
 }: {
   userRole?: string;
   userId?: string;
   /** Pulse Team pages the user may open (Pulse permission matrix; the pages enforce it too). */
-  pulseTeam?: { leave: boolean; attendance: boolean };
+  pulseTeam?: { leave: boolean; attendance: boolean; admin?: boolean };
 }) {
   const pathname = usePathname();
 
@@ -228,6 +231,12 @@ export function AppSidebar({
       { label: "Reports", href: "/pulse/reports", icon: BarChart2 },
       { label: "RTD Documents", href: "/people", icon: ClipboardList },
       { label: "iNotes", href: iNotesIn("pulse"), icon: FileText },
+      ...(pulseTeam.admin
+        ? [
+            { label: "Users", href: ROUTES.pulseUsers, icon: User, section: "ADMIN" },
+            { label: "Profile Access", href: ROUTES.pulseProfileAccess, icon: ShieldCheck, section: "ADMIN" },
+          ]
+        : []),
     ];
   } else if (activeModuleTitle === "Srijan" || activeModuleTitle === "Projects") {
     navItems = isManager

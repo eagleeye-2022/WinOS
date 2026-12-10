@@ -84,7 +84,7 @@ export const NAV_MODULES: readonly NavModule[] = [
 ];
 
 /** Modules shown in the header switcher. */
-export const SWITCHER_MODULE_IDS: readonly NavModuleId[] = ["standup", "people", "projects", "setu", "ledger", "users"];
+export const SWITCHER_MODULE_IDS: readonly NavModuleId[] = ["standup", "people", "projects", "setu", "ledger"];
 
 function matchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);

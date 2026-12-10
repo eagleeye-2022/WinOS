@@ -32,6 +32,8 @@ export interface PulseViewer {
   id: string;
   role?: string | null;
   profileRole?: string | null;
+  isPrimaryManager?: boolean;
+  isSecondaryManager?: boolean;
 }
 
 /** The matrix as saved (defaults for anything never changed). Once per request. */
@@ -61,11 +63,23 @@ export const loadPulseMatrix = cache(async (): Promise<PulseMatrix> => {
 
 /** Fresh role data for a user, or null when they're gone / deactivated. Once per request per user. */
 export const loadPulseViewer = cache(async (userId: string): Promise<PulseViewer | null> => {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { id: true, role: true, profileRole: true, isActive: true },
-  });
-  return user?.isActive ? { id: user.id, role: user.role, profileRole: user.profileRole } : null;
+  const [user, primaryReport, secondaryReport] = await Promise.all([
+    db.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, profileRole: true, isActive: true },
+    }),
+    db.user.findFirst({ where: { reportingToId: userId, isActive: true }, select: { id: true } }),
+    db.user.findFirst({ where: { secondaryReportingToId: userId, isActive: true }, select: { id: true } }),
+  ]);
+  return user?.isActive
+    ? {
+        id: user.id,
+        role: user.role,
+        profileRole: user.profileRole,
+        isPrimaryManager: Boolean(primaryReport),
+        isSecondaryManager: Boolean(secondaryReport),
+      }
+    : null;
 });
 
 function isClient(viewer: PulseViewer): boolean {
@@ -100,4 +114,18 @@ export async function pulseLevels(viewer: PulseViewer | null | undefined): Promi
 export function pulseDenied(key: PulsePermissionKey): string {
   const label = pulsePermissionRow(key).label;
   return `You don't have permission to ${label.charAt(0).toLowerCase()}${label.slice(1)}.`;
+}
+
+/**
+ * Whether `viewer` can open Pulse's admin screens (/pulse/users, /pulse/profile-access).
+ * Only Admins (profileRole ADMIN / PORTAL_OWNER) once at least one Admin exists in the org;
+ * falls back to MANAGER when no Admin has been assigned yet so the org isn't locked out.
+ */
+export async function canAccessPulseAdmin(viewer: PulseViewer | null | undefined): Promise<boolean> {
+  if (!viewer) return false;
+  if (pulseTierOf(viewer) === "ADMIN") return true;
+  const adminCount = await db.user.count({
+    where: { isActive: true, profileRole: { in: ["ADMIN", "PORTAL_OWNER"] } },
+  });
+  return adminCount === 0 && String(viewer.role ?? "").toUpperCase() === "MANAGER";
 }

@@ -77,7 +77,8 @@ describe("parseProfileFieldValue", () => {
 
   it("accepts only real role values and requires one", () => {
     expect(parseProfileFieldValue("role", "MANAGER")).toEqual({ value: "MANAGER" });
-    expect("error" in parseProfileFieldValue("role", "ADMIN")).toBe(true);
+    expect(parseProfileFieldValue("role", "ADMIN")).toEqual({ value: "ADMIN" });
+    expect("error" in parseProfileFieldValue("role", "INVALID_ROLE")).toBe(true);
     expect("error" in parseProfileFieldValue("role", "")).toBe(true);
   });
 

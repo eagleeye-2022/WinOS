@@ -35,7 +35,11 @@ export interface ProfileFieldConfig {
   optionLabels?: Record<string, string>;
 }
 
-export const ROLE_LABELS: Record<string, string> = { TEAM_MEMBER: "Team Member", MANAGER: "Manager" };
+export const ROLE_LABELS: Record<string, string> = {
+  TEAM_MEMBER: "Team Member",
+  MANAGER: "Manager",
+  ADMIN: "Admin",
+};
 
 export const PROFILE_FIELDS = {
   // Basic / work (manager-only)
@@ -47,7 +51,7 @@ export const PROFILE_FIELDS = {
     label: "Role",
     required: true,
     managerOnly: true,
-    options: ["TEAM_MEMBER", "MANAGER"],
+    options: ["TEAM_MEMBER", "MANAGER", "ADMIN"],
     optionLabels: ROLE_LABELS,
   },
   title: { kind: "text", label: "Designation", required: true, managerOnly: true },

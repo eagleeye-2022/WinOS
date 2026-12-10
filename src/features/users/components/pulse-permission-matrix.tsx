@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, useTransition } from "react";
-import { ChevronDown, Download, User, UserCog } from "lucide-react";
+import { ChevronDown, Download, Lock, ShieldCheck, User, UserCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -22,10 +22,15 @@ import { updatePulsePermissionAction } from "@/features/pulse-permissions/action
 
 const ROWS = PULSE_PERMISSIONS as readonly PulsePermissionRow[];
 
-const COLUMN_ICON: Record<PulseColumn, typeof User> = { MANAGER: UserCog, MEMBER: User };
+const COLUMN_ICON: Record<PulseColumn, typeof User> = {
+  MEMBER: User,
+  RM1: UserCheck,
+  RM2: UserCog,
+};
 const COLUMN_TONE: Record<PulseColumn, string> = {
-  MANAGER: "text-violet-600 dark:text-violet-400",
   MEMBER: "text-sky-600 dark:text-sky-400",
+  RM1: "text-indigo-600 dark:text-indigo-400",
+  RM2: "text-violet-600 dark:text-violet-400",
 };
 
 /** Settings → Profile Access → Pulse: who can do what in Pulse (rules in pulse-permissions/catalog.ts). */
@@ -38,7 +43,7 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
   }
 
   function exportCsv() {
-    const head = ["Section", "Permission", ...PULSE_COLUMNS.map((c) => c.label)];
+    const head = ["Section", "Permission", ...PULSE_COLUMNS.map((c) => c.label), "Admin"];
     const lines = ROWS.map((row) => [
       PULSE_SECTIONS.find((s) => s.key === row.section)?.label ?? row.section,
       row.label,
@@ -46,6 +51,7 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
         const level = matrix[row.key]?.[c.key];
         return level ? PULSE_LEVEL_LABEL[level] : "—";
       }),
+      "All",
     ]);
     const csv = [head, ...lines].map((cells) => cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -72,10 +78,10 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+        <table className="w-full min-w-[820px] border-collapse text-sm">
           <thead>
             <tr className="border-b bg-muted/40">
-              <th className="w-[46%] px-4 py-3 text-left font-semibold text-foreground">Permissions</th>
+              <th className="w-[34%] px-4 py-3 text-left font-semibold text-foreground">Permissions</th>
               {PULSE_COLUMNS.map((c) => {
                 const Icon = COLUMN_ICON[c.key];
                 return (
@@ -86,6 +92,14 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
                   </th>
                 );
               })}
+              <th
+                title="Admins (profile role Admin or Portal Owner) always have full access"
+                className="border-l px-4 py-3 text-center font-semibold"
+              >
+                <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                  <ShieldCheck size={14} /> Admin
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -95,7 +109,7 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
               return (
                 <Fragment key={section.key}>
                   <tr className="border-b bg-muted/20">
-                    <td colSpan={PULSE_COLUMNS.length + 1} className="px-2 py-2">
+                    <td colSpan={PULSE_COLUMNS.length + 2} className="px-2 py-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -130,6 +144,15 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
                             />
                           </td>
                         ))}
+                        <td className="border-l px-4 py-2.5 text-center">
+                          <span
+                            title="Admins always have full access"
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+                          >
+                            <Lock size={11} />
+                            {row.levels.includes("TEAM") ? "All" : "Allowed"}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                 </Fragment>

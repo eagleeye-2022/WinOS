@@ -71,7 +71,10 @@ function routeCrumbs(pathname: string): PulseCrumb[] {
   // The Team Leave tabs and a team member's request opened by a manager (the page adds the rest).
   if (p === "/pulse/team/leaves" || p.startsWith("/pulse/team/leaves/")) return [PULSE, TEAM_LEAVE];
   if (p === "/pulse/reports" || p === "/pulse/team-leave-payroll") return [PULSE, { label: "Reports", href: "/pulse/reports" }];
+  if (p === "/pulse/users") return [PULSE, { label: "Users", href: ROUTES.pulseUsers }];
+  if (p === "/pulse/profile-access") return [PULSE, { label: "Profile Access", href: ROUTES.pulseProfileAccess }];
   if (p === "/pulse/profile") return [PULSE, { label: "My Profile", href: "/pulse/profile" }];
+  if (p === "/pulse/profile/new") return [PULSE, { label: "Users", href: ROUTES.pulseUsers }, { label: "Add Member" }];
   // Another member's profile (managers): the page adds their name and the open section.
   if (/^\/pulse\/profile\/[^/]+$/.test(p)) return [PULSE];
   if ((m = /^\/pulse\/whyfi-learning\/([^/]+)\/tasks\/[^/]+$/.exec(p)))

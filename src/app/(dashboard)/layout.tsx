@@ -27,7 +27,7 @@ import { UserAvatar, UserAvatarProvider } from "@/components/shared/user-avatar"
 import { UserCardProvider } from "@/components/shared/user-card";
 import { cleanMobile, presenceFrom, type UserCardUser } from "@/features/users/user-card-data";
 import { dateFromKey, istDateKey } from "@/features/attendance/utils";
-import { loadPulseViewer, pulseReaches } from "@/features/pulse-permissions/server";
+import { canAccessPulseAdmin, loadPulseViewer, pulseReaches } from "@/features/pulse-permissions/server";
 import { db } from "@/lib/db";
 import { MobileNavDrawer, MobileNavProvider, MobileNavToggle } from "@/components/shared/mobile-nav";
 
@@ -91,10 +91,11 @@ export default async function DashboardLayout({
   // Pulse permission matrix: "Open Pulse profiles" from the user card (same check as that page), and
   // which Team pages the Pulse sidebar lists.
   const pulseViewer = session.user.id ? await loadPulseViewer(session.user.id) : null;
-  const [canOpenProfiles, pulseTeamLeave, pulseTeamAttendance] = await Promise.all([
+  const [canOpenProfiles, pulseTeamLeave, pulseTeamAttendance, pulseAdmin] = await Promise.all([
     pulseReaches(pulseViewer, "people.view"),
     pulseReaches(pulseViewer, "leave.view"),
     pulseReaches(pulseViewer, "attendance.view"),
+    canAccessPulseAdmin(pulseViewer),
   ]);
 
   const today = dateFromKey(istDateKey())!;
@@ -194,7 +195,7 @@ export default async function DashboardLayout({
               <HelpCircle size={16} />
             </Button>
             <Link
-              href={`/settings/users/member/${session.user.id}/edit`}
+              href={ROUTES.pulseProfile}
               title={`Profile: ${userName}`}
               data-no-user-card
               className="rounded-full hover:opacity-90 transition-opacity"
@@ -230,7 +231,7 @@ export default async function DashboardLayout({
             <AppSidebar
               userRole={userRole}
               userId={session?.user?.id}
-              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance }}
+              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance, admin: pulseAdmin }}
             />
           </MobileNavDrawer>
         </RouteDarkScope>

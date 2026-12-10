@@ -275,7 +275,7 @@ export function MemberProfileForm(props: MemberProfileFormProps) {
 
   const cancel = () => {
     if (props.mode === "edit") props.onCancel();
-    else router.push(props.from === "pulse" ? ROUTES.pulseHome : ROUTES.settingsUsers);
+    else router.push(props.from === "pulse" ? ROUTES.pulseUsers : ROUTES.settingsUsers);
   };
 
   const renderField = (field: ProfileField, wide?: boolean) => {
