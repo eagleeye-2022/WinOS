@@ -64,7 +64,8 @@ export const ROUTES = {
   pulseUsers: "/pulse/users",
   pulseProfileAccess: "/pulse/profile-access",
   setu: "/setu",
-  // Setu (BNI networking): five feature tabs.
+  // Setu (BNI networking): My Day + six feature tabs.
+  setuMyDay: "/setu/my-day",
   setu121: "/setu/121-meetings",
   /** A BNI member's 121 record (opens the member dialog on 121 Meetings). */
   setuMember: (memberId: string) => `/setu/121-meetings?member=${memberId}` as const,
@@ -72,6 +73,7 @@ export const ROUTES = {
   setuWhatsappBot: "/setu/whatsapp-bot",
   setuContacts: "/setu/contacts",
   setuReferrals: "/setu/referrals",
+  setuInsights: "/setu/insights",
   // Prospect workspace (calls, meetings, notes, proposals, negotiation, won / lost) and the meeting scheduler.
   setuDeal: (dealId: string) => `/setu/deals/${dealId}` as const,
   setuMeetingNew: "/setu/meetings/new",
