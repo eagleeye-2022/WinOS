@@ -178,6 +178,11 @@ export function TimerStoppedModal({
       return;
     }
 
+    if (!notes.trim()) {
+      setErrorMsg("Please add notes on what you worked on.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     if (onSaveLog) {
@@ -373,12 +378,16 @@ export function TimerStoppedModal({
           {/* Notes Field */}
           <div className="space-y-1.5 pt-1">
             <label className="block text-xs font-semibold text-foreground dark:text-zinc-300">
-              Notes
+              Notes <span className="text-destructive">*</span>
             </label>
             <textarea
               rows={3}
+              required
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setErrorMsg("");
+              }}
               placeholder="What were you working on?"
               className="w-full rounded-xl border border-input bg-muted/20 p-3 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-1 focus:ring-primary resize-none font-sans dark:border-zinc-800 dark:bg-[#09090b] dark:text-zinc-100 dark:placeholder-zinc-500"
             />
