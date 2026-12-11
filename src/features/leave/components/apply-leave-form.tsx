@@ -69,6 +69,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
 import { toast as sonnerToast } from "sonner";
+import { LeaveChecklistModal } from "./leave-checklist-modal";
 
 const SANDWICH_TOAST_ID = "leave-sandwich-policy";
 
@@ -367,7 +368,11 @@ export function ApplyLeaveForm({
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Before their own leave goes in, the applicant ticks off the to-dos (mail, message, call the
+  // manager). A manager applying for a team member skips it.
+  const [checklistOpen, setChecklistOpen] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     if (!selectedType) return;
@@ -387,6 +392,14 @@ export function ApplyLeaveForm({
       setFormError("A reason is required.");
       return;
     }
+    if (forUserId) void submitLeave();
+    else setChecklistOpen(true);
+  };
+
+  /** Sends the leave; `handleSubmit` has already checked the form. */
+  const submitLeave = async () => {
+    setFormError(null);
+    if (!selectedType) return;
     setIsSubmitting(true);
 
     const actualFromDate = dayType === "MULTIPLE_DAYS" ? fromDate : date;
@@ -1131,6 +1144,15 @@ export function ApplyLeaveForm({
           </div>
         </div>
       </div>
+
+      <LeaveChecklistModal
+        open={checklistOpen}
+        onOpenChange={setChecklistOpen}
+        onConfirm={() => {
+          setChecklistOpen(false);
+          void submitLeave();
+        }}
+      />
 
       {/* Document Preview Modal */}
       {previewAttachment && (
