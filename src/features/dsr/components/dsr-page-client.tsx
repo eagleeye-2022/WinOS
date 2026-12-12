@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Pencil, Loader2, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DsrForm } from "./dsr-form";
 import { InsightsPanel } from "./insights-panel";
@@ -36,7 +37,59 @@ type Props = {
   memberName?: string | null;
   /** The person's own DSMA / DSMB / DSM — only when the report being filled is today's (their rule applies to it). */
   routineTasks?: CoreDailyTask[];
+  /** Today in IST ("YYYY-MM-DD") — shows the Today / Yesterday / date buttons (own report pages). */
+  istTodayStr?: string;
 };
+
+/** The calendar day before `dateStr` ("YYYY-MM-DD"). */
+function dayBefore(dateStr: string): string {
+  return new Date(new Date(`${dateStr}T00:00:00.000Z`).getTime() - 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Today / Yesterday / pick a date — opens that day's report (`?date=`); future days can't be picked. */
+function ReportDateSwitcher({ basePath, selected, today }: { basePath: string; selected: string; today: string }) {
+  const router = useRouter();
+  const yesterday = dayBefore(today);
+  const go = (date: string) => {
+    if (date && date !== selected && date <= today) router.push(`${basePath}?date=${date}`);
+  };
+  const chip = (label: string, date: string) => (
+    <button
+      type="button"
+      onClick={() => go(date)}
+      className={cn(
+        "rounded-md border px-3 py-1 text-xs font-semibold transition-colors",
+        selected === date
+          ? "border-primary bg-primary text-primary-foreground"
+          : "bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+      )}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {chip("Today", today)}
+      {chip("Yesterday", yesterday)}
+      <label
+        className={cn(
+          "flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold",
+          selected !== today && selected !== yesterday ? "border-primary text-foreground" : "bg-card text-muted-foreground"
+        )}
+      >
+        <CalendarDays size={13} />
+        <input
+          type="date"
+          value={selected}
+          max={today}
+          onChange={(e) => go(e.target.value)}
+          aria-label="Report date"
+          className="bg-transparent outline-none"
+        />
+      </label>
+    </div>
+  );
+}
 
 export function DsrPageClient({
   entry,
@@ -56,6 +109,7 @@ export function DsrPageClient({
   submitBlockers = [],
   memberName,
   routineTasks = [],
+  istTodayStr,
 }: Props) {
   const [cascadingProjects, setCascadingProjects] = useState<CascadingProjectOption[]>([]);
 
@@ -132,6 +186,9 @@ export function DsrPageClient({
             </p>
             */}
             <h1 className="mt-1 text-4xl font-bold tracking-tight">{formatFullDate(now)}</h1>
+            {istTodayStr && (
+              <ReportDateSwitcher basePath={basePath} selected={todayDateStr} today={istTodayStr} />
+            )}
           </div>
 
           {(cp > 0 || !canSubmit) && (

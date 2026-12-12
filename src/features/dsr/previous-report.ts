@@ -77,18 +77,33 @@ export async function getOwedPreviousReportDate(
 }
 
 /**
- * The report date the self-report page (/report, /report/my) shows: the open report date, or the
- * owed previous day's report when `requested` (`?date=`, linked from the DSM pop-up) is that date.
- * Any other requested date falls back to the open one.
+ * The report date the self-report page (/report, /report/my) shows:
+ *  - `requested` (`?date=`, from the Today / Yesterday / date buttons or the DSM pop-up) when it's a
+ *    real date that isn't in the future (IST);
+ *  - otherwise the owed previous working day's report while it's still missing, so opening
+ *    Reporting lands on the report that has to go in first;
+ *  - otherwise the open report date (today's, or yesterday's until the morning cut-off).
  */
 export async function resolveSelfReportDate(
   userId: string,
   requested: string | undefined,
   openDateStr: string
 ): Promise<string> {
-  if (!requested || requested === openDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(requested)) return openDateStr;
-  const owed = await getOwedPreviousReportDate(userId, istDateKey());
-  return owed === requested ? requested : openDateStr;
+  const today = istDateKey();
+  if (requested && isValidDateKey(requested) && requested <= today) return requested;
+  try {
+    const owed = await getOwedPreviousReportDate(userId, today);
+    if (owed && owed < openDateStr) return owed;
+  } catch (err) {
+    console.error("[resolveSelfReportDate] owed-report lookup failed:", err);
+  }
+  return openDateStr;
+}
+
+function isValidDateKey(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
 /**

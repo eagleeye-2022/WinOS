@@ -198,8 +198,9 @@ server console), `REPORT_CUTOFF_HHMM`, `REPORT_CUTOFF_DAY_OFFSET`, `REPORT_RECOR
 **Previous-day report rule** (`src/features/dsr/previous-report.ts`, managers + members, not CLIENT): the previous
 working day = the last day (≤7 days back) with a submitted DSM; a FULL_DAY leave (approved or pending) on it,
 or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothing is owed. While its report is missing, `saveDsm` refuses the
-first DSM submit (`owedReport` → pop-up linking `/report?date=…`, which `resolveSelfReportDate` allows only for that
-owed day; submitting it late redirects back to the DSM), and a timer that *started* then logs its time to that day
+first DSM submit (`owedReport` → pop-up linking `/report?date=…`; submitting it late redirects back to the DSM). The report page
+itself opens that owed day by default (`resolveSelfReportDate`: `?date=` any non-future day, from the Today /
+Yesterday / date buttons; else the owed day; else the open day), and a timer that *started* then logs its time to that day
 (`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
 
 **Sandwich leave policy** (`src/features/leave/sandwich.ts` pure rules, `sandwich-server.ts` DB side; tests

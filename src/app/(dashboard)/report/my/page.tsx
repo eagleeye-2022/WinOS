@@ -32,8 +32,8 @@ export default async function MyReportPage({ searchParams }: Props) {
   // The report day stays open until the cut-off (9:00 AM next day), so until then in the morning
   // this is still yesterday's report.
   const reportConfig = getReportConfig();
-  // `?date=` (from the DSM "submit your report first" pop-up) opens the previous day's report
-  // while it's still owed, even after its cut-off.
+  // `?date=` (Today / Yesterday / date buttons, DSM pop-up) opens that day's report; without it the
+  // owed previous day's report opens while it's still missing, else the open one.
   const todayDateStr = await resolveSelfReportDate(
     session.user.id,
     sp.date,
@@ -59,6 +59,7 @@ export default async function MyReportPage({ searchParams }: Props) {
 
   return (
     <DsrPageClient
+      key={todayDateStr}
       entry={entry}
       prefill={prefill}
       weeklyEntries={weeklyEntries}
@@ -76,6 +77,7 @@ export default async function MyReportPage({ searchParams }: Props) {
       submitBlockers={submitBlockers}
       memberName={session.user.name}
       routineTasks={routineTasks}
+      istTodayStr={istDateKey()}
     />
   );
 }
