@@ -36,6 +36,11 @@ export function sopCopyCreateData(
 /**
  * Applies `planChecklistSync` to one TaskChecklist inside the caller's transaction (`tx`) and
  * stamps it with the template version — and document — it now matches. Plain server module.
+ *
+ * Two syncs of the same checklist at once (e.g. the daily DSMB reset on parallel page loads) would
+ * each read the items before the other's inserts and both add the missing steps — duplicates. So
+ * the checklist row is locked first (an UPDATE holds its row lock until the transaction ends): a
+ * second sync waits, then reads the items the first one added and has nothing left to create.
  */
 export async function applyChecklistSync(
   tx: any,
@@ -44,6 +49,8 @@ export async function applyChecklistSync(
   templateVersion: number,
   templateContent: DocNode
 ): Promise<void> {
+  await tx.taskChecklist.update({ where: { id: checklistId }, data: { templateVersion } });
+
   const taskItems: SyncTaskItem[] = await tx.taskChecklistItem.findMany({
     where: { checklistId },
     select: {

@@ -4,6 +4,8 @@
 import { db } from "@/lib/db";
 import { getDayEffort, type DayEffortRow } from "@/features/dsm/queries";
 import { reportSubmitBlockers } from "./reporting";
+import { unfinishedRoutinesToday } from "@/features/dsm/personal-dsmb";
+import { istDateKey } from "@/features/attendance/utils";
 
 const SUBMITTED_DSM_STATUSES = ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"];
 
@@ -20,7 +22,11 @@ export async function getReportSubmitBlockers(
   const d = db as any;
   const day = new Date(`${dateStr}T00:00:00.000Z`);
 
-  const [dsm, halfDayLeave, rows] = await Promise.all([
+  // Daily routines (DSMA, DSMB, DSM) must be ticked off — for today's report only: their ticks
+  // reset every morning, so a previous day's (late / owed) report can't be held to them.
+  const isToday = dateStr === istDateKey();
+
+  const [dsm, halfDayLeave, rows, unfinishedRoutines] = await Promise.all([
     d.standupEntry.findUnique({ where: { userId_date: { userId, date: day } }, select: { status: true } }),
     // Same leave matching as the DSM views: approved or pending, covering the day.
     d.leaveRequest.findFirst({
@@ -34,6 +40,7 @@ export async function getReportSubmitBlockers(
       select: { id: true },
     }),
     effort ? Promise.resolve(effort) : getDayEffort(userId, dateStr),
+    isToday ? unfinishedRoutinesToday(userId) : Promise.resolve([]),
   ]);
 
   const learningMinutes = rows.filter((r: DayEffortRow) => r.isLearning).reduce((s: number, r: DayEffortRow) => s + r.minutes, 0);
@@ -44,5 +51,6 @@ export async function getReportSubmitBlockers(
     isHalfDay: Boolean(halfDayLeave),
     projectMinutes,
     learningMinutes,
+    unfinishedRoutines,
   });
 }

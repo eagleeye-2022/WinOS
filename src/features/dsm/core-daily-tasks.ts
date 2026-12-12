@@ -10,12 +10,12 @@ export const CORE_DAILY_TASKS_PROJECT_CODE = "EEDP-4"; // EED Core
 export const CORE_DAILY_TASKS_LIST_NAME = "EED Meetings & Core Things";
 
 /** Display order on the panel, by task title. Tasks not listed here follow, sorted by code. */
-export const CORE_DAILY_TASKS_ORDER = ["DSMB", "DSM", "DSMA", "Internal Meetings"];
+export const CORE_DAILY_TASKS_ORDER = ["DSMA", "DSMB", "DSM", "Internal Meetings"];
 
 export function sortCoreDailyTasks<T extends { title: string; code: string }>(tasks: T[]): T[] {
   const rank = (t: T) => {
-    // A personal "DSMB · <name>" sits where the shared DSMB would.
-    const key = isPersonalDsmbTitle(t.title) ? DSMB_TASK_TITLE : t.title.trim();
+    // A personal "DSMB · <name>" / "DSM · <name>" / "DSMA · <name>" sits where its shared task would.
+    const key = personalRoutineKind(t.title) ?? t.title.trim();
     const i = CORE_DAILY_TASKS_ORDER.findIndex((title) => title.toLowerCase() === key.toLowerCase());
     return i === -1 ? CORE_DAILY_TASKS_ORDER.length : i;
   };
@@ -27,38 +27,77 @@ export const CORE_DAILY_TASKS_FALLBACK_DESCRIPTIONS: Record<string, string> = {
   DSM: "Daily Standup Meeting — log the time you spend in the daily standup here.",
 };
 
-/** Description given to a new personal DSMB task. */
-export const PERSONAL_DSMB_DESCRIPTION =
-  "Your daily DSMB. Run the timer while you work through its SOP checklist (emails, messages, follow-ups…), tick every item, then close it. It opens again every morning with a fresh checklist.";
-
 /** Statuses that hide a core task from the panel. */
 export const CORE_DAILY_TASKS_CLOSED_STATUSES = ["Closed", "Completed", "Done"];
 
-// ── Personal DSMB ────────────────────────────────────────────────────────────
-// Every active employee has their own "DSMB · <name>" subtask under the shared DSMB task. Its SOP
-// checklist (picked per person by a manager; the "DSMB" SOP by default) must be ticked before it
-// can be closed, and it starts fresh every day — reopened, ticks cleared (personal-dsmb.ts).
+// ── Personal daily routines (DSMB, DSM, DSMA) ────────────────────────────────
+// Every active employee has their own "<KIND> · <name>" subtask under each shared routine task
+// (DSMB, DSM, DSMA) in the core list. Each carries the library SOP named like the kind ("DSMB",
+// "DSM", "DSMA"), must have it ticked before it can be closed, and starts fresh every day —
+// reopened, ticks cleared (personal-dsmb.ts).
 
+/** The personal routines, in the order of the day (same as CORE_DAILY_TASKS_ORDER): DSMA, DSMB, DSM. */
+export const PERSONAL_ROUTINE_KINDS = ["DSMA", "DSMB", "DSM"] as const;
+export type PersonalRoutineKind = (typeof PERSONAL_ROUTINE_KINDS)[number];
+
+export function isPersonalRoutineKind(value: unknown): value is PersonalRoutineKind {
+  return typeof value === "string" && (PERSONAL_ROUTINE_KINDS as readonly string[]).includes(value);
+}
+
+/** Description given to a new personal routine task, by kind. */
+export const PERSONAL_ROUTINE_DESCRIPTIONS: Record<PersonalRoutineKind, string> = {
+  DSMA: "Your daily DSMA. Run the timer while you work through its SOP checklist, tick every item, then close it. It opens again every morning with a fresh checklist.",
+  DSMB: "Your daily DSMB. Run the timer while you work through its SOP checklist, tick every item, then close it. It opens again every morning with a fresh checklist.",
+  DSM: "Your daily DSM (the standup with your RM). Run the timer during the standup, tick its SOP checklist, then close it. It opens again every morning with a fresh checklist.",
+};
+
+/** "DSM · Mohit" — the personal task of that kind for that person. */
+export function personalRoutineTitle(kind: PersonalRoutineKind, name: string): string {
+  return `${kind} · ${name.trim() || "Member"}`;
+}
+
+/** The kind of a personal routine title ("DSMA · Riya" → "DSMA"), or null for anything else. */
+export function personalRoutineKind(title: string | null | undefined): PersonalRoutineKind | null {
+  const m = /^\s*(dsmb|dsma|dsm)\s*·/i.exec(title ?? "");
+  return m ? (m[1].toUpperCase() as PersonalRoutineKind) : null;
+}
+
+/** A personal DSMB / DSM / DSMA (needs its SOP done to close, unlike the shared routine tasks). */
+export function isPersonalRoutineTitle(title: string | null | undefined): boolean {
+  return personalRoutineKind(title) !== null;
+}
+
+/** The kind of a shared routine task (DSMB / DSM / DSMA in the core list), or null. */
+export function sharedRoutineKind(task: { title?: string | null; taskListName?: string | null }): PersonalRoutineKind | null {
+  if (task.taskListName !== CORE_DAILY_TASKS_LIST_NAME) return null;
+  const title = (task.title ?? "").trim().toUpperCase();
+  return isPersonalRoutineKind(title) ? title : null;
+}
+
+/** A shared routine task itself (it never closes on its own when everyone's personal one is done). */
+export function isSharedRoutineTask(task: { title?: string | null; taskListName?: string | null }): boolean {
+  return sharedRoutineKind(task) !== null;
+}
+
+// DSMB-named helpers, kept for existing callers.
 /** Title of the shared DSMB task in the core list. */
 export const DSMB_TASK_TITLE = "DSMB";
-/** SOP attached to a personal DSMB that has none (matched by name, any case). */
+/** SOP attached to every personal DSMB (matched by name, any case). */
 export const DEFAULT_DSMB_SOP_NAME = "DSMB";
+export const PERSONAL_DSMB_DESCRIPTION = PERSONAL_ROUTINE_DESCRIPTIONS.DSMB;
 
 export function personalDsmbTitle(name: string): string {
-  return `${DSMB_TASK_TITLE} · ${name.trim() || "Member"}`;
+  return personalRoutineTitle("DSMB", name);
 }
 
-/** "DSMB · Mohit" — a personal DSMB (needs its SOP done to close, unlike the shared routine tasks). */
+/** "DSMB · Mohit" — a personal DSMB only (see isPersonalRoutineTitle for all three kinds). */
 export function isPersonalDsmbTitle(title: string | null | undefined): boolean {
-  return /^\s*dsmb\s*·/i.test(title ?? "");
+  return personalRoutineKind(title) === "DSMB";
 }
 
-/** The shared DSMB task itself (it never closes on its own when everyone's DSMB is done). */
+/** The shared DSMB task itself. */
 export function isSharedDsmbTask(task: { title?: string | null; taskListName?: string | null }): boolean {
-  return (
-    (task.title ?? "").trim().toLowerCase() === DSMB_TASK_TITLE.toLowerCase() &&
-    task.taskListName === CORE_DAILY_TASKS_LIST_NAME
-  );
+  return sharedRoutineKind(task) === "DSMB";
 }
 
 export function isCoreDailyTask(task: {

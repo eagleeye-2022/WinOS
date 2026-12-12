@@ -71,6 +71,15 @@ describe("reportSubmitBlockers", () => {
   it("lists every unmet rule", () => {
     expect(reportSubmitBlockers({ dsmSubmitted: false, isHalfDay: true, projectMinutes: 0, learningMinutes: 0 })).toHaveLength(3);
   });
+
+  it("blocks until every daily routine (DSMA / DSMB / DSM) is ticked off", () => {
+    expect(reportSubmitBlockers({ ...ok, unfinishedRoutines: [] })).toEqual([]);
+    expect(reportSubmitBlockers({ ...ok, unfinishedRoutines: ["DSMB"] })).toEqual([
+      "Tick every step of your DSMB on the DSM page first.",
+    ]);
+    expect(reportSubmitBlockers({ ...ok, unfinishedRoutines: ["DSMA", "DSM"] })[0]).toMatch(/your DSMA and DSM on/);
+    expect(reportSubmitBlockers({ ...ok, unfinishedRoutines: ["DSMA", "DSMB", "DSM"] })[0]).toMatch(/DSMA, DSMB and DSM/);
+  });
 });
 
 // ── Cut-off / late ────────────────────────────────────────────────────────────

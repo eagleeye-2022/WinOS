@@ -20,6 +20,7 @@ import type { TaskChecklistView } from "@/features/sop-checklists/types";
 import { MemberTaskTimerBadge } from "../manager/components/member-task-timer-badge";
 import { closeMyDsmbAction } from "../actions/dsmb-actions";
 import type { CoreDailyTask } from "../queries";
+import { personalRoutineKind } from "../core-daily-tasks";
 
 type Item = TaskChecklistView["items"][number];
 
@@ -27,9 +28,10 @@ type Item = TaskChecklistView["items"][number];
 const counted = (items: Item[]) => items.filter((i) => !i.isRemovedFromSop);
 
 /**
- * The person's own DSMB, first in Daily Core Tasks: timer, its SOP checklist (collapsible) to tick
- * right here, their own extra steps, and Close — only once every item is ticked. Each person has
- * their own DSMB task with its own copy of the SOP, so ticks never show on anyone else's.
+ * One of the person's own daily routines (DSMB, DSM or DSMA), at the top of Daily Core Tasks: timer,
+ * its SOP checklist (collapsible) to tick right here, their own extra steps, and Close — only once
+ * every item is ticked. Each person has their own task with its own copy of the SOP, so ticks never
+ * show on anyone else's.
  * `memberView` (a manager on a member's page): read-only, with the member's effort instead of a timer.
  */
 export function DsmbBlock({
@@ -41,6 +43,7 @@ export function DsmbBlock({
 }) {
   const router = useRouter();
   const readOnly = !!memberView;
+  const kind = personalRoutineKind(task.title) ?? "DSMB";
   // Always opens expanded — collapsing is for this visit only, not remembered.
   const [collapsed, setCollapsed] = useState(false);
   const [checklists, setChecklists] = useState<TaskChecklistView[] | null>(null);
@@ -130,7 +133,7 @@ export function DsmbBlock({
         return;
       }
       setClosed(true);
-      toast.success("DSMB closed for today. It opens again tomorrow.");
+      toast.success(`${kind} closed for today. It opens again tomorrow.`);
       router.refresh();
     });
 
@@ -178,7 +181,7 @@ export function DsmbBlock({
           type="button"
           onClick={() => setCollapsed(!collapsed)}
           aria-expanded={!collapsed}
-          aria-label={collapsed ? "Show the DSMB checklist" : "Hide the DSMB checklist"}
+          aria-label={collapsed ? `Show the ${kind} checklist` : `Hide the ${kind} checklist`}
           title={collapsed ? "Show checklist" : "Hide checklist"}
           className="shrink-0 cursor-pointer rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
@@ -194,7 +197,7 @@ export function DsmbBlock({
             </p>
           ) : checklists.length === 0 ? (
             <p className="text-xs italic text-muted-foreground">
-              No DSMB SOP yet — it appears here once a manager creates the &quot;DSMB&quot; SOP.
+              No {kind} SOP yet — it appears here once a manager creates the &quot;{kind}&quot; SOP.
             </p>
           ) : (
             checklists.map((c) => (
@@ -262,7 +265,7 @@ export function DsmbBlock({
               <button
                 type="submit"
                 disabled={!newStep.trim() || adding}
-                title="Add this step to your DSMB checklist (only yours)"
+                title={`Add this step to your ${kind} checklist (only yours)`}
                 className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-semibold text-foreground hover:bg-accent disabled:opacity-50"
               >
                 {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Add
@@ -282,7 +285,7 @@ export function DsmbBlock({
                 type="button"
                 onClick={closeDsmb}
                 disabled={!allDone || closing}
-                title={allDone ? "Close today's DSMB" : "Tick every item to close your DSMB"}
+                title={allDone ? `Close today's ${kind}` : `Tick every item to close your ${kind}`}
                 className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
               >
@@ -293,7 +296,7 @@ export function DsmbBlock({
                 ) : (
                   <Lock size={13} />
                 )}
-                {allDone ? "Close DSMB" : `Close DSMB · ${done}/${total || 0} done`}
+                {allDone ? `Close ${kind}` : `Close ${kind} · ${done}/${total || 0} done`}
               </button>
             ))}
         </div>

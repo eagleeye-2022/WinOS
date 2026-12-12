@@ -254,7 +254,7 @@ export async function addChecklistItemAction(
 ): Promise<Result<{ checklist: TaskChecklistView }>> {
   const res = await accessForChecklist(checklistId);
   if ("error" in res) return { success: false, error: res.error };
-  // Managers — and the owner of a personal DSMB, for their own extra steps (only on their task).
+  // Managers — and the owner of a personal DSMB / DSM / DSMA, for their own extra steps (only on their task).
   if (!res.access.canManage && !(await isOwnPersonalDsmb(res.checklist.taskId, res.user.id))) {
     return { success: false, error: "Only managers can add checklist items" };
   }

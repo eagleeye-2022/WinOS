@@ -10,7 +10,7 @@ import { TaskInfoLink } from "@/components/shared/task-table-parts";
 import { projectTaskHref } from "@/lib/project-task-href";
 import type { CoreDailyTask } from "../queries";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
-import { isPersonalDsmbTitle } from "../core-daily-tasks";
+import { isPersonalRoutineTitle } from "../core-daily-tasks";
 import { DsmbBlock } from "./dsmb-block";
 
 type CoreDailyTasksPanelProps = {
@@ -22,12 +22,14 @@ type CoreDailyTasksPanelProps = {
 
 /**
  * EED Core's shared daily tasks (DSM, meetings, …), pinned on /dsm so anyone can start a timer. The
- * person's own DSMB comes first as its own block (timer, SOP checklist, Close — see DsmbBlock).
+ * person's own DSMB, DSM and DSMA come first, in that order, each as its own block (timer, SOP
+ * checklist, Close — see DsmbBlock).
  */
 export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTasksPanelProps) {
   const [expandedId, setExpandedId] = usePageViewState<string | null>("CoreDailyTasksPanel:expandedId", null);
-  const dsmb = allTasks.find((t) => isPersonalDsmbTitle(t.title));
-  const tasks = allTasks.filter((t) => t !== dsmb);
+  // allTasks arrive sorted (sortCoreDailyTasks): DSMB, DSM, DSMA, then the rest.
+  const routines = allTasks.filter((t) => isPersonalRoutineTitle(t.title));
+  const tasks = allTasks.filter((t) => !routines.includes(t));
 
   const card = (
     <div className="rounded-xl border bg-card p-4 shadow-xs">
@@ -37,7 +39,9 @@ export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTa
         <span className="ml-auto text-xs text-muted-foreground">EED Core</span>
       </div>
 
-      {dsmb && <DsmbBlock task={dsmb} memberView={memberView} />}
+      {routines.map((t) => (
+        <DsmbBlock key={t.id} task={t} memberView={memberView} />
+      ))}
 
       <ul className="flex flex-col divide-y">
         {tasks.map((task) => {

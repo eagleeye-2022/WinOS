@@ -223,14 +223,18 @@ No notifications. Applies to managers and members. **Not stored** — derived fr
 `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
 regularization with an earlier check-in removes it.
 
-**Personal DSMB** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts`): every active
-non-CLIENT user gets their own "DSMB · <name>" subtask under EED Core's shared "DSMB" task (list "EED Meetings &
-Core Things"), created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`). The library
+**Personal DSMB / DSM / DSMA** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts` —
+`PERSONAL_ROUTINE_KINDS`, `personalRoutineKind`, `sharedRoutineKind`; the older DSMB-named helpers remain as aliases): every active
+non-CLIENT user gets their own "DSMB · <name>", "DSM · <name>" and "DSMA · <name>" subtask under EED Core's shared
+"DSMB" / "DSM" / "DSMA" task (list "EED Meetings & Core Things"; a kind whose shared task is missing is off), all
+shown as blocks at the top of the DSM panel in the order DSMA → DSMB → DSM, then Internal Meetings (`CORE_DAILY_TASKS_ORDER`). Everything below applies to each kind, with the SOP named like the kind.
+Created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`, `?kind=DSM|DSMA` to switch). The library
 SOP named "DSMB" is attached to every one automatically (on each ensure, and to all at once when that SOP is
 created / renamed — `attachDsmbSopToAll`); nobody picks it. Unlike the shared
 DSM/DSMA/DSMB tasks — needs that SOP ticked before it can close (`isChecklistExemptTask`). Daily reset is lazy, no
 cron: `ensurePersonalDsmb` (DSM panel load, `checkInAction`) syncs the SOP copy to the latest version, clears ticks
-made before today (IST) and reopens it if its last close event was before today. The shared DSMB never auto-closes
+made before today (IST) and reopens it if its last close event was before today. **Report gate:** today's report can't be submitted until each routine is closed or has every step ticked today
+(`unfinishedRoutinesToday` → `getReportSubmitBlockers`; a previous day's report isn't held to it, a kind with no SOP steps is skipped). The shared DSMB never auto-closes
 when all subtasks are done (`parent-auto-close.ts` / `status-rollup.ts`). Managers see who finished it at
 **Standup → DSMB Status** (`/dsm/dsmb`). No schema change: plain `ProjectTask` + `TaskChecklist` rows.
 

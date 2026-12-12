@@ -1,13 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Personal DSMB: every active employee has their own "DSMB · <name>" subtask under EED Core's shared
-// DSMB task (core list "EED Meetings & Core Things"). They run its timer, tick its SOP checklist —
-// the library SOP named "DSMB", attached to every personal DSMB automatically — and close it
-// (the SOP close rule applies to it; see isChecklistExemptTask). Every day it starts fresh: the
-// first time it's loaded on a new IST day it reopens and its ticks are cleared (history stays in
-// the SOP timeline and the time logs).
+// Personal daily routines: every active employee has their own "DSMB · <name>", "DSM · <name>" and
+// "DSMA · <name>" subtask under EED Core's shared DSMB / DSM / DSMA task (core list "EED Meetings &
+// Core Things"). They run its timer, tick its SOP checklist — the library SOP named like the kind
+// ("DSMB", "DSM", "DSMA"), attached automatically — and close it (the SOP close rule applies; see
+// isChecklistExemptTask). Every day it starts fresh: the first time it's loaded on a new IST day it
+// reopens and its ticks are cleared (history stays in the SOP timeline and the time logs).
 //
-// No schema of its own: it's an ordinary ProjectTask + TaskChecklist. Everything here is best
-// effort and idempotent (safe to run on every DSM load / check-in). Plain server module.
+// No schema of its own: ordinary ProjectTask + TaskChecklist rows. Everything here is best effort
+// and idempotent (safe to run on every DSM load / check-in). A kind whose shared task doesn't exist
+// in the core list is simply off. Plain server module.
 import { db } from "@/lib/db";
 import { isTaskDone } from "@/features/projects/types";
 import { sopCopyCreateData, applyChecklistSync } from "@/features/sop-checklists/sync";
@@ -18,11 +19,13 @@ import { dateFromKey, istDateKey } from "@/features/attendance/utils";
 import {
   CORE_DAILY_TASKS_LIST_NAME,
   CORE_DAILY_TASKS_PROJECT_CODE,
-  DEFAULT_DSMB_SOP_NAME,
-  DSMB_TASK_TITLE,
-  PERSONAL_DSMB_DESCRIPTION,
-  isPersonalDsmbTitle,
-  personalDsmbTitle,
+  PERSONAL_ROUTINE_DESCRIPTIONS,
+  PERSONAL_ROUTINE_KINDS,
+  isPersonalRoutineKind,
+  isPersonalRoutineTitle,
+  personalRoutineKind,
+  personalRoutineTitle,
+  type PersonalRoutineKind,
 } from "./core-daily-tasks";
 
 const d = db as any;
@@ -37,7 +40,7 @@ export function istDayStart(dateKey: string = istDateKey()): Date {
 
 type Actor = { id: string; name: string };
 
-type SharedDsmb = {
+type SharedRoutine = {
   id: string;
   code: string;
   projectId: string;
@@ -48,8 +51,8 @@ type SharedDsmb = {
   taskListName: string | null;
 };
 
-/** EED Core's shared DSMB task, or null when it doesn't exist (then the feature is off). */
-export async function findSharedDsmb(): Promise<SharedDsmb | null> {
+/** EED Core's shared task of that kind (DSMB / DSM / DSMA), or null when it doesn't exist (then that kind is off). */
+export async function findSharedRoutine(kind: PersonalRoutineKind): Promise<SharedRoutine | null> {
   const project = await d.project.findUnique({ where: { code: CORE_DAILY_TASKS_PROJECT_CODE }, select: { id: true } });
   if (!project) return null;
   return d.projectTask.findFirst({
@@ -57,7 +60,7 @@ export async function findSharedDsmb(): Promise<SharedDsmb | null> {
       projectId: project.id,
       taskListName: CORE_DAILY_TASKS_LIST_NAME,
       parentTaskId: null,
-      title: { equals: DSMB_TASK_TITLE, mode: "insensitive" },
+      title: { equals: kind, mode: "insensitive" },
     },
     select: {
       id: true,
@@ -73,17 +76,22 @@ export async function findSharedDsmb(): Promise<SharedDsmb | null> {
   });
 }
 
-/** Subtasks of the shared DSMB (children point at its id, or on older rows its code). */
-function underShared(shared: SharedDsmb) {
+/** EED Core's shared DSMB task (kept for existing callers). */
+export function findSharedDsmb(): Promise<SharedRoutine | null> {
+  return findSharedRoutine("DSMB");
+}
+
+/** Subtasks of a shared routine (children point at its id, or on older rows its code). */
+function underShared(shared: SharedRoutine) {
   return { parentTaskId: { in: [shared.id, shared.code] } };
 }
 
-/** Everyone's personal DSMB tasks, oldest first (a person's first one wins if there are two). */
-async function personalDsmbRows(shared: SharedDsmb, userIds?: string[]) {
+/** Everyone's personal tasks of that kind, oldest first (a person's first one wins if there are two). */
+async function personalRows(kind: PersonalRoutineKind, shared: SharedRoutine, userIds?: string[]) {
   const rows: any[] = await d.projectTask.findMany({
     where: {
       ...underShared(shared),
-      title: { startsWith: `${DSMB_TASK_TITLE} ·`, mode: "insensitive" },
+      title: { startsWith: `${kind} ·`, mode: "insensitive" },
       ...(userIds ? { ownerId: { in: userIds } } : {}),
     },
     select: {
@@ -100,7 +108,7 @@ async function personalDsmbRows(shared: SharedDsmb, userIds?: string[]) {
     },
     orderBy: { createdAt: "asc" },
   });
-  return rows.filter((r) => isPersonalDsmbTitle(r.title) && r.ownerId);
+  return rows.filter((r) => personalRoutineKind(r.title) === kind && r.ownerId);
 }
 
 /** Active employees (everyone but external client logins), by name. */
@@ -115,7 +123,7 @@ export async function activeEmployees(): Promise<{ id: string; name: string; ema
     .sort((a: any, b: any) => a.name.localeCompare(b.name));
 }
 
-async function nextSubtaskCode(shared: SharedDsmb): Promise<string> {
+async function nextSubtaskCode(shared: SharedRoutine): Promise<string> {
   // Next free suffix after the highest existing one (same rule as createSubtaskAction).
   const siblings: { code: string }[] = await d.projectTask.findMany({ where: underShared(shared), select: { code: true } });
   const max = siblings.reduce((m, s) => {
@@ -125,13 +133,13 @@ async function nextSubtaskCode(shared: SharedDsmb): Promise<string> {
   return `${shared.code}.${max + 1}`;
 }
 
-/** Creates `user`'s personal DSMB under the shared one. Returns its id. */
-async function createPersonalDsmb(shared: SharedDsmb, user: { id: string; name: string }): Promise<string> {
+/** Creates `user`'s personal task of that kind under the shared one. Returns its id. */
+async function createPersonalRoutine(kind: PersonalRoutineKind, shared: SharedRoutine, user: Actor): Promise<string> {
   const created = await d.projectTask.create({
     data: {
       code: await nextSubtaskCode(shared),
-      title: personalDsmbTitle(user.name),
-      description: PERSONAL_DSMB_DESCRIPTION,
+      title: personalRoutineTitle(kind, user.name),
+      description: PERSONAL_ROUTINE_DESCRIPTIONS[kind],
       status: "Open",
       ownerId: user.id,
       owner: user.name,
@@ -167,7 +175,7 @@ async function createPersonalDsmb(shared: SharedDsmb, user: { id: string; name: 
       },
     })
     .catch(() => {});
-  await logActivity(created.id, user, "created this personal daily DSMB task");
+  await logActivity(created.id, user, `created this personal daily ${kind} task`);
   return created.id;
 }
 
@@ -177,36 +185,36 @@ async function logActivity(taskId: string, actor: Actor, actionText: string) {
     .catch(() => {});
 }
 
-/** The library SOP named "DSMB" (the one every personal DSMB carries), or null when there's none. */
-async function findDsmbSop() {
+/** The library SOP named like the kind ("DSMB", "DSM", "DSMA"), or null when there's none. */
+async function findRoutineSop(kind: PersonalRoutineKind) {
   return d.sopChecklistTemplate.findFirst({
-    where: { name: { equals: DEFAULT_DSMB_SOP_NAME, mode: "insensitive" }, isArchived: false },
+    where: { name: { equals: kind, mode: "insensitive" }, isArchived: false },
     include: { items: { orderBy: { position: "asc" } } },
     orderBy: { createdAt: "asc" },
   });
 }
 
 /**
- * Every personal DSMB carries the "DSMB" SOP — attached automatically, no one picks it. Runs on each
- * ensure, so one removed by hand, or an SOP created after the task, is (re)attached at the next
- * check-in / DSM visit. Other SOPs a manager adds for one person stay alongside it.
+ * Every personal routine task carries its kind's SOP — attached automatically, no one picks it. Runs
+ * on each ensure, so one removed by hand, or an SOP created after the task, is (re)attached at the
+ * next check-in / DSM visit. Other SOPs a manager adds for one person stay alongside it.
  */
-async function ensureDsmbSopAttached(taskId: string, actor: Actor, template?: any): Promise<void> {
-  template = template ?? (await findDsmbSop());
+async function ensureRoutineSopAttached(kind: PersonalRoutineKind, taskId: string, actor: Actor, template?: any): Promise<void> {
+  template = template ?? (await findRoutineSop(kind));
   if (!template) return;
   const already = await d.taskChecklist.findFirst({ where: { taskId, templateId: template.id }, select: { id: true } });
   if (already) return;
   try {
     const position = await d.taskChecklist.count({ where: { taskId } });
     const row = await d.taskChecklist.create({ data: sopCopyCreateData(template, taskId, position, actor), select: { id: true } });
-    await logActivity(taskId, actor, `attached the SOP checklist "${template.name}" (every daily DSMB has it)`);
+    await logActivity(taskId, actor, `attached the SOP checklist "${template.name}" (every daily ${kind} has it)`);
     await recordSopEvent(actor, {
       type: "CHECKLIST_ATTACHED",
       templateId: template.id,
       templateName: template.name,
       checklistId: row.id,
       taskId,
-      details: { version: template.version, steps: template.items.length, via: "daily-dsmb" },
+      details: { version: template.version, steps: template.items.length, via: `daily-${kind.toLowerCase()}` },
     });
   } catch (err: any) {
     if (err?.code !== "P2002") throw err; // attached at the same moment elsewhere — fine
@@ -214,10 +222,10 @@ async function ensureDsmbSopAttached(taskId: string, actor: Actor, template?: an
 }
 
 /**
- * New day, fresh DSMB: SOP copies catch up with the manager's latest version, ticks from before
- * today are cleared, and a DSMB closed before today reopens. Ticks and closes made today are left.
+ * New day, fresh task: SOP copies catch up with the manager's latest version, ticks from before
+ * today are cleared, and a task closed before today reopens. Ticks and closes made today are left.
  */
-async function dailyReset(taskId: string, actor: Actor): Promise<void> {
+async function dailyReset(kind: PersonalRoutineKind, taskId: string, actor: Actor): Promise<void> {
   const todayStart = istDayStart();
 
   const checklists: any[] = await d.taskChecklist.findMany({
@@ -275,15 +283,37 @@ async function dailyReset(taskId: string, actor: Actor): Promise<void> {
     data: { status: "Open", completionPercentage: 0, lastActivityDate: new Date() },
   });
   await d.projectSubtask.updateMany({ where: { id: taskId }, data: { status: "Open", completed: false } }).catch(() => {});
-  await logActivity(taskId, actor, `changed status from "${task.status}" to "Open" (new day — daily DSMB)`);
+  await logActivity(taskId, actor, `changed status from "${task.status}" to "Open" (new day — daily ${kind})`);
+}
+
+/** Makes sure `actor` has today's task of that kind (created when missing, then reset). Its id, or null. */
+async function ensureOne(kind: PersonalRoutineKind, actor: Actor): Promise<string | null> {
+  const shared = await findSharedRoutine(kind);
+  if (!shared) return null;
+
+  let taskId: string | undefined = (await personalRows(kind, shared, [actor.id]))[0]?.id;
+  if (!taskId) {
+    const createdId = await createPersonalRoutine(kind, shared, actor);
+    // Two loads at once can both create one — keep the oldest, drop ours if it lost.
+    const mine = await personalRows(kind, shared, [actor.id]);
+    taskId = mine[0]?.id ?? createdId;
+    if (taskId !== createdId) {
+      await d.projectSubtask.deleteMany({ where: { id: createdId } }).catch(() => {});
+      await d.projectTask.delete({ where: { id: createdId } }).catch(() => {});
+    }
+  }
+
+  await ensureRoutineSopAttached(kind, taskId!, actor);
+  await dailyReset(kind, taskId!, actor);
+  return taskId!;
 }
 
 /**
- * Makes sure `userId` has today's DSMB: creates it (with the default SOP) when missing, then applies
- * the daily reset. Returns its task id, or null (no shared DSMB task, inactive / client user, or an
- * error — never throws).
+ * Makes sure `userId` has today's DSMB, DSM and DSMA: creates each (with its SOP) when missing, then
+ * applies the daily reset. Returns the DSMB's task id (or the first one set up), or null (no shared
+ * tasks, inactive / client user, or an error — never throws). Each kind fails on its own.
  */
-export async function ensurePersonalDsmb(userId: string): Promise<string | null> {
+export async function ensurePersonalRoutines(userId: string): Promise<string | null> {
   try {
     const user = await d.user.findUnique({
       where: { id: userId },
@@ -292,73 +322,119 @@ export async function ensurePersonalDsmb(userId: string): Promise<string | null>
     if (!user || user.isActive === false || user.profileRole === "CLIENT") return null;
     const actor = { id: user.id, name: user.name || user.email || "User" };
 
-    const shared = await findSharedDsmb();
-    if (!shared) return null;
-
-    let taskId: string | undefined = (await personalDsmbRows(shared, [user.id]))[0]?.id;
-    if (!taskId) {
-      const createdId = await createPersonalDsmb(shared, actor);
-      // Two loads at once can both create one — keep the oldest, drop ours if it lost.
-      const mine = await personalDsmbRows(shared, [user.id]);
-      taskId = mine[0]?.id ?? createdId;
-      if (taskId !== createdId) {
-        await d.projectSubtask.deleteMany({ where: { id: createdId } }).catch(() => {});
-        await d.projectTask.delete({ where: { id: createdId } }).catch(() => {});
+    let first: string | null = null;
+    for (const kind of PERSONAL_ROUTINE_KINDS) {
+      try {
+        const id = await ensureOne(kind, actor);
+        first = first ?? id;
+      } catch (err) {
+        console.error(`[personal-routines] Couldn't prepare the daily ${kind}:`, err);
       }
     }
-
-    await ensureDsmbSopAttached(taskId!, actor);
-    await dailyReset(taskId!, actor);
-    return taskId!;
+    return first;
   } catch (err) {
-    console.error("[personal-dsmb] Couldn't prepare the daily DSMB:", err);
+    console.error("[personal-routines] Couldn't prepare the daily routines:", err);
     return null;
   }
 }
 
+/** Kept for existing callers: prepares all three personal routines (DSMB, DSM, DSMA). */
+export const ensurePersonalDsmb = ensurePersonalRoutines;
+
 /**
- * The "DSMB" SOP was just created or renamed in the library: attach it to every personal DSMB now,
- * instead of waiting for each person's next check-in / DSM visit. No-op for any other SOP name.
- * Best effort — never fails the SOP save.
+ * An SOP named "DSMB", "DSM" or "DSMA" was just created or renamed in the library: attach it to every
+ * personal task of that kind now, instead of waiting for each person's next check-in / DSM visit.
+ * No-op for any other SOP name. Best effort — never fails the SOP save.
  */
 export async function attachDsmbSopToAll(templateName: string, actor: Actor): Promise<void> {
-  if (templateName.trim().toLowerCase() !== DEFAULT_DSMB_SOP_NAME.toLowerCase()) return;
+  const kind = templateName.trim().toUpperCase();
+  if (!isPersonalRoutineKind(kind)) return;
   try {
-    const [shared, template] = await Promise.all([findSharedDsmb(), findDsmbSop()]);
+    const [shared, template] = await Promise.all([findSharedRoutine(kind), findRoutineSop(kind)]);
     if (!shared || !template) return;
-    for (const task of await personalDsmbRows(shared)) {
-      await ensureDsmbSopAttached(task.id, actor, template);
+    for (const task of await personalRows(kind, shared)) {
+      await ensureRoutineSopAttached(kind, task.id, actor, template);
     }
   } catch (err) {
-    console.error("[personal-dsmb] Couldn't attach the DSMB SOP to everyone:", err);
+    console.error(`[personal-routines] Couldn't attach the ${kind} SOP to everyone:`, err);
   }
 }
 
-/** Is `taskId` the personal DSMB of `userId`? (They may add / remove their own steps on it.) */
+/** Is `taskId` one of `userId`'s personal DSMB / DSM / DSMA? (They may add / remove their own steps on it.) */
 export async function isOwnPersonalDsmb(taskId: string, userId: string): Promise<boolean> {
   const task = await d.projectTask.findUnique({ where: { id: taskId }, select: { title: true, ownerId: true } });
-  return !!task && task.ownerId === userId && isPersonalDsmbTitle(task.title);
+  return !!task && task.ownerId === userId && isPersonalRoutineTitle(task.title);
 }
 
-/** Manager "set up": creates the personal DSMB of every active employee who has none yet. */
+/** Manager "set up": creates the personal DSMB / DSM / DSMA of every active employee missing one. Returns how many people were set up. */
 export async function ensureAllPersonalDsmbs(): Promise<number> {
-  const shared = await findSharedDsmb();
-  if (!shared) return 0;
-  const [people, rows] = await Promise.all([activeEmployees(), personalDsmbRows(shared)]);
-  const have = new Set(rows.map((r) => r.ownerId));
+  const people = await activeEmployees();
+  const missing = new Set<string>();
+  for (const kind of PERSONAL_ROUTINE_KINDS) {
+    const shared = await findSharedRoutine(kind);
+    if (!shared) continue;
+    const have = new Set((await personalRows(kind, shared)).map((r) => r.ownerId));
+    for (const p of people) if (!have.has(p.id)) missing.add(p.id);
+  }
   let created = 0;
-  for (const p of people) {
-    if (have.has(p.id)) continue;
-    if (await ensurePersonalDsmb(p.id)) created++;
+  for (const id of missing) {
+    if (await ensurePersonalRoutines(id)) created++;
   }
   return created;
+}
+
+// ── Report submit rule ───────────────────────────────────────────────────────
+
+/**
+ * The person's routines (in PERSONAL_ROUTINE_KINDS order) not finished today (IST): finished = closed
+ * today, or every step of its checklist ticked today. A kind is skipped when its shared task doesn't
+ * exist, or when it has no steps to tick (no SOP yet — it couldn't be finished). Not set up yet (never
+ * opened the DSM page) counts as unfinished when that kind's SOP exists. Today only: past days' ticks
+ * are cleared by the daily reset. Never throws — on an error it blocks nothing.
+ */
+export async function unfinishedRoutinesToday(userId: string): Promise<PersonalRoutineKind[]> {
+  const out: PersonalRoutineKind[] = [];
+  try {
+    const todayStart = istDayStart();
+    for (const kind of PERSONAL_ROUTINE_KINDS) {
+      const shared = await findSharedRoutine(kind);
+      if (!shared) continue;
+      const task = (await personalRows(kind, shared, [userId]))[0];
+      if (!task) {
+        const sop = await findRoutineSop(kind);
+        if (sop && sop.items.length > 0) out.push(kind);
+        continue;
+      }
+
+      if (isTaskDone(task.status, false, task.completionPercentage)) {
+        const lastClose = await d.sopChecklistEvent.findFirst({
+          where: { taskId: task.id, type: { in: CLOSE_EVENT_TYPES } },
+          orderBy: { createdAt: "desc" },
+          select: { createdAt: true },
+        });
+        const closedAt: Date = lastClose?.createdAt ?? task.lastActivityDate ?? task.updatedAt;
+        if (closedAt >= todayStart) continue; // closed today
+      }
+
+      const items: { checked: boolean; checkedAt: Date | null }[] = await d.taskChecklistItem.findMany({
+        where: { checklist: { taskId: task.id }, isRemovedFromSop: false },
+        select: { checked: true, checkedAt: true },
+      });
+      if (items.length === 0) continue; // nothing to tick
+      const tickedToday = items.every((i) => i.checked && (!i.checkedAt || new Date(i.checkedAt) >= todayStart));
+      if (!tickedToday) out.push(kind);
+    }
+  } catch (err) {
+    console.error("[personal-routines] Couldn't check today's routines:", err);
+  }
+  return out;
 }
 
 // ── Manager view ─────────────────────────────────────────────────────────────
 
 export type DsmbStatusRow = {
   user: { id: string; name: string; email: string; image: string | null };
-  /** Null until their DSMB is set up (first DSM visit / check-in, or the manager's "Set up"). */
+  /** Null until their task is set up (first DSM visit / check-in, or the manager's "Set up"). */
   task: { id: string; code: string; projectId: string } | null;
   /** "DONE" = closed on the day; "IN_PROGRESS" = a tick or effort that day; else "NOT_STARTED". */
   state: "DONE" | "IN_PROGRESS" | "NOT_STARTED" | "NOT_SET_UP";
@@ -378,10 +454,13 @@ function minutesOf(duration: unknown): number {
   return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
 }
 
-/** Every active employee's DSMB for one IST day (default today). */
-export async function getDsmbStatus(dateKey: string = istDateKey()): Promise<{ rows: DsmbStatusRow[]; hasSharedTask: boolean; isToday: boolean }> {
+/** Every active employee's personal task of that kind (default DSMB) for one IST day (default today). */
+export async function getDsmbStatus(
+  dateKey: string = istDateKey(),
+  kind: PersonalRoutineKind = "DSMB"
+): Promise<{ rows: DsmbStatusRow[]; hasSharedTask: boolean; isToday: boolean }> {
   const isToday = dateKey === istDateKey();
-  const shared = await findSharedDsmb();
+  const shared = await findSharedRoutine(kind);
   const people = await activeEmployees();
   if (!shared) {
     return {
@@ -391,7 +470,7 @@ export async function getDsmbStatus(dateKey: string = istDateKey()): Promise<{ r
     };
   }
 
-  const rows = await personalDsmbRows(shared);
+  const rows = await personalRows(kind, shared);
   const byOwner = new Map<string, any>();
   for (const r of rows) if (!byOwner.has(r.ownerId)) byOwner.set(r.ownerId, r);
   const taskIds = [...byOwner.values()].map((r) => r.id);
@@ -459,7 +538,7 @@ export async function getDsmbStatus(dateKey: string = istDateKey()): Promise<{ r
     const close = closeByTask.get(t.id);
     const ticks = ticksByTask.get(t.id) ?? 0;
     const minutes = minutesByTask.get(t.id) ?? 0;
-    // Today, a DSMB closed now (even without a close event, e.g. closed before the timeline) is done.
+    // Today, a task closed now (even without a close event, e.g. closed before the timeline) is done.
     const doneNow = isToday && isTaskDone(t.status, false, t.completionPercentage);
     const state: DsmbStatusRow["state"] =
       close || doneNow ? "DONE" : ticks > 0 || minutes > 0 || (isToday && (sop?.done ?? 0) > 0) ? "IN_PROGRESS" : "NOT_STARTED";
@@ -478,4 +557,3 @@ export async function getDsmbStatus(dateKey: string = istDateKey()): Promise<{ r
 
   return { rows: out, hasSharedTask: true, isToday };
 }
-

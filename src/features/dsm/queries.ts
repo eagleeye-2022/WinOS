@@ -10,12 +10,13 @@ import {
   CORE_DAILY_TASKS_CLOSED_STATUSES,
   CORE_DAILY_TASKS_LIST_NAME,
   CORE_DAILY_TASKS_PROJECT_CODE,
-  DSMB_TASK_TITLE,
-  isPersonalDsmbTitle,
-  isSharedDsmbTask,
+  PERSONAL_ROUTINE_KINDS,
+  isPersonalRoutineTitle,
+  personalRoutineKind,
+  sharedRoutineKind,
   sortCoreDailyTasks,
 } from "./core-daily-tasks";
-import { ensurePersonalDsmb } from "./personal-dsmb";
+import { ensurePersonalRoutines } from "./personal-dsmb";
 import { matchesDsmRecurrence, parseRule } from "./recurring-utils";
 import {
   LEARNING_PROJECT_CATEGORY,
@@ -819,18 +820,21 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
       select: { id: true },
     }));
 
-  // The viewer's own DSMB: created if missing and reset for the new day (personal-dsmb.ts). A
-  // manager looking at a member's page only reads theirs.
-  if (!viewingOther) await ensurePersonalDsmb(userId);
+  // The viewer's own DSMB / DSM / DSMA: created if missing and reset for the new day
+  // (personal-dsmb.ts). A manager looking at a member's page only reads theirs.
+  if (!viewingOther) await ensurePersonalRoutines(userId);
 
   const tasks = await d.projectTask.findMany({
     where: {
       projectId: project.id,
       taskListName: CORE_DAILY_TASKS_LIST_NAME,
-      // Open tasks — plus their personal DSMB even once closed today (shown as done).
+      // Open tasks — plus their personal DSMB / DSM / DSMA even once closed today (shown as done).
       OR: [
         { status: { notIn: CORE_DAILY_TASKS_CLOSED_STATUSES } },
-        { ownerId: userId, title: { startsWith: `${DSMB_TASK_TITLE} ·`, mode: "insensitive" } },
+        ...PERSONAL_ROUTINE_KINDS.map((kind) => ({
+          ownerId: userId,
+          title: { startsWith: `${kind} ·`, mode: "insensitive" },
+        })),
       ],
       ...(isProjectMember ? {} : { owners: { some: { userId } } }),
     },
@@ -852,12 +856,16 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
     },
   });
 
-  // Everyone's personal DSMB sits in this list — keep only this person's, in place of the shared DSMB.
+  // Everyone's personal DSMB / DSM / DSMA sit in this list — keep only this person's, each in place
+  // of its shared task (a shared task stays when they have no personal one of that kind).
   const isMine = (t: CoreDailyTask) => (t.owners ?? []).some((o) => o.user.id === userId);
-  const own = (tasks as CoreDailyTask[]).filter((t) => isPersonalDsmbTitle(t.title) && isMine(t));
-  const visible = (tasks as CoreDailyTask[]).filter((t) =>
-    isPersonalDsmbTitle(t.title) ? own.includes(t) : !(own.length > 0 && isSharedDsmbTask(t))
-  );
+  const own = (tasks as CoreDailyTask[]).filter((t) => isPersonalRoutineTitle(t.title) && isMine(t));
+  const ownKinds = new Set(own.map((t) => personalRoutineKind(t.title)));
+  const visible = (tasks as CoreDailyTask[]).filter((t) => {
+    if (isPersonalRoutineTitle(t.title)) return own.includes(t);
+    const sharedKind = sharedRoutineKind(t);
+    return !(sharedKind && ownKinds.has(sharedKind));
+  });
   return sortCoreDailyTasks(visible);
 }
 
