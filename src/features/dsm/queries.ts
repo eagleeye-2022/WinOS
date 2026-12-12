@@ -869,6 +869,15 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
   return sortCoreDailyTasks(visible);
 }
 
+/**
+ * The signed-in person's own DSMA / DSMB / DSM, in order (set up and reset for today like on the
+ * DSM page) — for the Report page, whose submit rule needs them ticked off.
+ */
+export async function getMyRoutineTasks(): Promise<CoreDailyTask[]> {
+  const tasks = await getCoreDailyTasks();
+  return tasks.filter((t) => isPersonalRoutineTitle(t.title));
+}
+
 /** All users for @mention support. */
 export async function getTeamMembers(): Promise<TeamMember[]> {
   const session = await auth();

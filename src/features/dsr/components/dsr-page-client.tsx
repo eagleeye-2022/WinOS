@@ -8,7 +8,8 @@ import { InsightsPanel } from "./insights-panel";
 import { DsrHistory } from "./dsr-history";
 import { DsrHistoryCard } from "./dsr-history-card";
 import { WorkspaceNotesPanel } from "@/features/dsm/components/workspace-notes-panel";
-import type { SharedNoteData, CascadingProjectOption, ParkedTask } from "@/features/dsm/queries";
+import type { SharedNoteData, CascadingProjectOption, ParkedTask, CoreDailyTask } from "@/features/dsm/queries";
+import { DailyRoutinesCard } from "@/features/dsm/components/daily-routines-card";
 import { formatDayHeader, formatFullDate, formatShortDate, isoToUtcDate } from "@/features/dsm/utils";
 import { fetchUserProjectsWithTasksAction } from "@/features/dsm/actions/get-user-project-tasks";
 import { ParkingLotSection } from "@/features/dsm/manager/components/member-review-detail";
@@ -33,6 +34,8 @@ type Props = {
   /** Unmet submit rules (DSM, half-day hours, learning time) — see getReportSubmitBlockers. */
   submitBlockers?: string[];
   memberName?: string | null;
+  /** The person's own DSMA / DSMB / DSM — only when the report being filled is today's (their rule applies to it). */
+  routineTasks?: CoreDailyTask[];
 };
 
 export function DsrPageClient({
@@ -52,6 +55,7 @@ export function DsrPageClient({
   timeSummary,
   submitBlockers = [],
   memberName,
+  routineTasks = [],
 }: Props) {
   const [cascadingProjects, setCascadingProjects] = useState<CascadingProjectOption[]>([]);
 
@@ -273,6 +277,8 @@ export function DsrPageClient({
             <InsightsPanel
               insights={insights}
               entry={entry ?? (weeklyEntries[0] ?? null)}
+              // Their DSMA / DSMB / DSM, to tick off before the first submit — above the insights.
+              top={editable && canSubmit && routineTasks.length > 0 ? <DailyRoutinesCard tasks={routineTasks} /> : undefined}
             />
           ) : (
             <WorkspaceNotesPanel

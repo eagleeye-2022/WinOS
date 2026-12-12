@@ -95,9 +95,11 @@ type Props = {
   entry: DsrEntryData | null;
   showSubmitButton?: boolean;
   onSubmit?: () => void;
+  /** Shown first, above the "Insights Panel" heading, scrolling with it (e.g. the Daily Routines card). */
+  top?: React.ReactNode;
 };
 
-export function InsightsPanel({ insights, entry, showSubmitButton, onSubmit }: Props) {
+export function InsightsPanel({ insights, entry, showSubmitButton, onSubmit, top }: Props) {
   const {
     completionPercent,
     completedTaskCount,
@@ -119,6 +121,7 @@ export function InsightsPanel({ insights, entry, showSubmitButton, onSubmit }: P
     <div className="flex h-full w-full flex-col min-h-0">
       {/* Scrollable Insights Content */}
       <div className="flex-1 overflow-y-auto py-5 space-y-4">
+        {top}
         <h2 className="text-lg font-bold">Insights Panel</h2>
 
         {/* Day Summary */}

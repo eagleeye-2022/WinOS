@@ -37,9 +37,12 @@ const counted = (items: Item[]) => items.filter((i) => !i.isRemovedFromSop);
 export function DsmbBlock({
   task,
   memberView,
+  refreshWhenAllTicked,
 }: {
   task: CoreDailyTask;
   memberView?: { memberId: string; dateStr: string };
+  /** Refresh the page when the last step gets ticked here (the Report page's submit rules depend on it). */
+  refreshWhenAllTicked?: boolean;
 }) {
   const router = useRouter();
   const readOnly = !!memberView;
@@ -92,6 +95,8 @@ export function DsmbBlock({
         toast.error(res.error);
       } else {
         patchItem(item.id, res.item);
+        // That was the last unticked step: let the page re-check what it depends on.
+        if (refreshWhenAllTicked && next && total > 0 && done === total - 1) router.refresh();
       }
     } catch {
       patchItem(item.id, { checked: item.checked });
@@ -286,7 +291,8 @@ export function DsmbBlock({
                 onClick={closeDsmb}
                 disabled={!allDone || closing}
                 title={allDone ? `Close today's ${kind}` : `Tick every item to close your ${kind}`}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
+                className="inline-flex h-8 w-52 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
+                // Fixed width (w-52 fits "Close DSMA · 10/10 done"), so it doesn't resize as steps get ticked.
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
               >
                 {closing ? (
