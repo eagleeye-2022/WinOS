@@ -106,6 +106,18 @@ export function DsrPageClient({
     }
   }
 
+  // Shown right under "Today's Completed Planned Tasks with Learning" when the form is open.
+  const parkingLot = memberUserId ? (
+    <ParkingLotSection
+      memberUserId={memberUserId}
+      parkedTasks={parkedTasks}
+      cascadingProjects={cascadingProjects}
+      isLocked={false}
+      markCompletedInDsr={true}
+      onMoveToToday={handleTaskMovedToToday}
+    />
+  ) : null;
+
   return (
     <div className="flex h-full min-h-0">
       {/* ── Main content ─────────────────────────────────────────────── */}
@@ -188,21 +200,14 @@ export function DsrPageClient({
           </div>
         )}
 
-        {memberUserId && (
-          <ParkingLotSection
-            memberUserId={memberUserId}
-            parkedTasks={parkedTasks}
-            cascadingProjects={cascadingProjects}
-            isLocked={false}
-            markCompletedInDsr={true}
-            onMoveToToday={handleTaskMovedToToday}
-          />
-        )}
+        {/* Without the form (reviewed / submitted view) the Parking Lot stays up here. */}
+        {!(showForm && !(isReviewed && entry)) && parkingLot}
 
         {isReviewed && entry ? (
           <DsrHistoryCard entry={entry} defaultOpen={true} />
         ) : showForm ? (
           <DsrForm
+            afterTasks={parkingLot}
             entry={entry}
             prefill={prefill}
             todayDateStr={todayDateStr}

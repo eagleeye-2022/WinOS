@@ -69,6 +69,9 @@ interface TimerWidgetProps {
    *  "Not Aligned Task (NAT)" list. Return null to cancel (the callback shows its own error). */
   onCreateTaskForTimer?: () => Promise<{ taskId: string; taskCode?: string; projectId?: string } | null>;
   createTaskConfirm?: { title: string; description: string; confirmLabel?: string };
+  /** Seconds the time chip shows while the timer is idle (e.g. the time already logged today), so a
+   *  row needs no separate "time logged" badge. Default 0 ("00:00:00"). */
+  idleSeconds?: number;
 }
 
 export function TimerWidget({
@@ -84,6 +87,7 @@ export function TimerWidget({
   disabledTitle = "You're not the owner of this task",
   defaultExpanded = false,
   instanceId,
+  idleSeconds = 0,
   onCreateTaskForTimer,
   createTaskConfirm,
 }: TimerWidgetProps) {
@@ -631,7 +635,7 @@ export function TimerWidget({
               : "text-foreground dark:text-zinc-100"
           )}
         >
-          {formatTime(seconds)}
+          {formatTime(timerState === "IDLE" ? idleSeconds : seconds)}
         </span>
       </div>
 

@@ -444,6 +444,8 @@ export type YesterdayLoggedTask = {
   effortTo: string | null;
   /** Due date of the project task. */
   dueDate: Date | string | null;
+  /** The notes written on that day's effort logs of this task. */
+  notes: string[];
 };
 
 /**
@@ -474,6 +476,7 @@ export async function getLoggedTasksOutsideDsm(
       effortFrom: spans[row.taskId]?.firstStart ?? null,
       effortTo: spans[row.taskId]?.lastStop ?? null,
       dueDate: row.task?.dueDate ? projectDueDateToDate(row.task.dueDate) : null,
+      notes: spans[row.taskId]?.notes ?? [],
     }));
 }
 
@@ -1394,6 +1397,8 @@ export type DailyTimeSummary = {
   totalMinutes: number;
   firstStart: string | null;
   lastStop: string | null;
+  /** The notes written on that day's effort logs, in log order (empty ones left out). */
+  notes: string[];
 };
 
 /**
@@ -1562,7 +1567,7 @@ export async function getDailyTimeSummaryForTasks(
       continue;
     }
 
-    const { timePeriod } = decodeDescriptionWithTimePeriod(log.description);
+    const { timePeriod, remarks } = decodeDescriptionWithTimePeriod(log.description);
     const [start, stop] = timePeriod
       ? timePeriod.split(/[-–]/).map((s: string) => s.trim())
       : [null, null];
@@ -1570,10 +1575,12 @@ export async function getDailyTimeSummaryForTasks(
       totalMinutes: 0,
       firstStart: null,
       lastStop: null,
+      notes: [],
     };
     existing.totalMinutes += log.duration;
     if (start && !existing.firstStart) existing.firstStart = start;
     if (stop) existing.lastStop = stop;
+    if (remarks) existing.notes.push(remarks);
     result[log.taskId] = existing;
   }
   return result;
