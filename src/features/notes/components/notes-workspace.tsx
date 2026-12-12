@@ -347,11 +347,15 @@ export function NotesWorkspace({
 
   const [isPending, startTransition] = useTransition();
 
+  // Member search in the share dialogs (board collaborators, Share List / Share Note)
+  const [collaboratorSearch, setCollaboratorSearch] = useState("");
+
   // Sync sharingItem selection during render
   const [prevSharingItem, setPrevSharingItem] = useState(sharingItem);
   if (sharingItem !== prevSharingItem) {
     setPrevSharingItem(sharingItem);
     setShareSelection(sharingItem ? sharingItem.existingShares : []);
+    setCollaboratorSearch(""); // each share dialog opens with an empty member search
   }
 
   // The board currently on screen. Fetches started for another board (the user switched boards
@@ -743,8 +747,6 @@ export function NotesWorkspace({
     });
   };
 
-  // Collaborator board search state
-  const [collaboratorSearch, setCollaboratorSearch] = useState("");
 
   // Handle Share Submit
   const handleShareSubmit = async () => {
@@ -1861,9 +1863,45 @@ export function NotesWorkspace({
                 <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                   Select Members
                 </label>
+                <div className="relative">
+                  <Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={collaboratorSearch}
+                    onChange={(e) => setCollaboratorSearch(e.target.value)}
+                    placeholder="Search members by name or email..."
+                    autoFocus
+                    className="w-full rounded-md border bg-background py-1.5 pl-7 pr-7 text-xs outline-none focus:border-ring focus:ring-1 focus:ring-ring/30"
+                  />
+                  {collaboratorSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCollaboratorSearch("")}
+                      title="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
                 <div className="flex flex-col gap-1 max-h-48 overflow-y-auto border rounded p-2">
+                  {(() => {
+                    const q = collaboratorSearch.trim().toLowerCase();
+                    const matches = allUsers.filter(
+                      (u) =>
+                        u.id !== userId &&
+                        (!q || (u.name || "").toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+                    );
+                    return matches.length === 0 ? (
+                      <p className="py-2 text-center text-xs italic text-muted-foreground/60">No members found.</p>
+                    ) : null;
+                  })()}
                   {allUsers
-                    .filter((u) => u.id !== userId)
+                    .filter((u) => {
+                      if (u.id === userId) return false;
+                      const q = collaboratorSearch.trim().toLowerCase();
+                      return !q || (u.name || "").toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                    })
                     .map((u) => {
                       const entry = shareSelection.find((s) => s.userId === u.id);
                       const isChecked = !!entry;

@@ -40,6 +40,14 @@ export const CORE_DAILY_TASKS_CLOSED_STATUSES = ["Closed", "Completed", "Done"];
 export const PERSONAL_ROUTINE_KINDS = ["DSMA", "DSMB", "DSM"] as const;
 export type PersonalRoutineKind = (typeof PERSONAL_ROUTINE_KINDS)[number];
 
+/** Routines that need notes to close (what came out of the DSM with the RM) — saved as a task remark. */
+export const NOTES_REQUIRED_TO_CLOSE: readonly PersonalRoutineKind[] = ["DSM"];
+export const ROUTINE_CLOSE_NOTES_MAX = 2000;
+
+export function routineNeedsCloseNotes(kind: PersonalRoutineKind | null | undefined): boolean {
+  return !!kind && NOTES_REQUIRED_TO_CLOSE.includes(kind);
+}
+
 export function isPersonalRoutineKind(value: unknown): value is PersonalRoutineKind {
   return typeof value === "string" && (PERSONAL_ROUTINE_KINDS as readonly string[]).includes(value);
 }

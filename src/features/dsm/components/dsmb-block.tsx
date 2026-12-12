@@ -19,8 +19,9 @@ import {
 import type { TaskChecklistView } from "@/features/sop-checklists/types";
 import { MemberTaskTimerBadge } from "../manager/components/member-task-timer-badge";
 import { closeMyDsmbAction } from "../actions/dsmb-actions";
+import { RoutineCloseNotesModal } from "./routine-close-notes-modal";
 import type { CoreDailyTask } from "../queries";
-import { personalRoutineKind } from "../core-daily-tasks";
+import { personalRoutineKind, routineNeedsCloseNotes, ROUTINE_CLOSE_NOTES_MAX } from "../core-daily-tasks";
 
 type Item = TaskChecklistView["items"][number];
 
@@ -55,6 +56,9 @@ export function DsmbBlock({
   const [busyItem, setBusyItem] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
   const [closing, startClosing] = useTransition();
+  // DSM only: notes written before it can close (saved as a remark on the task).
+  const needsNotes = routineNeedsCloseNotes(kind);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   useEffect(() => setClosed(isTaskDone(task.status)), [task.status]);
 
@@ -130,17 +134,36 @@ export function DsmbBlock({
     }
   };
 
-  const closeDsmb = () =>
+  const markClosed = () => {
+    setClosed(true);
+    toast.success(`${kind} closed for today. It opens again tomorrow.`);
+    router.refresh();
+  };
+
+  const closeDsmb = () => {
+    // DSM: Close opens the notes pop-up; it closes from there, only with notes written.
+    if (needsNotes) {
+      setNotesOpen(true);
+      return;
+    }
     startClosing(async () => {
       const res = await closeMyDsmbAction(task.id);
       if (!res.success) {
         toast.error(res.message);
         return;
       }
-      setClosed(true);
-      toast.success(`${kind} closed for today. It opens again tomorrow.`);
-      router.refresh();
+      markClosed();
     });
+  };
+
+  /** From the notes pop-up: returns the error to show in it, or null once closed. */
+  const closeWithNotes = async (notes: string): Promise<string | null> => {
+    const res = await closeMyDsmbAction(task.id, notes);
+    if (!res.success) return res.message;
+    setNotesOpen(false);
+    markClosed();
+    return null;
+  };
 
   return (
     // Plain block — no tinted background or padding of its own; it lines up with the rows below.
@@ -290,7 +313,13 @@ export function DsmbBlock({
                 type="button"
                 onClick={closeDsmb}
                 disabled={!allDone || closing}
-                title={allDone ? `Close today's ${kind}` : `Tick every item to close your ${kind}`}
+                title={
+                  !allDone
+                    ? `Tick every item to close your ${kind}`
+                    : needsNotes
+                      ? `Add your ${kind} notes and close it`
+                      : `Close today's ${kind}`
+                }
                 className="inline-flex h-8 w-52 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
                 // Fixed width (w-52 fits "Close DSMA · 10/10 done"), so it doesn't resize as steps get ticked.
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
@@ -306,6 +335,19 @@ export function DsmbBlock({
               </button>
             ))}
         </div>
+      )}
+
+      {/* DSM: notes pop-up on Close (like Srijan's "Timer has stopped"); it closes only with notes. */}
+      {needsNotes && !readOnly && (
+        <RoutineCloseNotesModal
+          isOpen={notesOpen}
+          kind={kind}
+          taskTitle={task.title}
+          taskCode={task.code}
+          maxLength={ROUTINE_CLOSE_NOTES_MAX}
+          onClose={() => setNotesOpen(false)}
+          onSave={closeWithNotes}
+        />
       )}
     </div>
   );

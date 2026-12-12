@@ -1102,11 +1102,20 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
-  // 1. Fetch Board Notes shared with or authored by the user — DSM boards only,
+  // 1. Fetch Board Notes shared with or authored by the user — DSM boards, plus lists shared to a
+  // project (Project iNotes: the card, or another card in its list, is shared to a project) —
   // AND only notes cards that have actually been sent/shared.
   const sharedNotesRaw = await d.boardNote.findMany({
     where: {
-      thread: { board: { type: "DSM" } },
+      AND: [
+        {
+          OR: [
+            { thread: { board: { type: "DSM" } } },
+            { projectShares: { some: {} } },
+            { thread: { notes: { some: { projectShares: { some: {} } } } } },
+          ],
+        },
+      ],
       OR: [
         { shares: { some: { userId: activeUserId } } },
         { thread: { shares: { some: { userId: activeUserId } } } },
@@ -1165,10 +1174,10 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
     })),
   }));
 
-  // 2. Fetch Threads shared with the user — DSM boards only
+  // 2. Fetch Threads shared with the user — DSM boards, plus lists with a card shared to a project
   const sharedThreadsRaw = await d.thread.findMany({
     where: {
-      board: { type: "DSM" },
+      OR: [{ board: { type: "DSM" } }, { notes: { some: { projectShares: { some: {} } } } }],
       shares: { some: { userId: activeUserId } }
     },
     include: {
