@@ -59,11 +59,12 @@ describe("withTaskMoved", () => {
 });
 
 describe("list order", () => {
-  it("applies the saved order and keeps new lists after it, in board order", () => {
+  it("applies the saved order and puts new lists first, newest first", () => {
     const lists = [{ id: "L1" }, { id: "L2" }, { id: "L3" }, { id: "L4" }];
-    expect(orderLists(lists, ["L3", "L1"]).map((l) => l.id)).toEqual(["L3", "L1", "L2", "L4"]);
-    expect(orderLists(lists, ["gone", "L2"]).map((l) => l.id)).toEqual(["L2", "L1", "L3", "L4"]);
-    expect(orderLists(lists, []).map((l) => l.id)).toEqual(["L1", "L2", "L3", "L4"]);
+    expect(orderLists(lists, ["L3", "L1"]).map((l) => l.id)).toEqual(["L4", "L2", "L3", "L1"]);
+    expect(orderLists(lists, ["gone", "L2"]).map((l) => l.id)).toEqual(["L4", "L3", "L1", "L2"]);
+    expect(orderLists(lists, []).map((l) => l.id)).toEqual(["L4", "L3", "L2", "L1"]);
+    expect(orderLists(lists, ["L1", "L2", "L3", "L4"]).map((l) => l.id)).toEqual(["L1", "L2", "L3", "L4"]);
   });
 
   it("moveId puts an id at a position", () => {
