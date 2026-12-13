@@ -3,7 +3,7 @@
  */
 
 import { isStandupRoutineTask, NAT_TASK_LIST_NAME } from "@/features/dsm/utils";
-import { isPersonalDsmbTitle } from "@/features/dsm/core-daily-tasks";
+import { isPersonalRoutineTitle } from "@/features/dsm/core-daily-tasks";
 import { LEARNING_PROJECT_CATEGORY } from "@/features/whyfi/constants";
 import { DEFAULT_SOP_DEPARTMENT, OPERATION_SECTION_LABELS, SOP_DEPARTMENTS, type SopShare } from "./types";
 
@@ -106,8 +106,8 @@ export function isChecklistExemptTask(task: {
   if (task.projectCategory === LEARNING_PROJECT_CATEGORY) return true;
   const nat = NAT_TASK_LIST_NAME.toLowerCase();
   if ([task.taskListName, task.phaseName].some((n) => (n || "").trim().toLowerCase() === nat)) return true;
-  // A personal "DSMB · <name>" task needs its SOP done (the shared DSM/DSMA/DSMB tasks don't).
-  if (isPersonalDsmbTitle(task.title)) return false;
+  // A personal "DSMB / DSM / DSMA · <name>" task needs its SOP done (the shared DSM/DSMA/DSMB tasks don't).
+  if (isPersonalRoutineTitle(task.title)) return false;
   return isStandupRoutineTask(task.title);
 }
 

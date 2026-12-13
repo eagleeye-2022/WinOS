@@ -59,7 +59,7 @@ import { WhyfiTaskSelectors } from "@/features/whyfi/components/whyfi-task-selec
 import { formatLearningLine, parseLearningLineCode, stripLearningLineCode, LEARNING_CODE_PREFIX, LEARNING_PROJECT_CATEGORY, WHYFI_PROJECT_LABEL } from "@/features/whyfi/constants";
 import { assignWhyfiTaskToMemberAction, updateWhyfiTaskAction, type WhyfiPickerTask } from "@/features/whyfi/actions";
 import { WhyfiLearningAddRow } from "@/features/whyfi/components/whyfi-learning-add-row";
-import { TaskIdChip, TaskInfoLink, ProjectPill, DueDateCell, DueDateInput, TodayDueButton, TaskTableHead, PriorityBadge, WrappedTaskText, SortFilterButton, TaskCreatedAtLabel, STICKY_PROJECT_COL_2 } from "@/components/shared/task-table-parts";
+import { TaskIdChip, TaskInfoLink, ProjectPill, DueDateCell, DueDateInput, TodayDueButton, TaskTableHead, PriorityBadge, WrappedTaskText, SortFilterButton, TaskCreatedAtLabel, STICKY_PROJECT_COL_2, EffortSpanCell, TaskNotesCell } from "@/components/shared/task-table-parts";
 import { projectTaskHref } from "@/lib/project-task-href";
 import { useFormDraft } from "@/hooks/use-form-draft";
 import { fetchUserProjectsWithTasksAction, fetchDailyTimeSummaryAction } from "@/features/dsm/actions/get-user-project-tasks";
@@ -2228,6 +2228,7 @@ function SummaryTaskRow({
   kind,
   loggedMinutes,
   effortSpan,
+  notes,
   cascadingProjects,
 }: {
   task: TaskItem;
@@ -2238,6 +2239,8 @@ function SummaryTaskRow({
   loggedMinutes: number | undefined;
   /** Effort time that day, "10:05 AM – 11:30 AM" (first start – last stop). */
   effortSpan: string | undefined;
+  /** Notes written on the task's effort logs that day. */
+  notes: string[] | undefined;
   cascadingProjects: CascadingProjectOption[];
 }) {
   const [editing, setEditing] = useState(false);
@@ -2252,7 +2255,7 @@ function SummaryTaskRow({
   if (editing) {
     return (
       <tr className="border-b bg-muted/20">
-        <td colSpan={9} className="p-2">
+        <td colSpan={10} className="p-2">
           <SummaryTaskEditor task={task} isDone={done} entryId={entryId} kind={kind} cascadingProjects={cascadingProjects} onDone={() => setEditing(false)} />
         </td>
       </tr>
@@ -2344,6 +2347,9 @@ function SummaryTaskRow({
           <span className="text-xs text-muted-foreground/60">—</span>
         )}
       </td>
+      <td className="py-2 pr-3 align-top">
+        <TaskNotesCell notes={notes} />
+      </td>
       <td className="py-2 pr-2 align-top text-center">
         <div className="flex items-center justify-center gap-0.5">
           <TaskInfoAction task={task} />
@@ -2390,23 +2396,11 @@ function SummaryTaskRow({
         </div>
       </td>
     </tr>
-    {detailOpen && linkedTaskId && <TaskDetailRow taskId={linkedTaskId} colSpan={9} />}
+    {detailOpen && linkedTaskId && <TaskDetailRow taskId={linkedTaskId} colSpan={10} />}
     </>
   );
 }
 
-/** "Effort Time" cell: when the task was worked on that day (first start – last stop), or —. */
-function EffortSpanCell({ span }: { span: string | undefined }) {
-  if (!span) return <span className="text-xs text-muted-foreground/60">—</span>;
-  return (
-    <span
-      className="inline-flex items-center rounded-md border border-border/60 px-2 py-0.5 font-mono text-xs font-semibold text-muted-foreground"
-      title="First start – last stop that day"
-    >
-      {span}
-    </span>
-  );
-}
 
 /**
  * A task the member logged time on that day outside that day's DSM (WhyFi School, other project
@@ -2500,13 +2494,16 @@ function LoggedSummaryRow({
           {formatEffortMinutes(task.minutes)}
         </span>
       </td>
+      <td className="py-2 pr-3 align-top">
+        <TaskNotesCell notes={task.notes} />
+      </td>
       <td className="py-2 pr-2 align-top text-center">
         <div className="flex items-center justify-center gap-0.5">
           {href && <TaskInfoLink href={href} code={task.code} className="h-7 w-7 rounded-lg hover:bg-muted" />}
         </div>
       </td>
     </tr>
-    {detailOpen && <TaskDetailRow taskId={task.taskId} colSpan={9} />}
+    {detailOpen && <TaskDetailRow taskId={task.taskId} colSpan={10} />}
     </>
   );
 }
@@ -2542,10 +2539,13 @@ function YesterdayTasksSection({
   const [logged, setLogged] = useState<Record<string, number>>({});
   // Effort time per linked task: "10:05 AM – 11:30 AM" (first start – last stop that day).
   const [spans, setSpans] = useState<Record<string, string>>({});
+  // Notes written on the task's effort logs that day.
+  const [notes, setNotes] = useState<Record<string, string[]>>({});
   useEffect(() => {
     if (!prevDateStr || !linkedKey) {
       setLogged({});
       setSpans({});
+      setNotes({});
       return;
     }
     let cancelled = false;
@@ -2553,6 +2553,7 @@ function YesterdayTasksSection({
       if (cancelled || !res) return;
       setLogged(Object.fromEntries(Object.entries(res).map(([id, s]) => [id, s.totalMinutes])));
       setSpans(Object.fromEntries(Object.entries(res).map(([id, s]) => [id, formatEffortSpan(s.firstStart, s.lastStop)])));
+      setNotes(Object.fromEntries(Object.entries(res).map(([id, s]) => [id, s.notes ?? []])));
     });
     return () => {
       cancelled = true;
@@ -2697,6 +2698,7 @@ function YesterdayTasksSection({
                 <th className="py-2 pr-3">Due Date</th>
                 <th className="py-2 pr-3">Effort Time</th>
                 <th className="py-2 pr-3">Effort Logs</th>
+                <th className="py-2 pr-3">Task Notes</th>
                 <th className="py-2 pr-2 text-center">Action</th>
               </tr>
             </thead>
@@ -2718,6 +2720,7 @@ function YesterdayTasksSection({
                       kind={r.kind}
                       loggedMinutes={r.task.projectTaskId ? logged[r.task.projectTaskId] : undefined}
                       effortSpan={r.task.projectTaskId ? spans[r.task.projectTaskId] : undefined}
+                      notes={r.task.projectTaskId ? notes[r.task.projectTaskId] : undefined}
                       cascadingProjects={cascadingProjects}
                     />
                   ),

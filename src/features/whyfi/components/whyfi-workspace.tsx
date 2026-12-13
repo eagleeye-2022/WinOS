@@ -2,7 +2,40 @@
 
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { AvatarStack } from "@/components/shared/avatar-stack";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+import {
+  DndContext,
+  DragOverlay,
+  closestCenter,
+  closestCorners,
+  pointerWithin,
+  useDroppable,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+  type UniqueIdentifier,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  horizontalListSortingStrategy,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  DND_ITEM_ATTR,
+  SortableBlock,
+  alwaysMeasure,
+  smoothDropAnimation,
+  sortableTransition,
+  suppressNextClick,
+  useDndAccessibility,
+  useIsClient,
+  useSmoothSensors,
+} from "@/components/shared/sortable";
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -61,7 +94,6 @@ import {
 import { LEARNING_TASK_STATUSES } from "../constants";
 import {
   isOptimisticId,
-  moveId,
   newCardOwners,
   optimisticList,
   optimisticTask,
@@ -699,28 +731,74 @@ function LearningCard({
 
 // ── Column (one shareable learning task list) ────────────────────────────────
 
-/** Drag & drop state and handlers the board hands each column. */
-type BoardDnd = {
-  dragCard: { id: string; fromListId: string } | null;
-  /** Where a dragged card would land: index among the list's cards without the dragged one. */
-  dropAt: { listId: string; index: number } | null;
-  onCardDragStart: (taskId: string, listId: string) => void;
-  onCardDragOver: (listId: string, index: number) => void;
-  onCardDrop: () => void;
-  dragListId: string | null;
-  listOver: { id: string; after: boolean } | null;
-  onListDragStart: (listId: string) => void;
-  onListDragOver: (listId: string, after: boolean) => void;
-  onListDrop: () => void;
-  onDragEnd: () => void;
+// Drag & drop (dnd-kit, like the Srijan board): lists slide sideways by their grip, cards slide
+// up/down inside a list and — managers only — into another list. Sortable ids: a list is
+// `list:<id>`, a card is its task id.
+const LIST_DND_PREFIX = "list:";
+const listDndId = (listId: string) => `${LIST_DND_PREFIX}${listId}`;
+const listIdFromDnd = (id: UniqueIdentifier) =>
+  typeof id === "string" && id.startsWith(LIST_DND_PREFIX) ? id.slice(LIST_DND_PREFIX.length) : null;
+
+const LIST_BODY_DROP_PREFIX = "listbody:";
+
+/** A list's card area — also a drop target, so a card can go into an empty list or below the last
+ *  card (same as DroppableColumnBody on the Srijan board). */
+function DroppableListBody({
+  listId,
+  className,
+  children,
+  ...rest
+}: React.HTMLAttributes<HTMLDivElement> & { listId: string; "data-scroll-key"?: string }) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `${LIST_BODY_DROP_PREFIX}${listId}`,
+    data: { type: "column", listId },
+  });
+  return (
+    <div ref={setNodeRef} {...rest} className={cn(className, isOver && "bg-primary/5 ring-1 ring-primary/30")}>
+      {children}
+    </div>
+  );
+}
+
+/** Board collisions (as on the Srijan board): the list under the pointer wins, then the nearest card
+ *  inside it (or its empty body), so a card dropped anywhere in a list lands in that list. Lists being
+ *  reordered only collide with lists. */
+const whyfiCollisionDetection: CollisionDetection = (args) => {
+  if (args.active.data.current?.type === "list") {
+    return closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((c) => c.data.current?.type === "list"),
+    });
+  }
+  const bodyHit = pointerWithin(args).find((c) => String(c.id).startsWith(LIST_BODY_DROP_PREFIX));
+  if (bodyHit) {
+    const listId = String(bodyHit.id).slice(LIST_BODY_DROP_PREFIX.length);
+    const cards = args.droppableContainers.filter(
+      (c) => c.data.current?.type === "card" && c.data.current?.listId === listId
+    );
+    if (cards.length > 0) {
+      const nearest = closestCenter({ ...args, droppableContainers: cards });
+      if (nearest.length > 0) return nearest;
+    }
+    return [bodyHit];
+  }
+  return closestCorners({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((c) => c.data.current?.type === "card"),
+  });
 };
 
-/** Text fields inside a card stay usable — dragging starts only from the card itself. */
-const startsInField = (target: EventTarget) =>
-  target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
-
-function DropLine() {
-  return <div className="h-1 rounded-full bg-primary/70" aria-hidden="true" />;
+/** The floating copy under the pointer while a card is dragged — a light version of the card. */
+function DragPreviewCard({ task }: { task: WhyfiTask }) {
+  return (
+    <div className="w-[min(332px,calc(100vw-4rem))] cursor-grabbing space-y-2 rounded-xl border border-primary/50 bg-white p-3.5 shadow-2xl dark:border-primary/40 dark:bg-card">
+      <span className="font-mono text-xs font-bold text-zinc-400 dark:text-neutral-500">{task.code}</span>
+      <p className="line-clamp-3 text-sm font-semibold text-foreground">{task.title}</p>
+      <span className="inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+        {task.status}
+      </span>
+    </div>
+  );
 }
 
 function ListColumn({
@@ -731,7 +809,6 @@ function ListColumn({
   adding,
   onToggleAdding,
   run,
-  dnd,
 }: {
   list: WhyfiList;
   workspace: WhyfiWorkspaceData;
@@ -740,7 +817,6 @@ function ListColumn({
   adding: boolean;
   onToggleAdding: (open: boolean) => void;
   run: RunFn;
-  dnd: BoardDnd;
 }) {
   const { confirm, ConfirmDialog } = useConfirm();
   const [newTitle, setNewTitle] = useState("");
@@ -753,8 +829,39 @@ function ListColumn({
   const isSavingList = isOptimisticId(list.id);
   // Reordering cards: anyone the list is shared with; moving them in from another list: managers.
   const canDragCards = (workspace.isManager || isMember) && !isSavingList;
-  const acceptsDraggedCard = Boolean(
-    dnd.dragCard && (dnd.dragCard.fromListId === list.id || workspace.isManager) && !isSavingList
+
+  // The column itself is sortable (dragged by its grip) and is where a card lands when it's
+  // dropped on the column but not on a card (the end of the list).
+  const {
+    attributes: listAttributes,
+    listeners: listListeners,
+    setNodeRef: setListNodeRef,
+    setActivatorNodeRef: setListGripRef,
+    transform: listTransform,
+    transition: listTransition,
+    isDragging: isDraggingList,
+  } = useSortable({
+    id: listDndId(list.id),
+    disabled: isSavingList,
+    data: { type: "list", listId: list.id },
+    transition: sortableTransition,
+  });
+  const listStyle: React.CSSProperties = {
+    transform: CSS.Translate.toString(listTransform),
+    transition: listTransition,
+    position: "relative",
+    zIndex: isDraggingList ? 30 : undefined,
+  };
+  const listGrip = isSavingList ? null : (
+    <span
+      ref={setListGripRef}
+      {...listAttributes}
+      {...listListeners}
+      className="shrink-0 cursor-grab touch-none text-zinc-400 outline-none hover:text-foreground active:cursor-grabbing"
+      title="Drag to reorder task lists"
+    >
+      <GripVertical size={14} />
+    </span>
   );
 
   // The Add Task button spins until the card is saved (it's also shown, faded, at the end meanwhile).
@@ -776,31 +883,6 @@ function ListColumn({
     }
   };
 
-  // Lists are reordered by dragging their header (grip); any column (even collapsed) is a drop target.
-  const listDropProps = {
-    onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
-      if (dnd.dragListId) {
-        e.preventDefault();
-        const r = e.currentTarget.getBoundingClientRect();
-        dnd.onListDragOver(list.id, e.clientX > r.left + r.width / 2);
-      } else if (acceptsDraggedCard) {
-        // Over the column but not over a card: drop at the end of the list.
-        e.preventDefault();
-        dnd.onCardDragOver(list.id, list.tasks.filter((t) => t.id !== dnd.dragCard?.id).length);
-      }
-    },
-    onDrop: (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      if (dnd.dragListId) dnd.onListDrop();
-      else if (acceptsDraggedCard) dnd.onCardDrop();
-    },
-  };
-  const isListDropTarget = dnd.listOver?.id === list.id && dnd.dragListId !== list.id;
-  const listDropClass = isListDropTarget
-    ? dnd.listOver!.after
-      ? "shadow-[4px_0_0_0_var(--primary)]"
-      : "shadow-[-4px_0_0_0_var(--primary)]"
-    : undefined;
 
   const commitRename = () => {
     setRenaming(false);
@@ -840,15 +922,18 @@ function ListColumn({
   if (collapsed) {
     return (
       <div
-        {...listDropProps}
+        ref={setListNodeRef}
+        {...{ [DND_ITEM_ATTR]: "" }}
+        style={listStyle}
         className={cn(
-          "flex h-full w-12 shrink-0 flex-col items-center rounded-2xl border border-zinc-200/80 bg-zinc-100/70 p-2 shadow-2xs transition-all duration-200 dark:border-neutral-800 dark:bg-neutral-900/40",
-          listDropClass
+          "flex h-full w-12 shrink-0 flex-col items-center rounded-2xl border border-zinc-200/80 bg-zinc-100/70 p-2 shadow-2xs dark:border-neutral-800 dark:bg-neutral-900/40",
+          isDraggingList && "opacity-80 shadow-lg ring-2 ring-primary/40"
         )}
       >
         <button type="button" onClick={onToggleCollapse} className={cn(ICON_BTN, "mb-2")} title={`Expand ${list.name}`}>
           <ArrowRightToLine size={14} />
         </button>
+        <div className="mb-2">{listGrip}</div>
         <div className="flex flex-1 items-start justify-center">
           <span
             className="whitespace-nowrap text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-zinc-300"
@@ -867,14 +952,16 @@ function ListColumn({
       data-resizable-col
       data-col-key={`whyfi-list-${list.id}`}
       aria-busy={isSavingList || undefined}
-      {...listDropProps}
+      ref={setListNodeRef}
+        {...{ [DND_ITEM_ATTR]: "" }}
+      style={listStyle}
       className={cn(
         // Never wider than a phone screen (minus the board padding); 360px everywhere else.
-        "flex h-full w-[min(360px,calc(100vw-3rem))] shrink-0 flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-100/70 p-3.5 shadow-2xs transition-all duration-200 dark:border-neutral-800 dark:bg-neutral-900/40",
+        // No CSS transition here: dnd-kit animates the slide (a transition-all would fight it).
+        "flex h-full w-[min(360px,calc(100vw-3rem))] shrink-0 flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-100/70 p-3.5 shadow-2xs dark:border-neutral-800 dark:bg-neutral-900/40",
         // A list being created: visible straight away, usable once the server has saved it.
         isSavingList && "pointer-events-none opacity-60",
-        dnd.dragListId === list.id && "opacity-40",
-        listDropClass
+        isDraggingList && "opacity-90 shadow-xl ring-2 ring-primary/40"
       )}
     >
       {ConfirmDialog}
@@ -884,19 +971,7 @@ function ListColumn({
           {isSavingList ? (
             <Loader2 size={14} className="shrink-0 animate-spin text-primary" aria-label="Saving task list" />
           ) : (
-            <span
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", list.id);
-                dnd.onListDragStart(list.id);
-              }}
-              onDragEnd={dnd.onDragEnd}
-              className="shrink-0 cursor-grab text-zinc-400 hover:text-foreground active:cursor-grabbing"
-              title="Drag to reorder task lists"
-            >
-              <GripVertical size={14} />
-            </span>
+            listGrip
           )}
           {renaming ? (
             <input
@@ -1001,7 +1076,11 @@ function ListColumn({
       </div>
 
       {/* Cards */}
-      <div data-scroll-key={`whyfi-list-${list.id}`} className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-xl pr-1">
+      <DroppableListBody
+        listId={list.id}
+        data-scroll-key={`whyfi-list-${list.id}`}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-xl pr-1 transition-colors"
+      >
         {adding && (
           // Theme colours (it was always dark, even in light mode); dark mode keeps the old look.
           <div className="animate-in fade-in zoom-in-95 space-y-2.5 rounded-xl border border-border bg-card p-3 shadow-md duration-150 dark:border-zinc-700/80 dark:bg-[#16181d]">
@@ -1069,58 +1148,22 @@ function ListColumn({
             )}
           </div>
         ) : (
-          (() => {
-            // Drop positions count the list's cards without the one being dragged.
-            const others = list.tasks.filter((t) => t.id !== dnd.dragCard?.id);
-            const dropIndex = dnd.dropAt?.listId === list.id ? dnd.dropAt.index : null;
-            return (
-              <>
-                {list.tasks.map((task) => {
-                  const pos = others.findIndex((t) => t.id === task.id);
-                  const isDragged = dnd.dragCard?.id === task.id;
-                  return (
-                    <div
-                      key={task.id}
-                      draggable={canDragCards && !isOptimisticId(task.id)}
-                      onDragStart={(e) => {
-                        if (startsInField(e.target)) {
-                          e.preventDefault();
-                          return;
-                        }
-                        e.stopPropagation();
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/plain", task.id);
-                        dnd.onCardDragStart(task.id, list.id);
-                      }}
-                      onDragEnd={dnd.onDragEnd}
-                      onDragOver={(e) => {
-                        if (!acceptsDraggedCard || isDragged) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const r = e.currentTarget.getBoundingClientRect();
-                        dnd.onCardDragOver(list.id, pos + (e.clientY > r.top + r.height / 2 ? 1 : 0));
-                      }}
-                      onDrop={(e) => {
-                        if (!acceptsDraggedCard) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        dnd.onCardDrop();
-                      }}
-                      className={cn("space-y-3", isDragged && "opacity-40", canDragCards && "cursor-grab active:cursor-grabbing")}
-                    >
-                      {dropIndex !== null && dropIndex === pos && !isDragged && <DropLine />}
-                      <LearningCard task={task} list={list} workspace={workspace} run={run} />
-                    </div>
-                  );
-                })}
-                {dropIndex !== null && dropIndex === others.length && <DropLine />}
-              </>
-            );
-          })()
+          // Cards slide out of the way while one is dragged over them (dnd-kit sortable).
+          <SortableContext items={list.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+            {list.tasks.map((task) => (
+              <SortableBlock
+                key={task.id}
+                id={task.id}
+                disabled={!canDragCards || isOptimisticId(task.id)}
+                data={{ type: "card", listId: list.id }}
+                draggingClassName="opacity-35"
+              >
+                <LearningCard task={task} list={list} workspace={workspace} run={run} />
+              </SortableBlock>
+            ))}
+          </SortableContext>
         )}
-        {/* Empty list: still a place to drop a card */}
-        {list.tasks.length === 0 && dnd.dropAt?.listId === list.id && <DropLine />}
-      </div>
+      </DroppableListBody>
     </div>
   );
 }
@@ -1448,7 +1491,7 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
       () => createWhyfiListAction({ name }),
       "Task list created — share it with your team",
       undefined,
-      // Shown at the end of the board right away (new lists go after the ones you've ordered).
+      // Shown first on the board right away (new lists go before the ones you've ordered).
       (ws) => ({
         ...ws,
         lists: [...ws.lists, optimisticList(name)],
@@ -1458,6 +1501,7 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
     if (saved) {
       setNewListName("");
       setIsAddingList(false);
+      boardRef.current?.scrollTo({ left: 0, behavior: "smooth" });
     }
   };
 
@@ -1484,73 +1528,104 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
       (ws) => ({ ...ws, lists: ws.lists.map((l) => (l.id === list.id ? { ...l, isHidden: false } : l)) })
     );
 
-  const [dragCard, setDragCard] = useState<BoardDnd["dragCard"]>(null);
-  const [dropAt, setDropAt] = useState<BoardDnd["dropAt"]>(null);
-  const [dragListId, setDragListId] = useState<string | null>(null);
-  const [listOver, setListOver] = useState<BoardDnd["listOver"]>(null);
+  // dnd-kit (see SortableCard / ListColumn). While a card is dragged the board shows `preview` — the
+  // workspace with the card already in the list it's over — so cards slide apart in that list too.
+  const dndId = useId();
+  const isClient = useIsClient();
+  const sensors = useSmoothSensors();
+  const accessibility = useDndAccessibility();
+  const [dragCard, setDragCard] = useState<{ id: string; fromListId: string } | null>(null);
+  const [preview, setPreview] = useState<WhyfiWorkspaceData | null>(null);
+  const shownWs = preview ?? workspace;
+  const shownBoardLists = useMemo(
+    () => orderLists(shownWs.lists, listOrder).filter((l) => !l.isHidden),
+    [shownWs.lists, listOrder]
+  );
 
-  const endDrag = () => {
-    setDragCard(null);
-    setDropAt(null);
-    setDragListId(null);
-    setListOver(null);
+  /** The list holding card `id` in `ws`. */
+  const listOfCard = (ws: WhyfiWorkspaceData, id: UniqueIdentifier): string | null =>
+    ws.lists.find((l) => l.tasks.some((t) => t.id === id))?.id ?? null;
+
+  const onDragStart = ({ active }: DragStartEvent) => {
+    if (active.data.current?.type !== "card") return;
+    setDragCard({ id: String(active.id), fromListId: String(active.data.current.listId) });
+    setPreview(workspace);
   };
 
-  const dropCard = () => {
-    const drag = dragCard;
-    const at = dropAt;
-    endDrag();
-    if (!drag || !at) return;
-    const target = workspace.lists.find((l) => l.id === at.listId);
-    if (!target) return;
-    if (drag.fromListId !== at.listId && !workspace.isManager) {
-      toast.error("Only a manager can move cards between task lists.");
+  // Over a card or the body of a *different* list: move the card there now, above or below the card
+  // it's over (by the dragged card's middle), so that list's cards slide apart. Managers only.
+  const onDragOver = ({ active, over }: DragOverEvent) => {
+    if (!dragCard || !over || !workspace.isManager) return;
+    const overData = over.data.current as { type?: string; listId?: string } | undefined;
+    const targetList = overData?.listId;
+    setPreview((prev) => {
+      if (!prev || !targetList) return prev;
+      const fromList = listOfCard(prev, active.id);
+      if (!fromList || fromList === targetList) return prev;
+      const target = prev.lists.find((l) => l.id === targetList);
+      if (!target) return prev;
+      let index = target.tasks.length;
+      if (overData?.type === "card") {
+        const overIdx = target.tasks.findIndex((t) => t.id === over.id);
+        const dragged = active.rect.current.translated;
+        const isBelowOver = !!dragged && dragged.top + dragged.height / 2 > over.rect.top + over.rect.height / 2;
+        if (overIdx !== -1) index = isBelowOver ? overIdx + 1 : overIdx;
+      }
+      return withTaskMoved(prev, String(active.id), targetList, index)?.workspace ?? prev;
+    });
+  };
+
+  const clearDrag = () => {
+    setDragCard(null);
+    setPreview(null);
+  };
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    suppressNextClick();
+    // ── A list: new order, saved per viewer in this browser.
+    if (active.data.current?.type === "list") {
+      const fromId = listIdFromDnd(active.id);
+      const toId = over ? listIdFromDnd(over.id) : null;
+      if (!fromId || !toId || fromId === toId) return;
+      const ids = orderedLists.map((l) => l.id);
+      const next = arrayMove(ids, ids.indexOf(fromId), ids.indexOf(toId));
+      setListOrder(next);
+      try {
+        localStorage.setItem(listOrderKey(workspace.currentUserId), JSON.stringify(next));
+      } catch {
+        // Storage unavailable — the new order lasts until the page is reloaded.
+      }
       return;
     }
-    const moved = withTaskMoved(workspace, drag.id, at.listId, at.index);
-    if (!moved) return;
-    const sameList = drag.fromListId === at.listId;
-    if (sameList && moved.orderedIds.join("|") === target.tasks.map((t) => t.id).join("|")) return;
+    // ── A card: where it ended up in the preview, then the final slot inside that list.
+    const drag = dragCard;
+    const board = preview;
+    clearDrag();
+    if (!drag || !board) return;
+    if (!over) return; // dropped outside the board: nothing changes
+    const listId = listOfCard(board, active.id);
+    const list = board.lists.find((l) => l.id === listId);
+    if (!list) return;
+    let ids = list.tasks.map((t) => t.id);
+    if (String(over.id) !== String(active.id) && listOfCard(board, over.id) === list.id) {
+      const from = ids.indexOf(String(active.id));
+      const to = ids.indexOf(String(over.id));
+      if (from !== -1 && to !== -1) ids = arrayMove(ids, from, to);
+    }
+    const original = workspace.lists.find((l) => l.id === list.id);
+    const sameList = drag.fromListId === list.id;
+    if (sameList && original && ids.join("|") === original.tasks.map((t) => t.id).join("|")) return;
+    const index = ids.indexOf(String(active.id));
     // Moves on screen at once; the save runs behind it (the toolbar spinner shows it's saving).
     void run(
-      () => moveWhyfiTaskAction(drag.id, at.listId, moved.orderedIds),
-      sameList ? undefined : `Moved to ${target.name}`,
+      () => moveWhyfiTaskAction(String(active.id), list.id, ids),
+      sameList ? undefined : `Moved to ${list.name}`,
       undefined,
-      (ws) => withTaskMoved(ws, drag.id, at.listId, at.index)?.workspace ?? ws
+      (ws) => withTaskMoved(ws, String(active.id), list.id, index)?.workspace ?? ws
     );
   };
 
-  const dropList = () => {
-    const id = dragListId;
-    const over = listOver;
-    endDrag();
-    if (!id || !over || over.id === id) return;
-    const ids = orderedLists.map((l) => l.id);
-    const others = ids.filter((x) => x !== id);
-    const next = moveId(ids, id, others.indexOf(over.id) + (over.after ? 1 : 0));
-    setListOrder(next);
-    try {
-      localStorage.setItem(listOrderKey(workspace.currentUserId), JSON.stringify(next));
-    } catch {
-      // Storage unavailable — the new order lasts until the page is reloaded.
-    }
-  };
-
-  const dnd: BoardDnd = {
-    dragCard,
-    dropAt,
-    onCardDragStart: (taskId, listId) => setDragCard({ id: taskId, fromListId: listId }),
-    onCardDragOver: (listId, index) =>
-      setDropAt((prev) => (prev?.listId === listId && prev.index === index ? prev : { listId, index })),
-    onCardDrop: dropCard,
-    dragListId,
-    listOver,
-    onListDragStart: (listId) => setDragListId(listId),
-    onListDragOver: (listId, after) =>
-      setListOver((prev) => (prev?.id === listId && prev.after === after ? prev : { id: listId, after })),
-    onListDrop: dropList,
-    onDragEnd: endDrag,
-  };
+  const draggedTask = dragCard ? shownWs.lists.flatMap((l) => l.tasks).find((t) => t.id === dragCard.id) : undefined;
 
   // Counts include subtasks at every depth, like the project board's totals.
   // Header numbers are for the lists on the board (hidden ones aren't counted).
@@ -1679,12 +1754,23 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
               </div>
 
               {/* Board */}
-              <div ref={boardRef} data-scroll-key="whyfi-board" className="dsm-columns-scrollbar min-h-0 flex-1 overflow-x-auto bg-zinc-50/50 p-3 sm:p-4.5 dark:bg-background/40">
+              <div ref={boardRef} data-scroll-key="whyfi-board" className="dsm-columns-scrollbar min-h-0 flex-1 overflow-x-auto bg-zinc-50/50 p-3 outline-none sm:p-4.5 dark:bg-background/40">
+                <DndContext
+                  id={dndId}
+                  sensors={sensors}
+                  accessibility={accessibility}
+                  collisionDetection={whyfiCollisionDetection}
+                  measuring={alwaysMeasure}
+                  onDragStart={onDragStart}
+                  onDragOver={onDragOver}
+                  onDragEnd={onDragEnd}
+                  onDragCancel={clearDrag}
+                >
                 <div data-col-scope className="flex h-full items-stretch gap-3.5">
-                  {shownLists.map((list) => (
+                  <SortableContext items={shownBoardLists.map((l) => listDndId(l.id))} strategy={horizontalListSortingStrategy}>
+                  {shownBoardLists.map((list) => (
                     <ListColumn
                       key={list.id}
-                      dnd={dnd}
                       list={list}
                       workspace={workspace}
                       collapsed={collapsedIds.has(list.id)}
@@ -1701,6 +1787,7 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
                       run={run}
                     />
                   ))}
+                  </SortableContext>
 
                   {workspace.lists.length === 0 && !workspace.isManager && (
                     <div className="flex h-36 w-[min(360px,calc(100vw-3rem))] shrink-0 items-center justify-center rounded-2xl border border-dashed text-center text-xs text-muted-foreground">
@@ -1790,6 +1877,16 @@ export function WhyfiWorkspace({ initial }: { initial: WhyfiWorkspaceData }) {
                       </div>
                     ))}
                 </div>
+                {/* The dragged card follows the pointer as a floating copy, then settles into place. */}
+                {isClient &&
+                  createPortal(
+                    <DragOverlay dropAnimation={smoothDropAnimation} zIndex={60}>
+                      {draggedTask ? <DragPreviewCard task={draggedTask} /> : null}
+
+                    </DragOverlay>,
+                    document.body
+                  )}
+                </DndContext>
               </div>
 
               {/* Footer bar */}

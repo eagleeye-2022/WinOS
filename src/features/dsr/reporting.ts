@@ -279,7 +279,14 @@ export type ReportSubmitFacts = {
   projectMinutes: number;
   /** Timer minutes that day on WhyFi School learning cards. */
   learningMinutes: number;
+  /** The person's daily routines (DSMA / DSMB / DSM) not finished that day, in order — see unfinishedRoutinesToday. */
+  unfinishedRoutines?: string[];
 };
+
+/** ["DSMA", "DSM"] → "DSMA and DSM"; three → "DSMA, DSMB and DSM". */
+function joinAnd(parts: string[]): string {
+  return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
 
 /**
  * Why a report can't be submitted yet — empty when it can. Rules: the day's DSM must be submitted;
@@ -295,6 +302,10 @@ export function reportSubmitBlockers(f: ReportSubmitFacts): string[] {
     );
   }
   if (f.learningMinutes <= 0) out.push("Log time on a WhyFi School learning task (run its timer) first.");
+  const routines = f.unfinishedRoutines ?? [];
+  if (routines.length > 0) {
+    out.push(`Tick every step of your ${joinAnd(routines)} on the DSM page first.`);
+  }
   return out;
 }
 

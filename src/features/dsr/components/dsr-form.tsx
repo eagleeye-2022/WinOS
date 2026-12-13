@@ -1,14 +1,26 @@
 "use client";
 
 import { useActionState, useState, useRef, useEffect, startTransition } from "react";
-import { PlusCircle, X, Loader2, Zap, TrendingDown, Timer } from "lucide-react";
+import { PlusCircle, X, Loader2, Zap, TrendingDown, Timer, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { saveDsr, type SaveDsrState } from "../actions/save-dsr";
 import { fetchDsrProjectTaskLinksAction } from "../actions/get-project-task-links";
 import type { DsrEntryData, DsrStandupPrefill, ProjectLinkSummary, ReportTimeSummary } from "../queries";
 import { SubmitReportModal, type ReportConfig } from "./submit-report-modal";
 import { formatMinutes, projectLinkKeys, syncReportTasksWithDsm, usableRecordingUrl } from "../reporting";
-import { TaskIdChip, TaskInfoLink, ProjectPill, DueDateCell, TimeTrackedBadge, TaskTableHead, PriorityBadge, ExpandableTaskText, STICKY_PROJECT_COL_3, TASK_TABLE_SCROLL } from "@/components/shared/task-table-parts";
+import { TaskIdChip, TaskInfoLink, ProjectPill, DueDateCell, TimeTrackedBadge, PriorityBadge, ExpandableTaskText, EffortSpanCell, TaskNotesCell, TaskTableHead, STICKY_PROJECT_COL_2, STICKY_PROJECT_COL_3, TASK_TABLE_SCROLL } from "@/components/shared/task-table-parts";
+import { toast } from "@/components/shared/toast";
+import { effortStartMinutes, formatEffortSpan } from "@/features/dsm/utils";
+import type { YesterdayLoggedTask } from "@/features/dsm/queries";
+import { setLoggedTaskDoneAction } from "@/features/dsm/actions/set-logged-task-done";
+import { showChecklistGate } from "@/features/sop-checklists/components/checklist-gate";
+import { getMyLoggedTasksForDayAction } from "../actions/get-my-logged-tasks";
+import { getWhyfiTasksByCodesAction, updateWhyfiTaskAction, type WhyfiPickerTask } from "@/features/whyfi/actions";
+import { formatLearningLine, parseLearningLineCode, stripLearningLineCode, WHYFI_PROJECT_LABEL } from "@/features/whyfi/constants";
+import { fetchDailyTimeSummaryAction } from "@/features/dsm/actions/get-user-project-tasks";
+import type { DailyTimeSummary } from "@/features/dsm/queries";
+import { useWhyfiTasks } from "@/features/whyfi/components/whyfi-due-date";
+import { WhyfiLearningAddRow } from "@/features/whyfi/components/whyfi-learning-add-row";
 import { projectTaskHref } from "@/lib/project-task-href";
 import { MemberTaskTimerBadge } from "@/features/dsm/manager/components/member-task-timer-badge";
 import { TimerWidget } from "@/features/projects/components/timer-widget";
@@ -192,23 +204,36 @@ function CheckSection({
   );
 }
 
-// ── Planned tasks section (with priority chips) ───────────────────────────────
+// ── Today's completed planned tasks with learning ─────────────────────────────
 
+/**
+ * "Today's Completed Planned Tasks with Learning" — one table laid out like "What Did You Do
+ * Yesterday?" (Done · Project · Task ID · Task / Subtask · Priority · Due Date · Effort Time · Effort
+ * Logs · Task Notes · Action) holding today's DSM tasks, the WhyFi School learning items, and other
+ * tasks time was logged on today. Rows stay on one line; the table scrolls sideways.
+ * - DSM tasks: the tick is this report's done flag; timer on the linked task.
+ * - Learning items: plain text lines ("[WL-1-T3] …" when linked to a WhyFi card), saved as before
+ *   (learningItemsJson); the tick means learned; timer on the card; "Add Learning Task" picks a card.
+ * - Other logged tasks (own report only): the tick sets the task's own status, like yesterday's table.
+ */
 function PlannedTasksSection({
   tasks,
   onChange,
+  learningItems,
+  onLearningChange,
   readOnly,
   memberId,
   dateStr = new Date().toISOString().slice(0, 10),
 }: {
   tasks: TaskItem[];
   onChange: (t: TaskItem[]) => void;
+  learningItems: CheckItem[];
+  onLearningChange: (items: CheckItem[]) => void;
   readOnly?: boolean;
   /** Pass when rendering another user's DSR (manager review) — omit for the current user's own. */
   memberId?: string;
   dateStr?: string;
 }) {
-  const completed = tasks.filter((t) => t.completed).length;
   const linkKeys = projectLinkKeys(tasks.map((t) => t.text));
   const [projectLinks, setProjectLinks] = useState<Record<string, ProjectLinkSummary>>({});
   const [hasProjectsAccess, setHasProjectsAccess] = useState(true);
@@ -229,113 +254,393 @@ function PlannedTasksSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks.map((t) => t.text).join("|"), dateStr]);
 
+  // ── Learning items: their WhyFi cards, and each card's time today (effort time, minutes, notes).
+  const learning = learningItems.filter((l) => l.text.trim());
+  const codesKey = learning.map((l) => parseLearningLineCode(l.text)).filter(Boolean).join(",");
+  const [cards, setCards] = useState<Map<string, WhyfiPickerTask>>(new Map());
+  useEffect(() => {
+    if (!codesKey) return;
+    let cancelled = false;
+    getWhyfiTasksByCodesAction(codesKey.split(","))
+      .then((res) => !cancelled && setCards(new Map(res.map((t) => [t.code, t]))))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [codesKey]);
+  const cardIdsKey = [...cards.values()].map((c) => c.id).sort().join(",");
+  const [learningTime, setLearningTime] = useState<Record<string, DailyTimeSummary>>({});
+  useEffect(() => {
+    if (!cardIdsKey) return;
+    let cancelled = false;
+    fetchDailyTimeSummaryAction(cardIdsKey.split(","), dateStr, memberId)
+      .then((res) => !cancelled && setLearningTime(res ?? {}))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cardIdsKey, dateStr, memberId]);
+
+  const toggleLearning = (item: CheckItem) => {
+    if (readOnly) return;
+    onLearningChange(learningItems.map((l) => (l === item ? { ...l, completed: !l.completed } : l)));
+  };
+  const removeLearning = (item: CheckItem) => {
+    if (readOnly) return;
+    onLearningChange(learningItems.filter((l) => l !== item));
+  };
+  /** From the "New Learning Task" row: adds the line (linked to the picked card) and saves the card's due date. */
+  const addLearning = async (text: string, task: WhyfiPickerTask | undefined, dueDate: string) => {
+    if (!text) return;
+    onLearningChange([...learningItems, { text: task ? formatLearningLine(task.code, text) : text, completed: false }]);
+    if (task && dueDate !== task.dueDate) {
+      const res = await updateWhyfiTaskAction(task.id, { dueDate });
+      if (!res.success) toast.error(res.error || "Couldn't save the due date");
+    }
+  };
+
+  // ── Other tasks the person logged time on today outside the DSM, as in "What Did You Do
+  // Yesterday?". Own report only. WhyFi cards already listed as learning items aren't repeated.
+  const linkedIds = [...new Set(Object.values(projectLinks).map((l) => l.projectTaskId).filter(Boolean) as string[])];
+  const linkedKey = linkedIds.sort().join(",");
+  const [loggedTasksAll, setLoggedTasks] = useState<YesterdayLoggedTask[]>([]);
+  const [togglingLogged, setTogglingLogged] = useState<string | null>(null);
+  useEffect(() => {
+    if (memberId || !hasProjectsAccess) return;
+    let cancelled = false;
+    getMyLoggedTasksForDayAction(dateStr, linkedKey ? linkedKey.split(",") : [])
+      .then((res) => !cancelled && setLoggedTasks(res))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedKey, dateStr, memberId, hasProjectsAccess]);
+  const learningCardIds = new Set([...cards.values()].map((c) => c.id));
+  const loggedTasks = loggedTasksAll.filter((t) => !learningCardIds.has(t.taskId));
+
+  const setLoggedDone = (taskId: string, done: boolean) =>
+    setLoggedTasks((prev) => prev.map((t) => (t.taskId === taskId ? { ...t, isDone: done } : t)));
+
+  // Tick on an extra row = the Srijan task's own status (Done / back to In Progress), like yesterday's table.
+  const toggleLogged = async (t: YesterdayLoggedTask) => {
+    if (readOnly || togglingLogged) return;
+    const next = !t.isDone;
+    setLoggedDone(t.taskId, next);
+    setTogglingLogged(t.taskId);
+    try {
+      const res = await setLoggedTaskDoneAction(t.taskId, next);
+      if (!res.success) {
+        setLoggedDone(t.taskId, !next);
+        if (res.checklistBlock) {
+          showChecklistGate({ ...res.checklistBlock, status: "Done", onForced: () => setLoggedDone(t.taskId, true) });
+        } else {
+          toast.error(res.error || "Couldn't update the task.");
+        }
+      }
+    } catch {
+      setLoggedDone(t.taskId, !next);
+      toast.error("Couldn't update the task.");
+    } finally {
+      setTogglingLogged(null);
+    }
+  };
+
+  const totalCount = tasks.length + learning.length + loggedTasks.length;
+  const doneCount =
+    tasks.filter((t) => t.completed).length +
+    learning.filter((l) => l.completed).length +
+    loggedTasks.filter((t) => t.isDone).length;
+  const P = hasProjectsAccess;
+  const colCount = P ? 10 : 5;
+  const dash = <span className="text-xs text-muted-foreground/60">—</span>;
+  // One line per row, with room between the columns; the table scrolls sideways.
+  const td = "whitespace-nowrap py-2.5 pr-6 align-middle";
+  const infoLink = (href: string | null, code: string | undefined) =>
+    href && code ? <TaskInfoLink href={href} code={code} className="h-7 w-7 rounded-lg hover:bg-muted" /> : null;
+
+  type Row = { start: number; whyfi: boolean; node: React.ReactNode };
+  const rows: Row[] = [
+    // Today's DSM tasks.
+    ...tasks.map((task, i): Row => {
+      const link = projectLinks[linkKeys[i]];
+      const span = link ? formatEffortSpan(link.timeSummary.firstStart, link.timeSummary.lastStop) : "";
+      const href = link?.projectTask ? projectTaskHref(link.projectTask.project?.id, link.projectTask.code) : null;
+      return {
+        start: effortStartMinutes(span),
+        whyfi: false,
+        node: (
+          <tr key={`dsm-${i}`} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
+            <td className={td}>
+              <DoneTick done={task.completed} disabled={readOnly} onClick={() => toggle(i)} />
+            </td>
+            {P && <td className={td}>{link?.projectTask?.project ? <ProjectPill name={link.projectTask.project.name} /> : dash}</td>}
+            {/* No ⓘ beside the ID — it's in the Action column. */}
+            {P && <td className={td}>{link?.projectTask ? <TaskIdChip code={link.projectTask.code} title={link.projectTask.title || task.text} /> : dash}</td>}
+            <td className={td}>
+              <span className={cn("text-sm", !task.completed && "text-muted-foreground")}>
+                <ExpandableTaskText text={task.text} maxLength={45} />
+              </span>
+            </td>
+            <td className={td}><PriorityBadge priority={task.priority} /></td>
+            <td className={td}><DueDateCell dueDate={link?.dueDate} /></td>
+            {P && <td className={td}><EffortSpanCell span={span || undefined} /></td>}
+            {P && (
+              <td className={td}>
+                {link?.projectTask && !memberId ? (
+                  // Own report: one time chip (today's logged time, or the live time while running) + Start/Stop.
+                  <TimerWidget
+                    instanceId={`report-task-${i}`}
+                    taskId={link.projectTaskId || link.projectTask.id}
+                    taskCode={link.projectTask.code}
+                    taskTitle={link.projectTask.title || task.text}
+                    projectId={link.projectTask.project?.id}
+                    defaultExpanded={true}
+                    idleSeconds={link.timeSummary.totalMinutes * 60}
+                  />
+                ) : link?.projectTask ? (
+                  <MemberTaskTimerBadge
+                    taskId={link.projectTaskId || link.projectTask.id}
+                    taskCode={link.projectTask.code}
+                    memberId={memberId || ""}
+                    dateStr={dateStr}
+                  />
+                ) : (
+                  <TimeTrackedBadge totalMinutes={link?.timeSummary.totalMinutes ?? 0} />
+                )}
+              </td>
+            )}
+            {P && <td className={td}><TaskNotesCell notes={link?.timeSummary.notes} singleLine /></td>}
+            {P && <td className={cn(td, "pr-2 text-center")}><div className="flex items-center justify-center">{infoLink(href, link?.projectTask?.code) ?? dash}</div></td>}
+          </tr>
+        ),
+      };
+    }),
+
+    // WhyFi School learning items.
+    ...learning.map((item, i): Row => {
+      const code = parseLearningLineCode(item.text);
+      const card = code ? cards.get(code) : undefined;
+      const text = stripLearningLineCode(item.text);
+      const time = card ? learningTime[card.id] : undefined;
+      const span = time ? formatEffortSpan(time.firstStart, time.lastStop) : "";
+      const href = card && code ? projectTaskHref(card.projectId, code) : null;
+      return {
+        start: effortStartMinutes(span),
+        whyfi: true,
+        node: (
+          <tr key={`learning-${item.id ?? i}-${item.text}`} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
+            <td className={td}>
+              <DoneTick
+                done={item.completed}
+                disabled={readOnly}
+                title={item.completed ? "Mark as not learned" : "Mark as learned"}
+                onClick={() => toggleLearning(item)}
+              />
+            </td>
+            {P && <td className={td}><ProjectPill name={WHYFI_PROJECT_LABEL} whyfi /></td>}
+            {P && <td className={td}>{code ? <TaskIdChip code={code} title={card?.title || text} /> : dash}</td>}
+            <td className={td}>
+              <span className={cn("text-sm", !item.completed && "text-muted-foreground")}>
+                <ExpandableTaskText text={text} maxLength={45} />
+              </span>
+            </td>
+            {/* Learning items have no DSM priority. */}
+            <td className={td}><PriorityBadge priority={null} /></td>
+            <td className={td}><DueDateCell dueDate={card?.dueDate || null} /></td>
+            {P && <td className={td}><EffortSpanCell span={span || undefined} /></td>}
+            {P && (
+              <td className={td}>
+                {card && code && !readOnly && !memberId ? (
+                  // Own report: one time chip + Start/Stop on the WhyFi card.
+                  <TimerWidget
+                    instanceId={`report-learning-${card.id}`}
+                    taskId={card.id}
+                    taskCode={code}
+                    taskTitle={card.title || text}
+                    projectId={card.projectId ?? undefined}
+                    defaultExpanded={true}
+                    idleSeconds={(time?.totalMinutes ?? 0) * 60}
+                  />
+                ) : card && code ? (
+                  <MemberTaskTimerBadge taskId={card.id} taskCode={code} memberId={memberId} dateStr={dateStr} />
+                ) : (
+                  dash
+                )}
+              </td>
+            )}
+            {P && <td className={td}><TaskNotesCell notes={time?.notes} singleLine /></td>}
+            {P && (
+              <td className={cn(td, "pr-2 text-center")}>
+                <div className="flex items-center justify-center gap-0.5">
+                  {infoLink(href, code ?? undefined)}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => removeLearning(item)}
+                      title="Remove this learning item"
+                      aria-label={`Remove ${text}`}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                  {!href && readOnly && dash}
+                </div>
+              </td>
+            )}
+          </tr>
+        ),
+      };
+    }),
+
+    // Other tasks with time logged today.
+    ...loggedTasks.map((t): Row => {
+      const href = projectTaskHref(t.projectId, t.code);
+      const span = formatEffortSpan(t.effortFrom, t.effortTo);
+      return {
+        start: effortStartMinutes(t.effortFrom),
+        whyfi: t.projectLabel === WHYFI_PROJECT_LABEL,
+        node: (
+          <tr key={`logged-${t.taskId}`} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
+            <td className={td}>
+              <DoneTick
+                done={t.isDone}
+                disabled={readOnly}
+                busy={togglingLogged === t.taskId}
+                title={t.isDone ? "Mark as not done (In Progress)" : "Mark as done"}
+                onClick={() => toggleLogged(t)}
+              />
+            </td>
+            <td className={td}><ProjectPill name={t.projectLabel} /></td>
+            <td className={td}><TaskIdChip code={t.code} title={t.title} /></td>
+            <td className={td}>
+              <span className={cn("text-sm", !t.isDone && "text-muted-foreground")}>
+                <ExpandableTaskText text={t.title} maxLength={45} />
+              </span>
+            </td>
+            {/* Not one of the day's DSM tasks, so it has no DSM priority. */}
+            <td className={td}><PriorityBadge priority={null} /></td>
+            <td className={td}><DueDateCell dueDate={t.dueDate} /></td>
+            <td className={td}><EffortSpanCell span={span || undefined} /></td>
+            <td className={td}>
+              {readOnly ? (
+                <TimeTrackedBadge totalMinutes={t.minutes} />
+              ) : (
+                // One time chip (today's logged time, or the live time while running) + Start/Stop.
+                <TimerWidget
+                  instanceId={`report-logged-${t.taskId}`}
+                  taskId={t.taskId}
+                  taskCode={t.code}
+                  taskTitle={t.title}
+                  projectId={t.projectId ?? undefined}
+                  defaultExpanded={true}
+                  idleSeconds={t.minutes * 60}
+                />
+              )}
+            </td>
+            <td className={td}><TaskNotesCell notes={t.notes} singleLine /></td>
+            <td className={cn(td, "pr-2 text-center")}><div className="flex items-center justify-center">{infoLink(href, t.code) ?? dash}</div></td>
+          </tr>
+        ),
+      };
+    }),
+  ];
+
+  // By Effort Time — earliest start first; rows without one keep their order at the bottom (stable
+  // sort). WhyFi School rows go after all the others, in the same order among themselves.
+  const ordered = rows.sort((a, b) => Number(a.whyfi) - Number(b.whyfi) || a.start - b.start).map((r) => r.node);
+
   return (
     // One shared active-timer poll for every row's timer (see TimerWidget).
     <ActiveTimerProvider>
     <div className="rounded-xl border bg-card p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Today&apos;s Planned Tasks Completed</h3>
-        <span className="text-xs text-muted-foreground">{completed}/{tasks.length} TASKS PLANNED</span>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold">Today&apos;s Completed Planned Tasks with Learning</h3>
+        <span className="shrink-0 text-xs text-muted-foreground">{doneCount}/{totalCount} DONE</span>
       </div>
-      {/* Same look as the DSM task tables: DSM scrollbar, Project column pinned while scrolling. */}
+      {/* Same columns as "What Did You Do Yesterday?"; Project column pinned while scrolling sideways. */}
       <div className={TASK_TABLE_SCROLL}>
-        <table className={cn("w-full min-w-[900px] border-collapse", hasProjectsAccess && STICKY_PROJECT_COL_3)}>
-          <TaskTableHead withCheckbox withProject={hasProjectsAccess} withTimeTracked={hasProjectsAccess} />
+        <table className={cn("w-max min-w-full border-collapse text-left", P && STICKY_PROJECT_COL_2)}>
+          <thead>
+            <tr className="border-b text-xs font-bold uppercase tracking-wider text-muted-foreground [&>th]:whitespace-nowrap [&>th]:py-2 [&>th]:pr-6">
+              <th className="w-10">Done</th>
+              {P && <th>Project</th>}
+              {P && <th>Task ID</th>}
+              <th>Task / Subtask</th>
+              <th>Priority</th>
+              <th>Due Date</th>
+              {P && <th>Effort Time</th>}
+              {P && <th>Effort Logs</th>}
+              {P && <th>Task Notes</th>}
+              {P && <th className="!pr-2 text-center">Action</th>}
+            </tr>
+          </thead>
           <tbody>
-            {/* Completed (ticked) tasks first, then the rest — each group keeps its DSM order. `i` is
-                the task's index in `tasks` (toggling uses it); `pos` is its place in this list. */}
-            {tasks
-              .map((task, i) => ({ task, i }))
-              .sort((a, b) => Number(b.task.completed) - Number(a.task.completed))
-              .map(({ task, i }, pos) => {
-              const link = projectLinks[linkKeys[i]];
-              return (
-                <tr key={i} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
-                  <td className="py-2 pr-2 align-top">
-                    <button
-                      type="button"
-                      disabled={readOnly}
-                      onClick={() => toggle(i)}
-                      className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 transition-colors",
-                        task.completed
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background",
-                        readOnly && "cursor-not-allowed opacity-80"
-                      )}
-                    >
-                      {task.completed && (
-                        <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="2" className="h-2.5 w-2.5">
-                          <polyline points="1,4 3,6 7,2" />
-                        </svg>
-                      )}
-                    </button>
-                  </td>
-                  <td className="py-2 pr-2 align-top text-xs font-semibold text-muted-foreground">T{pos + 1}</td>
-                  {hasProjectsAccess && (
-                    <td className="py-2 pr-3 align-top">
-                      {link?.projectTask?.project ? <ProjectPill name={link.projectTask.project.name} /> : <span className="text-xs text-muted-foreground/60">—</span>}
-                    </td>
-                  )}
-                  {hasProjectsAccess && (
-                    <td className="py-2 pr-3 align-top">
-                      {link?.projectTask ? <TaskIdChip code={link.projectTask.code} title={link.projectTask.title || task.text} href={projectTaskHref(link.projectTask.project?.id, link.projectTask.code)} /> :<span className="text-xs text-muted-foreground/60">—</span>}
-                    </td>
-                  )}
-                  <td className="py-2 pr-3 align-top">
-                    <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                      <span className={cn(!task.completed && "text-muted-foreground")}>
-                        <ExpandableTaskText text={task.text} />
-                      </span>
-                    </div>
-                  </td>
-                  <td className="w-20 py-2 pr-3 align-top whitespace-nowrap">
-                    <PriorityBadge priority={task.priority} />
-                  </td>
-                  <td className="py-2 pr-3 align-top whitespace-nowrap">
-                    <DueDateCell dueDate={link?.dueDate} />
-                  </td>
-                  {hasProjectsAccess && (
-                    <td className="py-2 pr-3 align-top">
-                      {link?.projectTask && !memberId ? (
-                        // Own report: start/stop the timer on the linked task right here, with the
-                        // time already logged today next to it.
-                        <div className="flex items-center gap-2">
-                          <TimerWidget
-                            instanceId={`report-task-${i}`}
-                            taskId={link.projectTaskId || link.projectTask.id}
-                            taskCode={link.projectTask.code}
-                            taskTitle={link.projectTask.title || task.text}
-                            projectId={link.projectTask.project?.id}
-                            defaultExpanded={true}
-                          />
-                          <TimeTrackedBadge totalMinutes={link.timeSummary.totalMinutes} />
-                        </div>
-                      ) : link?.projectTask ? (
-                        <MemberTaskTimerBadge
-                          taskId={link.projectTaskId || link.projectTask.id}
-                          taskCode={link.projectTask.code}
-                          memberId={memberId || ""}
-                          dateStr={dateStr}
-                        />
-                      ) : (
-                        <TimeTrackedBadge totalMinutes={link?.timeSummary.totalMinutes ?? 0} />
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
+            {ordered}
+            {totalCount === 0 && (
+              <tr>
+                <td colSpan={colCount} className="py-3 text-sm text-muted-foreground/60">
+                  No Planned Tasks from Today&apos;s DSM. Add Tasks in the Blockers Section or Submit Anyway.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
-        {tasks.length === 0 && (
-          <p className="text-sm text-muted-foreground/60">
-            No Planned Tasks from Today&apos;s DSM. Add Tasks in the Blockers Section or Submit Anyway.
-          </p>
-        )}
       </div>
+
+      {/* Pick a WhyFi School card to learn today — it joins the table with its own timer. */}
+      {!readOnly && <ReportLearningAddRow dateStr={dateStr} onAdd={addLearning} />}
     </div>
     </ActiveTimerProvider>
+  );
+}
+
+/** "Add Learning Task" with the WhyFi picker; loads the person's WhyFi cards only where it's shown. */
+function ReportLearningAddRow({
+  dateStr,
+  onAdd,
+}: {
+  dateStr: string;
+  onAdd: (text: string, task: WhyfiPickerTask | undefined, dueDate: string) => Promise<void>;
+}) {
+  const { tasks, loading } = useWhyfiTasks();
+  return <WhyfiLearningAddRow tasks={tasks} loading={loading} onAdd={onAdd} draftKey={`winos_report_add_learning_${dateStr}`} />;
+}
+
+/** Round Done tick, like "What Did You Do Yesterday?" (green check when done). */
+function DoneTick({
+  done,
+  disabled,
+  busy = false,
+  title,
+  onClick,
+}: {
+  done: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+  title?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled || busy}
+      title={title ?? (done ? "Mark as not done" : "Mark as done")}
+      onClick={onClick}
+      className={cn(
+        "flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-muted",
+        disabled && "cursor-not-allowed opacity-80 hover:bg-transparent",
+        busy && "cursor-wait"
+      )}
+    >
+      {busy ? (
+        <Loader2 size={16} className="animate-spin text-primary" />
+      ) : done ? (
+        <CheckCircle2 size={18} className="text-success" />
+      ) : (
+        <span className="h-4 w-4 rounded-full border-2 border-warning/60" />
+      )}
+    </button>
   );
 }
 
@@ -612,9 +917,11 @@ type Props = {
   userId?: string;
   /** Set while the submit rules aren't met (first submission): the mobile Submit button is disabled. */
   submitBlockedReason?: string;
+  /** Rendered right below the task table (the page passes the Parking Lot). */
+  afterTasks?: React.ReactNode;
 };
 
-export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegisterAddTask, onPendingChange, readOnly, onCancel, reportConfig, timeSummary, userId, submitBlockedReason }: Props) {
+export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegisterAddTask, onPendingChange, readOnly, onCancel, reportConfig, timeSummary, userId, submitBlockedReason, afterTasks }: Props) {
   const [state, action, pending] = useActionState<SaveDsrState, FormData>(saveDsr, {});
   const [submitOpen, setSubmitOpen] = usePageViewState("DsrForm:submitOpen", false);
 
@@ -833,7 +1140,17 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
         </div>
       )}
 
-      <PlannedTasksSection tasks={tasks} onChange={setTasks} readOnly={readOnly} dateStr={todayDateStr} />
+      <PlannedTasksSection
+        tasks={tasks}
+        onChange={setTasks}
+        learningItems={learningItems}
+        onLearningChange={setLearningItems}
+        readOnly={readOnly}
+        dateStr={todayDateStr}
+      />
+
+      {/* e.g. the Parking Lot — sits right under the task table. */}
+      {afterTasks}
 
       {/* "Time Logged Today" hidden by request — restore to show the day's logged time and extra tasks.
       {timeSummary && <ReportTimeSection summary={timeSummary} />} */}
@@ -864,16 +1181,6 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
         onChange={setFollowUps}
         allowAdd
         addLabel="Add Support Needed (Meeting)"
-        readOnly={readOnly}
-      />
-
-      <CheckSection
-        title="What Will You Learn Today (WhyFi School)?"
-        badge={`${learningItems.filter((l) => l.completed).length}/${learningItems.length} LEARNED`}
-        items={learningItems}
-        onChange={setLearningItems}
-        allowAdd
-        addLabel="Add Learning Item"
         readOnly={readOnly}
       />
 

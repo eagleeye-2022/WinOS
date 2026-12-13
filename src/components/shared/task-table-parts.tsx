@@ -375,6 +375,51 @@ export function TimeTrackedBadge({ totalMinutes }: { totalMinutes: number }) {
   );
 }
 
+/** "Effort Time" cell: when the task was worked on that day ("10:05 AM – 11:30 AM", first start – last stop), or —. */
+export function EffortSpanCell({ span }: { span: string | undefined }) {
+  if (!span) return <span className="text-xs text-muted-foreground/60">—</span>;
+  return (
+    <span
+      className="inline-flex items-center rounded-md border border-border/60 px-2 py-0.5 font-mono text-xs font-semibold text-muted-foreground"
+      title="First start – last stop that day"
+    >
+      {span}
+    </span>
+  );
+}
+
+/**
+ * "Task Notes" cell: the notes written on the task's effort logs that day, one per log (earliest
+ * first), or —. Long notes are clamped to 3 lines; the full text is in the tooltip. `singleLine`
+ * keeps it to one line (first note, cut short, "+N" for the rest) for tables whose rows stay on
+ * one line; every note is in the tooltip.
+ */
+export function TaskNotesCell({ notes, singleLine = false }: { notes: string[] | undefined; singleLine?: boolean }) {
+  if (!notes || notes.length === 0) return <span className="text-xs text-muted-foreground/60">—</span>;
+  if (singleLine) {
+    return (
+      <span title={notes.join("\n")} className="flex max-w-[260px] items-center gap-1 text-xs text-foreground/90">
+        <span className="min-w-0 truncate">{notes[0]}</span>
+        {notes.length > 1 && (
+          <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
+            +{notes.length - 1}
+          </span>
+        )}
+      </span>
+    );
+  }
+  return (
+    <ul className="flex min-w-[180px] max-w-[280px] flex-col gap-1">
+      {notes.map((note, i) => (
+        <li key={i} title={note} className="line-clamp-3 whitespace-pre-line break-words text-xs text-foreground/90">
+          {notes.length > 1 && <span className="mr-1 text-muted-foreground">•</span>}
+          {note}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Shared priority badge for tables */
 export function PriorityBadge({ priority }: { priority?: string | null }) {
   if (!priority) return <span className="text-xs text-muted-foreground/60">—</span>;

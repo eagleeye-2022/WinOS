@@ -97,11 +97,14 @@ export function withTaskMoved(
   };
 }
 
-/** Lists in the viewer's saved order (ids); lists not in it keep their place after those, in board order. */
+/**
+ * Lists in the viewer's saved order (ids). Lists not in it — new ones, created since the viewer last
+ * reordered — come first, newest first (`lists` arrives oldest first, in creation order).
+ */
 export function orderLists<L extends { id: string }>(lists: L[], savedOrder: string[]): L[] {
   const rank = new Map(savedOrder.map((id, i) => [id, i]));
   const known = lists.filter((l) => rank.has(l.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  return [...known, ...lists.filter((l) => !rank.has(l.id))];
+  return [...lists.filter((l) => !rank.has(l.id)).reverse(), ...known];
 }
 
 /** `ids` with `id` moved to position `toIndex`. */

@@ -19,7 +19,9 @@ import {
 import type { TaskChecklistView } from "@/features/sop-checklists/types";
 import { MemberTaskTimerBadge } from "../manager/components/member-task-timer-badge";
 import { closeMyDsmbAction } from "../actions/dsmb-actions";
+import { RoutineCloseNotesModal } from "./routine-close-notes-modal";
 import type { CoreDailyTask } from "../queries";
+import { personalRoutineKind, routineNeedsCloseNotes, ROUTINE_CLOSE_NOTES_MAX } from "../core-daily-tasks";
 
 type Item = TaskChecklistView["items"][number];
 
@@ -27,20 +29,25 @@ type Item = TaskChecklistView["items"][number];
 const counted = (items: Item[]) => items.filter((i) => !i.isRemovedFromSop);
 
 /**
- * The person's own DSMB, first in Daily Core Tasks: timer, its SOP checklist (collapsible) to tick
- * right here, their own extra steps, and Close — only once every item is ticked. Each person has
- * their own DSMB task with its own copy of the SOP, so ticks never show on anyone else's.
+ * One of the person's own daily routines (DSMB, DSM or DSMA), at the top of Daily Core Tasks: timer,
+ * its SOP checklist (collapsible) to tick right here, their own extra steps, and Close — only once
+ * every item is ticked. Each person has their own task with its own copy of the SOP, so ticks never
+ * show on anyone else's.
  * `memberView` (a manager on a member's page): read-only, with the member's effort instead of a timer.
  */
 export function DsmbBlock({
   task,
   memberView,
+  refreshWhenAllTicked,
 }: {
   task: CoreDailyTask;
   memberView?: { memberId: string; dateStr: string };
+  /** Refresh the page when the last step gets ticked here (the Report page's submit rules depend on it). */
+  refreshWhenAllTicked?: boolean;
 }) {
   const router = useRouter();
   const readOnly = !!memberView;
+  const kind = personalRoutineKind(task.title) ?? "DSMB";
   // Always opens expanded — collapsing is for this visit only, not remembered.
   const [collapsed, setCollapsed] = useState(false);
   const [checklists, setChecklists] = useState<TaskChecklistView[] | null>(null);
@@ -49,6 +56,9 @@ export function DsmbBlock({
   const [busyItem, setBusyItem] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
   const [closing, startClosing] = useTransition();
+  // DSM only: notes written before it can close (saved as a remark on the task).
+  const needsNotes = routineNeedsCloseNotes(kind);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   useEffect(() => setClosed(isTaskDone(task.status)), [task.status]);
 
@@ -89,6 +99,8 @@ export function DsmbBlock({
         toast.error(res.error);
       } else {
         patchItem(item.id, res.item);
+        // That was the last unticked step: let the page re-check what it depends on.
+        if (refreshWhenAllTicked && next && total > 0 && done === total - 1) router.refresh();
       }
     } catch {
       patchItem(item.id, { checked: item.checked });
@@ -122,17 +134,36 @@ export function DsmbBlock({
     }
   };
 
-  const closeDsmb = () =>
+  const markClosed = () => {
+    setClosed(true);
+    toast.success(`${kind} closed for today. It opens again tomorrow.`);
+    router.refresh();
+  };
+
+  const closeDsmb = () => {
+    // DSM: Close opens the notes pop-up; it closes from there, only with notes written.
+    if (needsNotes) {
+      setNotesOpen(true);
+      return;
+    }
     startClosing(async () => {
       const res = await closeMyDsmbAction(task.id);
       if (!res.success) {
         toast.error(res.message);
         return;
       }
-      setClosed(true);
-      toast.success("DSMB closed for today. It opens again tomorrow.");
-      router.refresh();
+      markClosed();
     });
+  };
+
+  /** From the notes pop-up: returns the error to show in it, or null once closed. */
+  const closeWithNotes = async (notes: string): Promise<string | null> => {
+    const res = await closeMyDsmbAction(task.id, notes);
+    if (!res.success) return res.message;
+    setNotesOpen(false);
+    markClosed();
+    return null;
+  };
 
   return (
     // Plain block — no tinted background or padding of its own; it lines up with the rows below.
@@ -178,7 +209,7 @@ export function DsmbBlock({
           type="button"
           onClick={() => setCollapsed(!collapsed)}
           aria-expanded={!collapsed}
-          aria-label={collapsed ? "Show the DSMB checklist" : "Hide the DSMB checklist"}
+          aria-label={collapsed ? `Show the ${kind} checklist` : `Hide the ${kind} checklist`}
           title={collapsed ? "Show checklist" : "Hide checklist"}
           className="shrink-0 cursor-pointer rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
@@ -194,7 +225,7 @@ export function DsmbBlock({
             </p>
           ) : checklists.length === 0 ? (
             <p className="text-xs italic text-muted-foreground">
-              No DSMB SOP yet — it appears here once a manager creates the &quot;DSMB&quot; SOP.
+              No {kind} SOP yet — it appears here once a manager creates the &quot;{kind}&quot; SOP.
             </p>
           ) : (
             checklists.map((c) => (
@@ -262,7 +293,7 @@ export function DsmbBlock({
               <button
                 type="submit"
                 disabled={!newStep.trim() || adding}
-                title="Add this step to your DSMB checklist (only yours)"
+                title={`Add this step to your ${kind} checklist (only yours)`}
                 className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-semibold text-foreground hover:bg-accent disabled:opacity-50"
               >
                 {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Add
@@ -282,8 +313,15 @@ export function DsmbBlock({
                 type="button"
                 onClick={closeDsmb}
                 disabled={!allDone || closing}
-                title={allDone ? "Close today's DSMB" : "Tick every item to close your DSMB"}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
+                title={
+                  !allDone
+                    ? `Tick every item to close your ${kind}`
+                    : needsNotes
+                      ? `Add your ${kind} notes and close it`
+                      : `Close today's ${kind}`
+                }
+                className="inline-flex h-8 w-52 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
+                // Fixed width (w-52 fits "Close DSMA · 10/10 done"), so it doesn't resize as steps get ticked.
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
               >
                 {closing ? (
@@ -293,10 +331,23 @@ export function DsmbBlock({
                 ) : (
                   <Lock size={13} />
                 )}
-                {allDone ? "Close DSMB" : `Close DSMB · ${done}/${total || 0} done`}
+                {allDone ? `Close ${kind}` : `Close ${kind} · ${done}/${total || 0} done`}
               </button>
             ))}
         </div>
+      )}
+
+      {/* DSM: notes pop-up on Close (like Srijan's "Timer has stopped"); it closes only with notes. */}
+      {needsNotes && !readOnly && (
+        <RoutineCloseNotesModal
+          isOpen={notesOpen}
+          kind={kind}
+          taskTitle={task.title}
+          taskCode={task.code}
+          maxLength={ROUTINE_CLOSE_NOTES_MAX}
+          onClose={() => setNotesOpen(false)}
+          onSave={closeWithNotes}
+        />
       )}
     </div>
   );

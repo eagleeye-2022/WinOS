@@ -295,7 +295,7 @@ export async function getDsrProjectTaskLinks(
       dueDate: match.dueDate,
       projectTaskId: match.projectTaskId,
       projectTask: match.projectTask,
-      timeSummary: (match.projectTaskId && summaries[match.projectTaskId]) || { totalMinutes: 0, firstStart: null, lastStop: null },
+      timeSummary: (match.projectTaskId && summaries[match.projectTaskId]) || { totalMinutes: 0, firstStart: null, lastStop: null, notes: [] },
     };
   }
   return result;

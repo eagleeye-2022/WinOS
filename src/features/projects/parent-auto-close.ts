@@ -9,7 +9,7 @@ import { recordTaskClosed } from "@/features/sop-checklists/events";
 import { toInitials } from "@/features/sop-checklists/access";
 import { isTaskDone } from "./types";
 import { openSubtasksOf } from "./subtask-gate";
-import { isSharedDsmbTask } from "@/features/dsm/core-daily-tasks";
+import { isSharedRoutineTask } from "@/features/dsm/core-daily-tasks";
 
 /**
  * Closes the parent(s) of `taskId` whose subtasks are now all done, with `doneStatus` (the status
@@ -48,8 +48,8 @@ export async function closeParentsWhenSubtasksDone(
       if (!parent || seen.has(parent.id)) break;
       seen.add(parent.id);
       if (isTaskDone(parent.status, false, parent.completionPercentage)) break;
-      // The shared DSMB holds everyone's daily DSMB — it stays open when they're all closed.
-      if (isSharedDsmbTask(parent)) break;
+      // The shared DSMB / DSM / DSMA hold everyone's daily copy — they stay open when all are closed.
+      if (isSharedRoutineTask(parent)) break;
       if ((await openSubtasksOf(parent.id)).length > 0) break;
 
       const block = await checklistCloseBlock(parent.id);

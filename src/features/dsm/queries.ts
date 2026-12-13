@@ -10,12 +10,13 @@ import {
   CORE_DAILY_TASKS_CLOSED_STATUSES,
   CORE_DAILY_TASKS_LIST_NAME,
   CORE_DAILY_TASKS_PROJECT_CODE,
-  DSMB_TASK_TITLE,
-  isPersonalDsmbTitle,
-  isSharedDsmbTask,
+  PERSONAL_ROUTINE_KINDS,
+  isPersonalRoutineTitle,
+  personalRoutineKind,
+  sharedRoutineKind,
   sortCoreDailyTasks,
 } from "./core-daily-tasks";
-import { ensurePersonalDsmb } from "./personal-dsmb";
+import { ensurePersonalRoutines } from "./personal-dsmb";
 import { matchesDsmRecurrence, parseRule } from "./recurring-utils";
 import {
   LEARNING_PROJECT_CATEGORY,
@@ -443,6 +444,8 @@ export type YesterdayLoggedTask = {
   effortTo: string | null;
   /** Due date of the project task. */
   dueDate: Date | string | null;
+  /** The notes written on that day's effort logs of this task. */
+  notes: string[];
 };
 
 /**
@@ -473,6 +476,7 @@ export async function getLoggedTasksOutsideDsm(
       effortFrom: spans[row.taskId]?.firstStart ?? null,
       effortTo: spans[row.taskId]?.lastStop ?? null,
       dueDate: row.task?.dueDate ? projectDueDateToDate(row.task.dueDate) : null,
+      notes: spans[row.taskId]?.notes ?? [],
     }));
 }
 
@@ -819,18 +823,21 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
       select: { id: true },
     }));
 
-  // The viewer's own DSMB: created if missing and reset for the new day (personal-dsmb.ts). A
-  // manager looking at a member's page only reads theirs.
-  if (!viewingOther) await ensurePersonalDsmb(userId);
+  // The viewer's own DSMB / DSM / DSMA: created if missing and reset for the new day
+  // (personal-dsmb.ts). A manager looking at a member's page only reads theirs.
+  if (!viewingOther) await ensurePersonalRoutines(userId);
 
   const tasks = await d.projectTask.findMany({
     where: {
       projectId: project.id,
       taskListName: CORE_DAILY_TASKS_LIST_NAME,
-      // Open tasks — plus their personal DSMB even once closed today (shown as done).
+      // Open tasks — plus their personal DSMB / DSM / DSMA even once closed today (shown as done).
       OR: [
         { status: { notIn: CORE_DAILY_TASKS_CLOSED_STATUSES } },
-        { ownerId: userId, title: { startsWith: `${DSMB_TASK_TITLE} ·`, mode: "insensitive" } },
+        ...PERSONAL_ROUTINE_KINDS.map((kind) => ({
+          ownerId: userId,
+          title: { startsWith: `${kind} ·`, mode: "insensitive" },
+        })),
       ],
       ...(isProjectMember ? {} : { owners: { some: { userId } } }),
     },
@@ -852,13 +859,26 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
     },
   });
 
-  // Everyone's personal DSMB sits in this list — keep only this person's, in place of the shared DSMB.
+  // Everyone's personal DSMB / DSM / DSMA sit in this list — keep only this person's, each in place
+  // of its shared task (a shared task stays when they have no personal one of that kind).
   const isMine = (t: CoreDailyTask) => (t.owners ?? []).some((o) => o.user.id === userId);
-  const own = (tasks as CoreDailyTask[]).filter((t) => isPersonalDsmbTitle(t.title) && isMine(t));
-  const visible = (tasks as CoreDailyTask[]).filter((t) =>
-    isPersonalDsmbTitle(t.title) ? own.includes(t) : !(own.length > 0 && isSharedDsmbTask(t))
-  );
+  const own = (tasks as CoreDailyTask[]).filter((t) => isPersonalRoutineTitle(t.title) && isMine(t));
+  const ownKinds = new Set(own.map((t) => personalRoutineKind(t.title)));
+  const visible = (tasks as CoreDailyTask[]).filter((t) => {
+    if (isPersonalRoutineTitle(t.title)) return own.includes(t);
+    const sharedKind = sharedRoutineKind(t);
+    return !(sharedKind && ownKinds.has(sharedKind));
+  });
   return sortCoreDailyTasks(visible);
+}
+
+/**
+ * The signed-in person's own DSMA / DSMB / DSM, in order (set up and reset for today like on the
+ * DSM page) — for the Report page, whose submit rule needs them ticked off.
+ */
+export async function getMyRoutineTasks(): Promise<CoreDailyTask[]> {
+  const tasks = await getCoreDailyTasks();
+  return tasks.filter((t) => isPersonalRoutineTitle(t.title));
 }
 
 /** All users for @mention support. */
@@ -1082,11 +1102,20 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
-  // 1. Fetch Board Notes shared with or authored by the user — DSM boards only,
+  // 1. Fetch Board Notes shared with or authored by the user — DSM boards, plus lists shared to a
+  // project (Project iNotes: the card, or another card in its list, is shared to a project) —
   // AND only notes cards that have actually been sent/shared.
   const sharedNotesRaw = await d.boardNote.findMany({
     where: {
-      thread: { board: { type: "DSM" } },
+      AND: [
+        {
+          OR: [
+            { thread: { board: { type: "DSM" } } },
+            { projectShares: { some: {} } },
+            { thread: { notes: { some: { projectShares: { some: {} } } } } },
+          ],
+        },
+      ],
       OR: [
         { shares: { some: { userId: activeUserId } } },
         { thread: { shares: { some: { userId: activeUserId } } } },
@@ -1145,10 +1174,10 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
     })),
   }));
 
-  // 2. Fetch Threads shared with the user — DSM boards only
+  // 2. Fetch Threads shared with the user — DSM boards, plus lists with a card shared to a project
   const sharedThreadsRaw = await d.thread.findMany({
     where: {
-      board: { type: "DSM" },
+      OR: [{ board: { type: "DSM" } }, { notes: { some: { projectShares: { some: {} } } } }],
       shares: { some: { userId: activeUserId } }
     },
     include: {
@@ -1377,6 +1406,8 @@ export type DailyTimeSummary = {
   totalMinutes: number;
   firstStart: string | null;
   lastStop: string | null;
+  /** The notes written on that day's effort logs, in log order (empty ones left out). */
+  notes: string[];
 };
 
 /**
@@ -1545,7 +1576,7 @@ export async function getDailyTimeSummaryForTasks(
       continue;
     }
 
-    const { timePeriod } = decodeDescriptionWithTimePeriod(log.description);
+    const { timePeriod, remarks } = decodeDescriptionWithTimePeriod(log.description);
     const [start, stop] = timePeriod
       ? timePeriod.split(/[-–]/).map((s: string) => s.trim())
       : [null, null];
@@ -1553,10 +1584,12 @@ export async function getDailyTimeSummaryForTasks(
       totalMinutes: 0,
       firstStart: null,
       lastStop: null,
+      notes: [],
     };
     existing.totalMinutes += log.duration;
     if (start && !existing.firstStart) existing.firstStart = start;
     if (stop) existing.lastStop = stop;
+    if (remarks) existing.notes.push(remarks);
     result[log.taskId] = existing;
   }
   return result;

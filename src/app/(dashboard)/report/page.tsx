@@ -9,7 +9,8 @@ import {
   getReportTimeSummary,
 } from "@/features/dsr/queries";
 import { getOpenReportDateStr, getReportConfig } from "@/features/dsr/reporting";
-import { getSharedWorkspaceNotes, getParkedTasks } from "@/features/dsm/queries";
+import { getSharedWorkspaceNotes, getParkedTasks, getMyRoutineTasks } from "@/features/dsm/queries";
+import { istDateKey } from "@/features/attendance/utils";
 import { DsrPageClient } from "@/features/dsr/components/dsr-page-client";
 import { getReportSubmitBlockers } from "@/features/dsr/submit-requirements";
 import { resolveSelfReportDate } from "@/features/dsr/previous-report";
@@ -30,20 +31,23 @@ export default async function ReportPage({ searchParams }: Props) {
   // The report day stays open until the cut-off (9:00 AM next day), so until then in the morning
   // this is still yesterday's report.
   const reportConfig = getReportConfig();
-  // `?date=` (from the DSM "submit your report first" pop-up) opens the previous day's report
-  // while it's still owed, even after its cut-off.
+  // `?date=` (Today / Yesterday / date buttons, DSM pop-up) opens that day's report; without it the
+  // owed previous day's report opens while it's still missing, else the open one.
   const todayDateStr = await resolveSelfReportDate(
     session.user.id,
     sp.date,
     getOpenReportDateStr(new Date(), reportConfig.cutoff, reportConfig.cutoffDayOffset)
   );
 
-  const [entry, prefill, weeklyEntries, sharedItems, parkedTasks] = await Promise.all([
+  // Their DSMA / DSMB / DSM gate today's report only (set up / reset first, before the blockers are read).
+  const isTodaysReport = todayDateStr === istDateKey();
+  const [entry, prefill, weeklyEntries, sharedItems, parkedTasks, routineTasks] = await Promise.all([
     getCurrentDsrEntry(todayDateStr),
     getDsrStandupPrefill(todayDateStr),
     getWeeklyDsrHistory(weekOffset),
     getSharedWorkspaceNotes(),
     getParkedTasks(),
+    isTodaysReport ? getMyRoutineTasks() : Promise.resolve([]),
   ]);
 
   const [insights, timeSummary, submitBlockers] = await Promise.all([
@@ -54,6 +58,7 @@ export default async function ReportPage({ searchParams }: Props) {
 
   return (
     <DsrPageClient
+      key={todayDateStr}
       entry={entry}
       prefill={prefill}
       weeklyEntries={weeklyEntries}
@@ -69,6 +74,8 @@ export default async function ReportPage({ searchParams }: Props) {
       timeSummary={timeSummary}
       submitBlockers={submitBlockers}
       memberName={session.user.name}
+      routineTasks={routineTasks}
+      istTodayStr={istDateKey()}
     />
   );
 }

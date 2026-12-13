@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { formatEffortMinutes } from "../utils";
 import { setUpMissingDsmbsAction } from "../actions/dsmb-actions";
 import type { DsmbStatusRow } from "../personal-dsmb";
+import { PERSONAL_ROUTINE_KINDS, type PersonalRoutineKind } from "../core-daily-tasks";
 
 const STATE_LABEL: Record<DsmbStatusRow["state"], string> = {
   DONE: "Done",
@@ -45,24 +46,34 @@ function prettyDate(key: string): string {
 }
 
 /**
- * Managers' DSMB Status: every active employee's personal DSMB for one day — closed (with time),
- * in progress, not started, or not set up yet — with their SOP, today's ticks and the effort logged.
- * Every DSMB carries the library SOP named "DSMB" automatically — nothing to pick.
+ * Managers' daily routine status: every active employee's personal DSMB / DSM / DSMA (switch at the
+ * top) for one day — closed (with time), in progress, not started, or not set up yet — with their
+ * SOP, today's ticks and the effort logged. Each carries the library SOP named like it automatically.
  */
 export function DsmbStatusView({
   rows,
+  kind,
   dateKey,
   todayKey,
   isToday,
   hasSharedTask,
 }: {
   rows: DsmbStatusRow[];
+  kind: PersonalRoutineKind;
   dateKey: string;
   todayKey: string;
   isToday: boolean;
   hasSharedTask: boolean;
 }) {
   const router = useRouter();
+  const go = (next: { kind?: PersonalRoutineKind; date?: string | null }) => {
+    const params = new URLSearchParams();
+    const k = next.kind ?? kind;
+    const date = next.date === undefined ? (isToday ? null : dateKey) : next.date;
+    if (k !== "DSMB") params.set("kind", k);
+    if (date) params.set("date", date);
+    router.push(`?${params.toString()}`);
+  };
   const [filter, setFilter] = useState<Filter>("ALL");
   const [query, setQuery] = useState("");
   const [settingUp, startSetUp] = useTransition();
@@ -86,7 +97,11 @@ export function DsmbStatusView({
         toast.error(res.message);
         return;
       }
-      toast.success(res.created > 0 ? `Set up ${res.created} DSMB task${res.created === 1 ? "" : "s"}` : "Everyone already has a DSMB");
+      toast.success(
+        res.created > 0
+          ? `Set up the daily tasks of ${res.created} ${res.created === 1 ? "person" : "people"}`
+          : "Everyone already has their daily tasks"
+      );
       router.refresh();
     });
 
@@ -94,24 +109,40 @@ export function DsmbStatusView({
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
       <div className="flex flex-col gap-3 border-b bg-card px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-base font-bold text-foreground">DSMB Status</h1>
+          <h1 className="text-base font-bold text-foreground">{kind} Status</h1>
           <p className="text-xs text-muted-foreground">
-            Each person&apos;s daily DSMB: they tick its SOP checklist and close it. It opens again every morning.
+            Each person&apos;s daily {kind}: they tick its SOP checklist and close it. It opens again every morning.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex h-8 overflow-hidden rounded-md border" role="group" aria-label="Daily task">
+            {PERSONAL_ROUTINE_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => k !== kind && go({ kind: k })}
+                aria-pressed={k === kind}
+                className={cn(
+                  "px-3 text-xs font-semibold transition-colors",
+                  k === kind ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
+                )}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
           <input
             type="date"
             value={dateKey}
             max={todayKey}
-            onChange={(e) => e.target.value && router.push(`?date=${e.target.value}`)}
+            onChange={(e) => e.target.value && go({ date: e.target.value })}
             className="h-8 rounded-md border bg-background px-2 text-xs text-foreground"
             aria-label="Day"
           />
           {!isToday && (
             <button
               type="button"
-              onClick={() => router.push("?")}
+              onClick={() => go({ date: null })}
               className="h-8 rounded-md border px-3 text-xs font-semibold text-foreground hover:bg-accent"
             >
               Today
@@ -122,7 +153,7 @@ export function DsmbStatusView({
               type="button"
               onClick={setUpMissing}
               disabled={settingUp}
-              title="Create the DSMB task (with the DSMB SOP) of everyone who doesn't have one yet — otherwise it's created at their next check-in"
+              title="Create the daily DSMB / DSM / DSMA tasks (with their SOPs) of everyone missing one — otherwise they're created at their next check-in"
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
             >
               {settingUp ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={13} />}
@@ -134,7 +165,7 @@ export function DsmbStatusView({
 
       {!hasSharedTask ? (
         <div className="m-6 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          There&apos;s no &quot;DSMB&quot; task in EED Core → EED Meetings &amp; Core Things, so personal DSMB tasks are off.
+          There&apos;s no &quot;{kind}&quot; task in EED Core → EED Meetings &amp; Core Things, so personal {kind} tasks are off.
         </div>
       ) : (
         <div data-scroll-key="dsmb-status" className="min-h-0 flex-1 overflow-auto p-6">
@@ -221,9 +252,9 @@ export function DsmbStatusView({
                           ) : r.task ? (
                             <span
                               className="italic text-warning"
-                              title='Create an SOP named "DSMB" in the SOP library — it is attached to everyone automatically'
+                              title={`Create an SOP named "${kind}" in the SOP library — it is attached to everyone automatically`}
                             >
-                              No &quot;DSMB&quot; SOP yet
+                              No &quot;{kind}&quot; SOP yet
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
@@ -258,7 +289,7 @@ export function DsmbStatusView({
                             <Link
                               href={taskHref}
                               className="font-mono font-semibold text-primary hover:underline"
-                              title="Open their DSMB"
+                              title={`Open their ${kind}`}
                             >
                               {r.task!.code}
                             </Link>
