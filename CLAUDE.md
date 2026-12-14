@@ -228,7 +228,14 @@ regularization with an earlier check-in removes it.
 `PERSONAL_ROUTINE_KINDS`, `personalRoutineKind`, `sharedRoutineKind`; the older DSMB-named helpers remain as aliases): every active
 non-CLIENT user gets their own "DSMB · <name>", "DSM · <name>" and "DSMA · <name>" subtask under EED Core's shared
 "DSMB" / "DSM" / "DSMA" task (list "EED Meetings & Core Things"; a kind whose shared task is missing is off), all
-shown as blocks at the top of the DSM panel in the order DSMA → DSMB → DSM, then Internal Meetings (`CORE_DAILY_TASKS_ORDER`). Everything below applies to each kind, with the SOP named like the kind.
+shown as blocks at the top of the DSM panel in the order DSMB → DSM → DSMA, then Internal Meetings (`CORE_DAILY_TASKS_ORDER`).
+The owner can add their own steps to each; a manager on the member's DSM page (`/dsm/member/[userId]`) can add / remove
+steps on that member's routines too (can't tick or close them). Below the routines, above Internal Meetings, a
+**Short Tasks** block (`short-tasks-block.tsx`, `short-tasks.ts`, `actions/short-task-actions.ts`): one-off, non-recurring
+tasks the person (or a manager, from the member's page) adds; each is a subtask owned by them under a "Short Tasks" task in
+the core list (created on first use), timed like any task. Its checkbox closes it (shown ticked / struck through until the IST day ends — the query keeps the
+person's short tasks updated today — then gone); unticking reopens it. "Short Tasks" and the shared routines
+never auto-close (`isCoreContainerTask`). Everything below is about the routines (each kind, with the SOP named like the kind).
 Created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`, `?kind=DSM|DSMA` to switch). The library
 SOP named "DSMB" is attached to every one automatically (on each ensure, and to all at once when that SOP is
 created / renamed — `attachDsmbSopToAll`); nobody picks it. Unlike the shared

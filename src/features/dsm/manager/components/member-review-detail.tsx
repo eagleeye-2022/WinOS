@@ -37,6 +37,7 @@ import { editSupport, type EditSupportState } from "@/features/support-needed/ac
 import { deleteSupport, type DeleteSupportState } from "@/features/support-needed/actions/delete-support";
 import { addSupport, type AddSupportState } from "@/features/support-needed/actions/add-support";
 import { parkNewTask, updateParkedTask, removeParkedTask, moveParkedTaskToToday } from "@/features/dsm/actions/parking-lot";
+import { nextFreePriority } from "@/features/dsm/next-priority";
 import { reviewStatus, relativeDayLabel, previousDsmDayLabel, previousDsmHeading, formatShortDate, formatFullDate, formatFullDateTime, getWeekRange, formatWeekRange, toIsoDateStr, toUtcDate, countTasksWithoutProject, isNotAlignedTaskLink, formatEffortMinutes, formatEffortSpan, subtaskOptionLabel, openTaskOptions, effortStartMinutes } from "@/features/dsm/utils";
 import type { MemberReview, MemberReviewEntry } from "../queries";
 import type { TeamMember, ParkedTask, RecurringTaskItem } from "@/features/dsm/queries";
@@ -3201,6 +3202,7 @@ export function ParkingLotSection({
   cascadingProjects = [],
   isLocked = false,
   markCompletedInDsr = false,
+  todayManagerPriorities,
   onMoveToToday,
 }: {
   memberUserId: string;
@@ -3208,6 +3210,8 @@ export function ParkingLotSection({
   cascadingProjects?: CascadingProjectOption[];
   isLocked?: boolean;
   markCompletedInDsr?: boolean;
+  /** The Priority column of today's list as shown, so "To Today" gives the moved task the next free level. */
+  todayManagerPriorities?: (string | null | undefined)[];
   onMoveToToday?: (task: { id?: string; text: string; priority?: string | null }) => void;
 }) {
   const router = useRouter();
@@ -3262,20 +3266,32 @@ export function ParkingLotSection({
     persistField(i, { projectTaskId: resolvedProjectTaskId, ...(n[i].text !== items[i].text ? { text: n[i].text } : {}) });
   };
 
+  // A new row's save in flight (keyed by its temporary id), so "To Today" clicked straight after typing — which
+  // blurs the input and starts the save — waits for that save instead of parking the task twice.
+  const creatingRef = useRef(new Map<string, Promise<string | null>>());
+
+  const createParked = (item: ParkedTaskItem): Promise<string | null> => {
+    const pending = creatingRef.current.get(item.id);
+    if (pending) return pending;
+    const p = parkNewTask({
+      text: item.text,
+      priority: item.priority || undefined,
+      projectTaskId: item.projectTaskId || undefined,
+      projectId: item.projectId || undefined,
+      dueDate: item.dueDate || undefined,
+      targetUserId: memberUserId,
+    }).then((res) => (res.success && res.task ? res.task.id : null));
+    creatingRef.current.set(item.id, p);
+    return p;
+  };
+
   const persistNew = (i: number) => {
     const item = items[i];
     if (item.persisted || !item.text.trim()) return;
     startTransition(async () => {
-      const res = await parkNewTask({
-        text: item.text,
-        priority: item.priority || undefined,
-        projectTaskId: item.projectTaskId || undefined,
-        projectId: item.projectId || undefined,
-        dueDate: item.dueDate || undefined,
-        targetUserId: memberUserId,
-      });
-      if (res.success && res.task) {
-        setItems(items.map((it, idx) => (idx === i ? { ...it, id: res.task!.id, persisted: true } : it)));
+      const newId = await createParked(item);
+      if (newId) {
+        setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, id: newId, persisted: true } : it)));
         router.refresh();
       }
     });
@@ -3305,20 +3321,24 @@ export function ParkingLotSection({
 
   const moveToToday = (i: number) => {
     const item = items[i];
-    if (!item.persisted) {
-      setItems(items.filter((_, j) => j !== i));
-      onMoveToToday?.({ text: item.text, priority: item.priority });
-      return;
-    }
+    if (!item.text.trim()) return;
     setMovingId(item.id);
     startTransition(async () => {
-      const res = await moveParkedTaskToToday(item.id, { markCompletedInDsr });
+      // A row not saved yet is parked first, then moved like any other.
+      const parkedId = item.persisted ? item.id : await createParked(item);
+      // The manager's Priority column gets the next free level (P1, P2 taken → P3).
+      const res = parkedId
+        ? await moveParkedTaskToToday(parkedId, {
+            markCompletedInDsr,
+            managerPriority: todayManagerPriorities ? nextFreePriority(todayManagerPriorities) : true,
+          })
+        : { success: false };
       setMovingId(null);
       if (res.success) {
-        setItems(items.filter((_, j) => j !== i));
-        onMoveToToday?.({ id: res.task?.id, text: item.text, priority: item.priority });
-        router.refresh();
+        setItems((prev) => prev.filter((it) => it.id !== item.id && it.id !== parkedId));
+        onMoveToToday?.({ id: "task" in res ? res.task?.id : undefined, text: item.text, priority: item.priority });
       }
+      router.refresh();
     });
   };
 
@@ -3543,6 +3563,7 @@ function EntryExpanded({
         parkedTasks={parkedTasks}
         cascadingProjects={cascadingProjects}
         isLocked={isLocked}
+        todayManagerPriorities={todayTasks.map((t) => t.managerPriority)}
       />
 
       {/* What will you learn today */}

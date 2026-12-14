@@ -12,6 +12,7 @@ import type { CoreDailyTask } from "../queries";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 import { isPersonalRoutineTitle } from "../core-daily-tasks";
 import { DsmbBlock } from "./dsmb-block";
+import { ShortTasksBlock } from "./short-tasks-block";
 
 type CoreDailyTasksPanelProps = {
   tasks: CoreDailyTask[];
@@ -29,7 +30,8 @@ export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTa
   const [expandedId, setExpandedId] = usePageViewState<string | null>("CoreDailyTasksPanel:expandedId", null);
   // allTasks arrive sorted (sortCoreDailyTasks): DSMB, DSM, DSMA, then the rest.
   const routines = allTasks.filter((t) => isPersonalRoutineTitle(t.title));
-  const tasks = allTasks.filter((t) => !routines.includes(t));
+  const shortTasks = allTasks.filter((t) => t.isShortTask);
+  const tasks = allTasks.filter((t) => !routines.includes(t) && !t.isShortTask);
 
   const card = (
     <div className="rounded-xl border bg-card p-4 shadow-xs">
@@ -42,6 +44,9 @@ export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTa
       {routines.map((t) => (
         <DsmbBlock key={t.id} task={t} memberView={memberView} />
       ))}
+
+      {/* One-off tasks, above Internal Meetings and the other shared tasks. */}
+      <ShortTasksBlock tasks={shortTasks} memberView={memberView} />
 
       <ul className="flex flex-col divide-y">
         {tasks.map((task) => {

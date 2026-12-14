@@ -112,17 +112,12 @@ function SubmittedCard({ card, selectedDateStr }: { card: MemberSubmissionCard; 
 
       {card.todayTasks.length > 0 && (
         <div className="mt-2.5 pt-2 border-t border-border/50">
-          <div className="flex items-center justify-between gap-1 flex-wrap">
-            <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          {/* "Today's Task" and the Reviewed chip always share one line. */}
+          <div className="flex items-center justify-between gap-1">
+            <p className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               <ListChecks size={11} /> Today&apos;s Task
             </p>
-            <p>
-              {isReviewed && (
-                <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-transparent px-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 shadow-2xs">
-                  <ClipboardCheck size={11} className="text-indigo-600 dark:text-indigo-400" /> Reviewed
-                </span>
-              )}
-            </p>
+            {isReviewed && <ReviewedChip card={card} />}
           </div>
           <ul className="space-y-0.5 pt-1.5">
             {card.todayTasks.slice(0, 3).map((task, i) => {
@@ -148,9 +143,7 @@ function SubmittedCard({ card, selectedDateStr }: { card: MemberSubmissionCard; 
       {card.todayTasks.length === 0 && (
         <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between">
           {isReviewed ? (
-            <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-transparent px-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 shadow-2xs">
-              <ClipboardCheck size={11} className="text-indigo-600 dark:text-indigo-400" /> Reviewed
-            </span>
+            <ReviewedChip card={card} />
           ) : (
             <span />
           )}
@@ -160,6 +153,32 @@ function SubmittedCard({ card, selectedDateStr }: { card: MemberSubmissionCard; 
         </div>
       )}
     </Link>
+  );
+}
+
+// ── Reviewed chip ─────────────────────────────────────────────────────────────
+
+/**
+ * "Reviewed by RM" (the reporting manager's name in the tooltip) — or "Self reviewed" when the member
+ * reviewed their own DSM. Short, so it stays on the "Today's Task" line.
+ */
+function ReviewedChip({ card }: { card: MemberSubmissionCard }) {
+  const self = !!card.reviewedBy?.self;
+  const reviewer = card.reviewedBy ? displayNameOf(card.reviewedBy) : null;
+  const label = self ? "Self reviewed" : "Reviewed by RM";
+  return (
+    <span
+      title={self ? label : reviewer ? `Reviewed by ${reviewer}` : label}
+      className={cn(
+        "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border bg-transparent px-2 text-xs font-semibold shadow-2xs",
+        self
+          ? "border-amber-500/50 text-amber-600 dark:text-amber-400"
+          : "border-indigo-500/50 text-indigo-600 dark:text-indigo-400"
+      )}
+    >
+      <ClipboardCheck size={11} className="shrink-0" />
+      <span>{label}</span>
+    </span>
   );
 }
 

@@ -19,6 +19,8 @@ export type MemberSubmissionCard = {
   entryId: string | null;
   status: "SUBMITTED" | "PENDING_REVIEW" | "REVIEWED" | "DRAFT" | "MISSED" | null;
   submittedAt: Date | null;
+  /** Who reviewed it (when REVIEWED); `self` when the member reviewed their own DSM. */
+  reviewedBy: { name: string | null; email: string; self: boolean } | null;
   todayTasks: { text: string; priority: string | null; managerPriority: string | null }[];
   blockerCount: number;
   supportCount: number;
@@ -580,6 +582,7 @@ export async function getTeamDsmGroups(date?: Date): Promise<TeamGroup[]> {
           tasks: { where: { kind: "TODAY" }, orderBy: { order: "asc" } },
           blockers: true,
           supportNeeds: true,
+          reviewedBy: { select: { id: true, name: true, email: true } },
         },
       })
       : [];
@@ -597,6 +600,7 @@ export async function getTeamDsmGroups(date?: Date): Promise<TeamGroup[]> {
           tasks: { text: string; priority: string | null; managerPriority: string | null }[];
           blockers: unknown[];
           supportNeeds: unknown[];
+          reviewedBy: { id: string; name: string | null; email: string } | null;
         } | undefined;
 
         const isSubmitted =
@@ -613,6 +617,10 @@ export async function getTeamDsmGroups(date?: Date): Promise<TeamGroup[]> {
           entryId: entry?.id ?? null,
           status: (entry?.status as MemberSubmissionCard["status"]) ?? null,
           submittedAt: entry?.submittedAt ?? null,
+          reviewedBy:
+            entry?.status === "REVIEWED" && entry.reviewedBy
+              ? { name: entry.reviewedBy.name, email: entry.reviewedBy.email, self: entry.reviewedBy.id === m.user.id }
+              : null,
           todayTasks: isSubmitted ? entry!.tasks.map((t) => ({ text: t.text, priority: t.priority, managerPriority: t.managerPriority })) : [],
           blockerCount: isSubmitted ? (entry!.blockers as unknown[]).length : 0,
           supportCount: isSubmitted ? (entry!.supportNeeds as unknown[]).length : 0,

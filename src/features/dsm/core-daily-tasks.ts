@@ -10,7 +10,7 @@ export const CORE_DAILY_TASKS_PROJECT_CODE = "EEDP-4"; // EED Core
 export const CORE_DAILY_TASKS_LIST_NAME = "EED Meetings & Core Things";
 
 /** Display order on the panel, by task title. Tasks not listed here follow, sorted by code. */
-export const CORE_DAILY_TASKS_ORDER = ["DSMA", "DSMB", "DSM", "Internal Meetings"];
+export const CORE_DAILY_TASKS_ORDER = ["DSMB", "DSM", "DSMA", "Short Tasks", "Internal Meetings"];
 
 export function sortCoreDailyTasks<T extends { title: string; code: string }>(tasks: T[]): T[] {
   const rank = (t: T) => {
@@ -36,8 +36,8 @@ export const CORE_DAILY_TASKS_CLOSED_STATUSES = ["Closed", "Completed", "Done"];
 // "DSM", "DSMA"), must have it ticked before it can be closed, and starts fresh every day —
 // reopened, ticks cleared (personal-dsmb.ts).
 
-/** The personal routines, in the order of the day (same as CORE_DAILY_TASKS_ORDER): DSMA, DSMB, DSM. */
-export const PERSONAL_ROUTINE_KINDS = ["DSMA", "DSMB", "DSM"] as const;
+/** The personal routines, in the order of the day (same as CORE_DAILY_TASKS_ORDER): DSMB, DSM, DSMA. */
+export const PERSONAL_ROUTINE_KINDS = ["DSMB", "DSM", "DSMA"] as const;
 export type PersonalRoutineKind = (typeof PERSONAL_ROUTINE_KINDS)[number];
 
 /** Routines that need notes to close (what came out of the DSM with the RM) — saved as a task remark. */
@@ -85,6 +85,31 @@ export function sharedRoutineKind(task: { title?: string | null; taskListName?: 
 /** A shared routine task itself (it never closes on its own when everyone's personal one is done). */
 export function isSharedRoutineTask(task: { title?: string | null; taskListName?: string | null }): boolean {
   return sharedRoutineKind(task) !== null;
+}
+
+// ── Short tasks ──────────────────────────────────────────────────────────────
+// One-off tasks a person (or a manager, for them) adds from the DSM panel's "Short Tasks" block,
+// above Internal Meetings. Each is a subtask, owned by that person, of the "Short Tasks" task in the
+// core list (created on first use — short-tasks.ts). Not recurring: Done closes it for good.
+
+/** Title of the core-list task the short tasks sit under. */
+export const SHORT_TASKS_TITLE = "Short Tasks";
+export const SHORT_TASK_MAX_LENGTH = 200;
+
+/** The "Short Tasks" task itself (in the core list). */
+export function isShortTasksParent(task: { title?: string | null; taskListName?: string | null }): boolean {
+  return (
+    task.taskListName === CORE_DAILY_TASKS_LIST_NAME &&
+    (task.title ?? "").trim().toLowerCase() === SHORT_TASKS_TITLE.toLowerCase()
+  );
+}
+
+/**
+ * A core-list task that holds everyone's own copies — the shared DSMB / DSM / DSMA and "Short Tasks".
+ * It never closes on its own when all its subtasks are done.
+ */
+export function isCoreContainerTask(task: { title?: string | null; taskListName?: string | null }): boolean {
+  return isSharedRoutineTask(task) || isShortTasksParent(task);
 }
 
 // DSMB-named helpers, kept for existing callers.

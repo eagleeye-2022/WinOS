@@ -21,6 +21,7 @@ import { toast } from "@/components/shared/toast";
 import { useConfirm } from "@/components/shared/confirm-dialog";
 import { useRouter } from "next/navigation";
 import { parkNewTask, updateParkedTask, removeParkedTask, moveParkedTaskToToday } from "../actions/parking-lot";
+import { nextFreePriority } from "../next-priority";
 import type { EntryWithDetails, TeamMember, ParkedTask, RecurringTaskItem } from "../queries";
 import { RecurringTasksManager } from "./recurring-tasks-manager";
 import { DsmRecurrencePicker } from "./dsm-recurrence-picker";
@@ -1259,6 +1260,7 @@ function ParkingLotRows({
   onChange,
   onMoveToToday,
   onProjectsChange,
+  todayPriorities,
 }: {
   items: ParkedTaskItem[];
   cascadingProjects: CascadingProjectOption[];
@@ -1266,6 +1268,8 @@ function ParkingLotRows({
   onChange: Dispatch<SetStateAction<ParkedTaskItem[]>>;
   onMoveToToday: (item: ParkedTaskItem) => void;
   onProjectsChange: ProjectsUpdater;
+  /** Priorities already used on today's list, so "To Today" picks the next free one. */
+  todayPriorities: ReadonlyArray<string | null | undefined>;
 }) {
   const [, startTransition] = useTransition();
   const [movingId, setMovingId] = useState<string | null>(null);
@@ -1371,7 +1375,8 @@ function ParkingLotRows({
   };
 
   const moveToToday = (i: number) => {
-    const item = items[i];
+    // Joins today's list with the next free priority (P1, P2, P3 taken → P4).
+    const item = { ...items[i], priority: nextFreePriority(todayPriorities) };
     if (!item.persisted) {
       onChange(items.filter((_, j) => j !== i));
       onMoveToToday(item);
@@ -1379,7 +1384,7 @@ function ParkingLotRows({
     }
     setMovingId(item.id);
     startTransition(async () => {
-      const res = await moveParkedTaskToToday(item.id);
+      const res = await moveParkedTaskToToday(item.id, { priority: item.priority });
       setMovingId(null);
       if (res.success) {
         onChange(items.filter((_, j) => j !== i));
@@ -2239,6 +2244,7 @@ export function SubmitDsmForm({
             projectsLoading={projectsLoading}
             onChange={setParkedTasks}
             onProjectsChange={setCascadingProjects}
+            todayPriorities={tasks.map((t) => t.priority)}
             onMoveToToday={(item) => {
               setTasks((prev) => [
                 ...prev,
