@@ -8,6 +8,7 @@ import { compOffCredit, compOffExpiry } from "@/features/leave/leave-rules";
 import { reverseGeocode } from "@/lib/reverse-geocode";
 import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
 import { findOpenSession } from "../open-session";
+import { getOwedPreviousReportDate } from "@/features/dsr/previous-report";
 import { ROUTES } from "@/constants/routes";
 import { canManageUser, isSelfAction } from "../team-scope";
 import { pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
@@ -177,6 +178,20 @@ export async function checkInAction(payload?: {
     }
   }
 
+  // The day's first check-in needs the previous working day's report submitted (resuming after a
+  // check-out doesn't ask again). The pop-up sends them to that report; then they check in.
+  if (!existing?.checkInTime) {
+    const owed = await owedReportDate(user.id, todayKey);
+    if (owed) {
+      return {
+        success: false as const,
+        message: REPORT_REQUIRED_MESSAGE,
+        code: "REPORT_NOT_SUBMITTED" as const,
+        reportHref: reportHrefFor(user.role, owed),
+      };
+    }
+  }
+
   // Resuming the day keeps the first check-in's location, so no lookup is needed then — except a
   // first check-in saved before place names existed (coordinates only), which gets one now.
   const keepExisting = Boolean(existing?.checkInLocationName) && !COORDS_ONLY.test(existing!.checkInLocationName!);
@@ -270,23 +285,37 @@ export interface MyCheckInStatus {
   liveSince: string | null;
   /** A day the person is expected to check in: not a weekend, holiday or full-day approved leave. */
   isWorkday: boolean;
-  /** Today's end-of-day report is submitted — required before checking out. */
+  /**
+   * No previous-working-day report is owed — required before the day's first check-in. Always true
+   * once they've checked in today.
+   */
   reportSubmitted: boolean;
-  /** Where they submit it (managers have their own report page). */
+  /** The owed report's page (managers have their own report page), opened on that day. */
   reportHref: string;
 }
 
-/** A report counts as submitted once it's past draft (submitted, pending review, reviewed). */
-async function isReportSubmitted(userId: string, day: Date): Promise<boolean> {
-  const dsr = await db.dsrEntry.findUnique({
-    where: { userId_date: { userId, date: day } },
-    select: { status: true },
-  });
-  return Boolean(dsr && dsr.status !== "DRAFT" && dsr.status !== "MISSED");
+/**
+ * The previous working day's report date still owed before checking in on `todayKey`, or null
+ * (previous-report.ts: last day with a submitted DSM, not a full-day leave or absent mark). A lookup
+ * error lets the check-in through rather than locking the person out.
+ */
+async function owedReportDate(userId: string, todayKey: string): Promise<string | null> {
+  try {
+    return await getOwedPreviousReportDate(userId, todayKey);
+  } catch (err) {
+    console.error("[check-in] owed-report lookup failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
-/** Shown when someone tries to check out before submitting today's report. */
-const REPORT_REQUIRED_MESSAGE = "You haven't submitted your report for the day you checked in. Submit it before checking out.";
+function reportHrefFor(role: string, dateKey: string | null): string {
+  const base = role === "MANAGER" ? "/report/my" : "/report";
+  return dateKey ? `${base}?date=${dateKey}` : base;
+}
+
+/** Shown when someone checks in before submitting the previous working day's report. */
+const REPORT_REQUIRED_MESSAGE =
+  "You haven't submitted your report for your previous working day. Submit the report, then check in again.";
 
 /** The signed-in user's check-in state today; null when signed out. Read-only. */
 export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null> {
@@ -311,9 +340,8 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
 
   // Still checked in from yesterday (past midnight): show that session so they can check out.
   const att = session?.carriedOver ? session.record : todayAtt;
-  const reportDay = session?.carriedOver ? session.date : today;
-  const reportSubmitted = await isReportSubmitted(user.id, reportDay);
-  const baseReportHref = user.role === "MANAGER" ? "/report/my" : "/report";
+  // Only the day's first check-in is held back by an owed report.
+  const owed = att?.checkInTime || todayAtt?.checkInTime ? null : await owedReportDate(user.id, todayKey);
 
   const isLive = Boolean(att?.isLive);
   return {
@@ -325,9 +353,8 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
     bankedMinutes: att?.workedMinutes ?? 0,
     liveSince: isLive && att?.liveSince ? att.liveSince.toISOString() : null,
     isWorkday: !isWeekendKey(todayKey, user.saturdaysOff) && !holiday && !fullDayLeave,
-    reportSubmitted,
-    // Yesterday's session needs yesterday's report (the page allows it while that report is owed).
-    reportHref: session?.carriedOver ? `${baseReportHref}?date=${session.dateKey}` : baseReportHref,
+    reportSubmitted: !owed,
+    reportHref: reportHrefFor(user.role, owed),
   };
 }
 
@@ -362,10 +389,7 @@ export async function checkOutAction(payload?: {
   const { record: existing, date: day } = session;
   if (!existing.checkInTime) return fail("You are not checked in today.");
 
-  // That day's end-of-day report must be submitted before checking out.
-  if (!(await isReportSubmitted(user.id, day))) {
-    return { success: false as const, message: REPORT_REQUIRED_MESSAGE, code: "REPORT_NOT_SUBMITTED" as const };
-  }
+  // No report check here: the report is asked for at the next day's first check-in instead.
 
   const sessionMinutes = existing.liveSince
     ? Math.max(0, Math.floor((now.getTime() - existing.liveSince.getTime()) / 60_000))

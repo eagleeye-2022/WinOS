@@ -111,7 +111,7 @@ export function DsmbStatusView({
         <div>
           <h1 className="text-base font-bold text-foreground">{kind} Status</h1>
           <p className="text-xs text-muted-foreground">
-            Each person&apos;s daily {kind}: they tick its SOP checklist and close it. It opens again every morning.
+            Each person&apos;s daily {kind}: they tick its SOP checklist and mark it as done. It opens again every morning.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -241,7 +241,7 @@ export function DsmbStatusView({
                             {r.closedAt && <span className="font-normal">· {istTime(r.closedAt)}</span>}
                           </span>
                           {r.forced && (
-                            <span className="ml-1.5 text-[10px] font-semibold text-warning" title="Closed by a manager without the SOP done">
+                            <span className="ml-1.5 text-[10px] font-semibold text-warning" title="Marked done by a manager without the SOP done">
                               forced
                             </span>
                           )}

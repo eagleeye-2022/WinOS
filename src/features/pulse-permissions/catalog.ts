@@ -39,13 +39,14 @@ export const PULSE_LEVEL_LABEL: Record<PulseLevel, string> = {
   ALL: "All",
 };
 
-export type PulseSectionKey = "attendance" | "leave" | "people" | "reports";
+export type PulseSectionKey = "attendance" | "leave" | "people" | "reports" | "payroll";
 
 export const PULSE_SECTIONS: { key: PulseSectionKey; label: string }[] = [
   { key: "attendance", label: "Attendance" },
   { key: "leave", label: "Leave" },
   { key: "people", label: "People & Profiles" },
   { key: "reports", label: "Reports" },
+  { key: "payroll", label: "Payroll" },
 ];
 
 export interface PulsePermissionRow {
@@ -83,6 +84,10 @@ export const PULSE_PERMISSIONS = [
 
   // Reports
   { key: "reports.team", section: "reports", label: "Team reports & payroll", hint: "Team Shift Summary, Team Payroll Data, Team Leave for Payroll", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "TEAM" } },
+
+  // Payroll (salaries are sensitive: only admins by default — switch managers on here)
+  { key: "payroll.view", section: "payroll", label: "View payroll", hint: "Team Payroll and a member's payroll, incl. salary and net pay. Everyone always sees their own (My Payroll)", levels: ["OWN", "TEAM", "ALL"], defaults: { MEMBER: "OWN", RM1: "OWN", RM2: "OWN" } },
+  { key: "payroll.salary", section: "payroll", label: "Set salaries", hint: "Set someone's monthly gross on Team Payroll (never their own unless Admin)", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
 ] as const satisfies readonly PulsePermissionRow[];
 
 export type PulsePermissionKey = (typeof PULSE_PERMISSIONS)[number]["key"];

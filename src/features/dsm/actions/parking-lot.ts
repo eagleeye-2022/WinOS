@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { toUtcDate } from "../utils";
 import { syncDueDateFromDsm } from "../due-date-sync";
+import { nextFreePriority } from "../next-priority";
 
 export type ParkedTaskResult = {
   success: boolean;
@@ -155,10 +156,17 @@ export async function removeParkedTask(taskId: string): Promise<{ success: boole
   return { success: true };
 }
 
-/** Moves a parked task onto today's "What Will You Do Today?" list, and optionally records it as completed in today's DSR. */
+/**
+ * Moves a parked task onto today's "What Will You Do Today?" list, and optionally records it as completed in today's DSR.
+ * It gets the next free priority (P1, P2, P3 taken → P4): `options.priority` when the caller worked it out from the
+ * on-screen list (the member's unsaved DSM form), else from today's saved tasks.
+ * `options.managerPriority` (a manager on the member's DSM page): instead fills the manager's Priority column with the
+ * next free one there (P1, P2 set by the manager → P3) and leaves the task's own priority untouched. Pass the level
+ * the page worked out from the Priority column it shows ("P3"), or `true` to work it out from the saved tasks.
+ */
 export async function moveParkedTaskToToday(
   taskId: string,
-  options?: { markCompletedInDsr?: boolean }
+  options?: { markCompletedInDsr?: boolean; priority?: string; managerPriority?: boolean | string }
 ): Promise<ParkedTaskResult> {
   const session = await auth();
   if (!session?.user?.id) return { success: false, message: "Unauthorized" };
@@ -169,7 +177,27 @@ export async function moveParkedTaskToToday(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
   const entry = await ensureTodayEntry(owned.entry.userId);
-  const todayCount = await d.standupTask.count({ where: { entryId: entry.id, kind: "TODAY" } });
+  const todayTasks: { priority: string | null; managerPriority: string | null }[] = await d.standupTask.findMany({
+    where: { entryId: entry.id, kind: "TODAY" },
+    select: { priority: true, managerPriority: true },
+  });
+  // Manager rights are read from the User row (not the session) so a stale token can't silently skip this.
+  const caller = options?.managerPriority
+    ? await d.user.findUnique({ where: { id: session.user.id }, select: { role: true } })
+    : null;
+  const takenByManager = todayTasks.map((t) => t.managerPriority);
+  const requested =
+    typeof options?.managerPriority === "string" ? options.managerPriority.trim().toUpperCase() : "";
+  const managerPriority =
+    caller?.role === "MANAGER"
+      ? /^P[1-9]\d*$/.test(requested) && !takenByManager.includes(requested)
+        ? requested
+        : nextFreePriority(takenByManager)
+      : undefined;
+  // A manager's move fills only their Priority column; the task's own (member) priority is left as it was.
+  const priority = managerPriority
+    ? owned.priority
+    : options?.priority?.trim() || nextFreePriority(todayTasks.map((t) => t.priority));
 
   const task = await d.standupTask.update({
     where: { id: taskId },
@@ -177,7 +205,9 @@ export async function moveParkedTaskToToday(
       entryId: entry.id,
       kind: "TODAY",
       isParked: false,
-      order: todayCount,
+      order: todayTasks.length,
+      priority,
+      ...(managerPriority ? { managerPriority } : {}),
     },
     select: { id: true, text: true, priority: true, projectTaskId: true, dueDate: true },
   });

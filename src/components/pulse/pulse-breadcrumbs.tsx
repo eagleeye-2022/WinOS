@@ -61,6 +61,9 @@ function routeCrumbs(pathname: string): PulseCrumb[] {
   if (p === "/pulse/my/attendance" || p.startsWith("/pulse/my/attendance/"))
     return [PULSE, { label: "My Attendance", href: ROUTES.pulseAttendance }];
   if (p === "/pulse/my/leaves" || p.startsWith("/pulse/my/leaves/")) return [PULSE, { label: "My Leaves", href: ROUTES.pulseLeave }];
+  if (p === ROUTES.pulsePayroll) return [PULSE, { label: "My Payroll", href: ROUTES.pulsePayroll }];
+  if (p === ROUTES.pulseTeamPayroll || p.startsWith(`${ROUTES.pulseTeamPayroll}/`))
+    return [PULSE, { label: "Team Payroll", href: ROUTES.pulseTeamPayroll }];
   // Team pages (/pulse/team/…). One team member's page adds their name and tab.
   if (p === "/pulse/team/attendance" || p.startsWith("/pulse/team/attendance/")) return [PULSE, TEAM_ATTENDANCE];
   if (/^\/pulse\/team\/leaves\/employee\/[^/]+$/.test(p))

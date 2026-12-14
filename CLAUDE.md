@@ -206,7 +206,11 @@ or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothi
 first DSM submit (`owedReport` → pop-up linking `/report?date=…`; submitting it late redirects back to the DSM). The report page
 itself opens that owed day by default (`resolveSelfReportDate`: `?date=` any non-future day, from the Today /
 Yesterday / date buttons; else the owed day; else the open day), and a timer that *started* then logs its time to that day
-(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
+(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). **Check-in gate:** the day's first check-in
+is refused while that report is owed (`checkInAction` → `code: "REPORT_NOT_SUBMITTED"` + `reportHref`; resuming after a
+check-out isn't asked again). Every Check-in button goes through `useCheckInReportGate` (`check-in-report-gate.tsx`):
+a pop-up with only "Submit report" (no later / close) opening `/report?date=<owed day>`; after submitting, `saveDsr`
+redirects with `?checkin=1` and the top-bar `CheckInChip` opens Check-in. Check-out no longer needs the report.
 
 **Sandwich leave policy** (`src/features/leave/sandwich.ts` pure rules, `sandwich-server.ts` DB side; tests
 `leave-sandwich.test.ts`): applies to **every** leave type (the per-type `sandwich*` LeaveType columns and wizard
@@ -229,11 +233,32 @@ No notifications. Applies to managers and members. **Not stored** — derived fr
 `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
 regularization with an earlier check-in removes it.
 
+**Payroll** (`src/features/payroll/`; pure rules `payroll.ts`, tests `payroll.test.ts`): Pulse → **My Payroll**
+(`/pulse/my/payroll`) and **Team Payroll** (`/pulse/team/payroll`, a member at `/pulse/team/payroll/[userId]`), month via
+`?month=YYYY-MM`. Each day of the month (1st → last) is classified from the attendance engine's `resolveDay`, so payroll
+always matches attendance: Sundays, the person's own off Saturdays (`User.saturdaysOff`), mandatory holidays and paid leave
+are paid; approved LOP leave, absences (no check-in and no leave, manager's absent mark, unregularized missing check-out) and
+sandwiched off days on LOP leave are LOP; leave pending approval / today / days ahead are paid until settled (running month =
+projection); days before joining are unpaid. Late check-ins never deduct. Net = gross × paid days ÷ calendar days. Salary is
+the `EmployeeSalary` table (history, `effectiveFrom` = 1st of a month; the loader degrades to day counts if the table is
+missing). Permissions: Pulse matrix → Payroll (`payroll.view` Self/Team/All, `payroll.salary`), admins only by default.
+Screens: month-at-a-glance strip → payroll calendar (`payroll-month-calendar.tsx`; Team Payroll has a people × days grid,
+`team-payroll-grid.tsx`, whose cells link to `/pulse/team/payroll/[userId]?month=…&day=…`) → report tables with CSV. A day
+(`?day=`) opens the attendance drawer via `payroll-day-actions.tsx`: regularize / apply leave / comp-off (own), edit times /
+mark absent / regularize on behalf (member, per the attendance permissions); afterwards `router.refresh()` recalculates.
+
 **Personal DSMB / DSM / DSMA** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts` —
 `PERSONAL_ROUTINE_KINDS`, `personalRoutineKind`, `sharedRoutineKind`; the older DSMB-named helpers remain as aliases): every active
 non-CLIENT user gets their own "DSMB · <name>", "DSM · <name>" and "DSMA · <name>" subtask under EED Core's shared
 "DSMB" / "DSM" / "DSMA" task (list "EED Meetings & Core Things"; a kind whose shared task is missing is off), all
-shown as blocks at the top of the DSM panel in the order DSMA → DSMB → DSM, then Internal Meetings (`CORE_DAILY_TASKS_ORDER`). Everything below applies to each kind, with the SOP named like the kind.
+shown as blocks at the top of the DSM panel in the order DSMB → DSM → DSMA, then Internal Meetings (`CORE_DAILY_TASKS_ORDER`).
+The owner can add their own steps to each; a manager on the member's DSM page (`/dsm/member/[userId]`) can add / remove
+steps on that member's routines too (can't tick or close them). Below the routines, above Internal Meetings, a
+**Short Tasks** block (`short-tasks-block.tsx`, `short-tasks.ts`, `actions/short-task-actions.ts`): one-off, non-recurring
+tasks the person (or a manager, from the member's page) adds; each is a subtask owned by them under a "Short Tasks" task in
+the core list (created on first use), timed like any task. Its checkbox closes it (shown ticked / struck through until the IST day ends — the query keeps the
+person's short tasks updated today — then gone); unticking reopens it. "Short Tasks" and the shared routines
+never auto-close (`isCoreContainerTask`). Everything below is about the routines (each kind, with the SOP named like the kind).
 Created on their first DSM load / check-in (or by a manager's "Set up" on `/dsm/dsmb`, `?kind=DSM|DSMA` to switch). The library
 SOP named "DSMB" is attached to every one automatically (on each ensure, and to all at once when that SOP is
 created / renamed — `attachDsmbSopToAll`); nobody picks it. Unlike the shared

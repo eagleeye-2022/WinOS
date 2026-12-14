@@ -291,7 +291,14 @@ async function ensureOne(kind: PersonalRoutineKind, actor: Actor): Promise<strin
   const shared = await findSharedRoutine(kind);
   if (!shared) return null;
 
-  let taskId: string | undefined = (await personalRows(kind, shared, [actor.id]))[0]?.id;
+  const existing = (await personalRows(kind, shared, [actor.id]))[0];
+  let taskId: string | undefined = existing?.id;
+  // Renamed since it was created ("DSM · old name"): bring the title in line with the current name.
+  const title = personalRoutineTitle(kind, actor.name);
+  if (existing && existing.title !== title) {
+    await d.projectTask.update({ where: { id: existing.id }, data: { title, owner: actor.name } });
+    await d.projectSubtask.updateMany({ where: { id: existing.id }, data: { title, ownerName: actor.name } }).catch(() => {});
+  }
   if (!taskId) {
     const createdId = await createPersonalRoutine(kind, shared, actor);
     // Two loads at once can both create one — keep the oldest, drop ours if it lost.

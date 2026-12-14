@@ -33,7 +33,9 @@ const counted = (items: Item[]) => items.filter((i) => !i.isRemovedFromSop);
  * its SOP checklist (collapsible) to tick right here, their own extra steps, and Close — only once
  * every item is ticked. Each person has their own task with its own copy of the SOP, so ticks never
  * show on anyone else's.
- * `memberView` (a manager on a member's page): read-only, with the member's effort instead of a timer.
+ * `memberView` (a manager on a member's page): can't tick or close, shows the member's effort instead
+ * of a timer, but can add steps to the member's checklist (and remove added ones) — the server lets
+ * managers manage any task's checklist.
  */
 export function DsmbBlock({
   task,
@@ -136,7 +138,7 @@ export function DsmbBlock({
 
   const markClosed = () => {
     setClosed(true);
-    toast.success(`${kind} closed for today. It opens again tomorrow.`);
+    toast.success(`${kind} done for today. It opens again tomorrow.`);
     router.refresh();
   };
 
@@ -254,10 +256,12 @@ export function DsmbBlock({
                             needs proof
                           </Link>
                         )}
-                        {!item.sourceItemId && <span className="ml-1 text-[10px] text-muted-foreground">(your step)</span>}
+                        {!item.sourceItemId && (
+                          <span className="ml-1 text-[10px] text-muted-foreground">{readOnly ? "(added step)" : "(your step)"}</span>
+                        )}
                       </span>
-                      {/* Their own extra steps can be removed; the SOP's steps can't. */}
-                      {!readOnly && !closed && !item.sourceItemId && (
+                      {/* Added steps (by the member or a manager) can be removed; the SOP's steps can't. */}
+                      {!closed && !item.sourceItemId && (
                         <button
                           type="button"
                           onClick={() => removeStep(item)}
@@ -275,7 +279,7 @@ export function DsmbBlock({
             ))
           )}
 
-          {!readOnly && !closed && checklists && checklists.length > 0 && (
+          {!closed && checklists && checklists.length > 0 && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -286,14 +290,14 @@ export function DsmbBlock({
               <input
                 value={newStep}
                 onChange={(e) => setNewStep(e.target.value)}
-                placeholder="Add your own step…"
+                placeholder={readOnly ? "Add a step for this member…" : "Add your own step…"}
                 maxLength={500}
                 className="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-primary"
               />
               <button
                 type="submit"
                 disabled={!newStep.trim() || adding}
-                title={`Add this step to your ${kind} checklist (only yours)`}
+                title={readOnly ? `Add this step to the member's ${kind} checklist (only theirs)` : `Add this step to your ${kind} checklist (only yours)`}
                 className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-semibold text-foreground hover:bg-accent disabled:opacity-50"
               >
                 {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Add
@@ -315,13 +319,13 @@ export function DsmbBlock({
                 disabled={!allDone || closing}
                 title={
                   !allDone
-                    ? `Tick every item to close your ${kind}`
+                    ? `Tick every item to mark your ${kind} as done`
                     : needsNotes
-                      ? `Add your ${kind} notes and close it`
-                      : `Close today's ${kind}`
+                      ? `Add your ${kind} notes and mark it as done`
+                      : `Mark today's ${kind} as done`
                 }
                 className="inline-flex h-8 w-52 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
-                // Fixed width (w-52 fits "Close DSMA · 10/10 done"), so it doesn't resize as steps get ticked.
+                // Fixed width (w-52 fits "Mark DSMA Done · 10/10"), so it doesn't resize as steps get ticked.
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
               >
                 {closing ? (
@@ -331,7 +335,7 @@ export function DsmbBlock({
                 ) : (
                   <Lock size={13} />
                 )}
-                {allDone ? `Close ${kind}` : `Close ${kind} · ${done}/${total || 0} done`}
+                {allDone ? `Mark ${kind} Done` : `Mark ${kind} Done · ${done}/${total || 0}`}
               </button>
             ))}
         </div>

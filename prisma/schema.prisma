@@ -135,6 +135,29 @@ model User {
   ledgerDocuments         LedgerTaskDocument[] @relation("LedgerDocumentUploader")
   recurringStandupTasks   RecurringStandupTask[] @relation("UserRecurringStandupTasks")
   createdRecurringTasks   RecurringStandupTask[] @relation("CreatedRecurringStandupTasks")
+  // Pulse payroll
+  salaries                EmployeeSalary[]     @relation("UserSalaries")
+  salariesSet             EmployeeSalary[]     @relation("SalariesSetBy")
+}
+
+/// Pulse payroll: a person's monthly gross salary from a month onwards (Team Payroll → Set salary).
+/// The row in force for a month is the latest one with effectiveFrom <= the 1st of that month, so a
+/// raise keeps the old months' pay as it was. One row per person per month.
+model EmployeeSalary {
+  id            String   @id @default(cuid())
+  userId        String
+  /// Monthly gross in whole rupees.
+  monthlyGross  Int
+  /// The 1st of the month it applies from (UTC midnight).
+  effectiveFrom DateTime
+  note          String?
+  setById       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation("UserSalaries", fields: [userId], references: [id], onDelete: Cascade)
+  setBy         User?    @relation("SalariesSetBy", fields: [setById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, effectiveFrom])
 }
 
 model Account {

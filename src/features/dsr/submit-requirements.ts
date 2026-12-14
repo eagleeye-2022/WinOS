@@ -22,7 +22,7 @@ export async function getReportSubmitBlockers(
   const d = db as any;
   const day = new Date(`${dateStr}T00:00:00.000Z`);
 
-  // Daily routines (DSMA, DSMB, DSM) must be ticked off — for today's report only: their ticks
+  // Daily routines (DSMB, DSM, DSMA) must be ticked off — for today's report only: their ticks
   // reset every morning, so a previous day's (late / owed) report can't be held to them.
   const isToday = dateStr === istDateKey();
 

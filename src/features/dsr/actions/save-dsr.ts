@@ -8,6 +8,7 @@ import { getDayEffort } from "@/features/dsm/queries";
 import { getReportSubmitBlockers } from "../submit-requirements";
 import { postToCliq, getAppBaseUrl } from "@/lib/zoho-cliq";
 import { findOpenSession } from "@/features/attendance/open-session";
+import { istDateKey } from "@/features/attendance/utils";
 import {
   buildCliqReportMessage,
   getAllowedRecordingHosts,
@@ -355,13 +356,18 @@ export async function saveDsr(
     // Submitting the report for the day of the person's running check-in session (today's, or
     // yesterday's when still checked in past midnight) → the top bar opens Check-out (see
     // CheckInChip). Not for a report for a day with no open session.
+    // A previous day's report sent while not checked in (the check-in "submit your report" pop-up
+    // sent them here) → the top bar opens Check-in, which the report was holding back.
     let offerCheckout = false;
+    let offerCheckin = false;
     try {
-      offerCheckout = (await findOpenSession(user.id))?.dateKey === dateStr;
+      const open = await findOpenSession(user.id);
+      offerCheckout = open?.dateKey === dateStr;
+      offerCheckin = !open && dateStr < istDateKey();
     } catch (err) {
       console.error("[saveDsr] Couldn't look up the open check-in session:", err);
     }
-    const checkoutParam = offerCheckout ? "checkout=1" : "";
+    const checkoutParam = offerCheckout ? "checkout=1" : offerCheckin ? "checkin=1" : "";
     // A previous day's report sent after its cut-off (via the DSM "submit your report first"
     // pop-up) goes back to the DSM, which can be submitted now.
     const openDateStr = getOpenReportDateStr(new Date(), getReportCutoff(), getReportCutoffDayOffset());

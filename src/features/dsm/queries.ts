@@ -12,11 +12,14 @@ import {
   CORE_DAILY_TASKS_PROJECT_CODE,
   PERSONAL_ROUTINE_KINDS,
   isPersonalRoutineTitle,
+  isShortTasksParent,
   personalRoutineKind,
+  personalRoutineTitle,
   sharedRoutineKind,
   sortCoreDailyTasks,
 } from "./core-daily-tasks";
-import { ensurePersonalRoutines } from "./personal-dsmb";
+import { ensurePersonalRoutines, istDayStart } from "./personal-dsmb";
+import { findShortTasksParents } from "./short-tasks";
 import { matchesDsmRecurrence, parseRule } from "./recurring-utils";
 import {
   LEARNING_PROJECT_CATEGORY,
@@ -425,6 +428,12 @@ export type YesterdayTaskItem = {
   effortTo: string | null;
   /** Due date of the task (or its linked project task). */
   dueDate: Date | string | null;
+  /** Project of the linked task (or the DSM row's own project); null when none. */
+  projectName?: string | null;
+  /** Title of the linked project task. */
+  taskTitle?: string | null;
+  /** Notes written on the linked task's effort logs that day. */
+  notes?: string[];
 };
 
 /** A task the member logged time on that day that wasn't one of the day's DSM tasks (e.g. WhyFi School). */
@@ -526,11 +535,13 @@ export async function getYesterdaySummary(): Promise<YesterdaySummary> {
           text: true,
           isCompleted: true,
           priority: true,
+          managerPriority: true,
           projectTaskId: true,
           projectId: true,
           recurringTaskId: true,
           dueDate: true,
-          projectTask: { select: { code: true, projectId: true, dueDate: true } },
+          project: { select: { name: true } },
+          projectTask: { select: { code: true, title: true, projectId: true, dueDate: true, project: { select: { name: true } } } },
         },
       },
     },
@@ -564,16 +575,28 @@ export async function getYesterdaySummary(): Promise<YesterdaySummary> {
         text: string;
         isCompleted: boolean;
         priority: string | null;
+        managerPriority: string | null;
         projectTaskId: string | null;
         projectId: string | null;
         recurringTaskId: string | null;
         dueDate: Date | null;
-        projectTask: { code: string; projectId: string | null; dueDate?: string | null } | null;
+        project: { name: string } | null;
+        projectTask: {
+          code: string;
+          title: string | null;
+          projectId: string | null;
+          dueDate?: string | null;
+          project: { name: string } | null;
+        } | null;
       }) => ({
         id: t.id,
         text: t.text,
         isCompleted: isYesterdayTaskDone(t, dsrDone),
-        priority: t.priority || null,
+        // As on the manager's table: their priority when they set one, else the member's.
+        priority: t.managerPriority || t.priority || null,
+        projectName: t.projectTask?.project?.name ?? t.project?.name ?? null,
+        taskTitle: t.projectTask?.title ?? null,
+        notes: t.projectTaskId ? effort[t.projectTaskId]?.notes ?? [] : [],
         projectTaskId: t.projectTaskId,
         projectId: t.projectId,
         recurringTaskId: t.recurringTaskId,
@@ -790,6 +813,8 @@ export type CoreDailyTask = {
   createdAt: Date;
   project: { name: string; code: string | null } | null;
   owners: { user: { id: string; name: string | null; email: string; image: string | null } }[];
+  /** One of the person's short tasks (under "Short Tasks" — shown in that block, with Done). */
+  isShortTask?: boolean;
 };
 
 /**
@@ -827,17 +852,24 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
   // (personal-dsmb.ts). A manager looking at a member's page only reads theirs.
   if (!viewingOther) await ensurePersonalRoutines(userId);
 
+  // "Short Tasks" (looked up on their own: someone who isn't on EED Core only gets the tasks they own).
+  const shortParentRefs: string[] = (await findShortTasksParents()).flatMap((p) => [p.id, p.code]);
+
   const tasks = await d.projectTask.findMany({
     where: {
       projectId: project.id,
       taskListName: CORE_DAILY_TASKS_LIST_NAME,
-      // Open tasks — plus their personal DSMB / DSM / DSMA even once closed today (shown as done).
+      // Open tasks — plus their personal DSMB / DSM / DSMA even once closed today (shown as done),
+      // and their short tasks ticked off today (shown ticked until tomorrow).
       OR: [
         { status: { notIn: CORE_DAILY_TASKS_CLOSED_STATUSES } },
         ...PERSONAL_ROUTINE_KINDS.map((kind) => ({
           ownerId: userId,
           title: { startsWith: `${kind} ·`, mode: "insensitive" },
         })),
+        ...(shortParentRefs.length > 0
+          ? [{ ownerId: userId, parentTaskId: { in: shortParentRefs }, updatedAt: { gte: istDayStart() } }]
+          : []),
       ],
       ...(isProjectMember ? {} : { owners: { some: { userId } } }),
     },
@@ -854,6 +886,7 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
       taskListName: true,
       authorName: true,
       createdAt: true,
+      parentTaskId: true,
       project: { select: { name: true, code: true } },
       owners: { select: { user: { select: { id: true, name: true, email: true, image: true } } } },
     },
@@ -864,11 +897,27 @@ export async function getCoreDailyTasks(targetUserId?: string): Promise<CoreDail
   const isMine = (t: CoreDailyTask) => (t.owners ?? []).some((o) => o.user.id === userId);
   const own = (tasks as CoreDailyTask[]).filter((t) => isPersonalRoutineTitle(t.title) && isMine(t));
   const ownKinds = new Set(own.map((t) => personalRoutineKind(t.title)));
-  const visible = (tasks as CoreDailyTask[]).filter((t) => {
-    if (isPersonalRoutineTitle(t.title)) return own.includes(t);
-    const sharedKind = sharedRoutineKind(t);
-    return !(sharedKind && ownKinds.has(sharedKind));
-  });
+  // Short tasks: the "Short Tasks" task itself is the block's header (hidden as a row); of its
+  // subtasks only this person's show — open ones, and the ones ticked off today (the query above).
+  const shortRefs = new Set(shortParentRefs);
+  const visible = (tasks as (CoreDailyTask & { parentTaskId: string | null })[]).flatMap(
+    ({ parentTaskId, ...t }): CoreDailyTask[] => {
+      if (!parentTaskId && isShortTasksParent(t)) return [];
+      if (parentTaskId && shortRefs.has(parentTaskId)) {
+        return isMine(t) ? [{ ...t, isShortTask: true }] : [];
+      }
+      if (isPersonalRoutineTitle(t.title)) {
+        if (!own.some((o) => o.id === t.id)) return [];
+        // The title was saved with the name the person had back then — show their current one.
+        const owner = (t.owners ?? []).find((o) => o.user.id === userId)?.user;
+        const kind = personalRoutineKind(t.title);
+        const name = owner?.name || owner?.email;
+        return [kind && name ? { ...t, title: personalRoutineTitle(kind, name) } : t];
+      }
+      const sharedKind = sharedRoutineKind(t);
+      return sharedKind && ownKinds.has(sharedKind) ? [] : [t];
+    }
+  );
   return sortCoreDailyTasks(visible);
 }
 

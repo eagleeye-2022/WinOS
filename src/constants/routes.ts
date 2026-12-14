@@ -57,6 +57,10 @@ export const ROUTES = {
   pulseTeamAttendance: "/pulse/team/attendance",
   pulseTeamRegularization: "/pulse/team/attendance/regularization",
   pulseTeamMemberAttendance: (userId: string) => `/pulse/team/attendance/${userId}` as const,
+  /** Payroll: own month (`?month=YYYY-MM`), the team table, and one member's month. */
+  pulsePayroll: "/pulse/my/payroll",
+  pulseTeamPayroll: "/pulse/team/payroll",
+  pulseTeamMemberPayroll: (userId: string) => `/pulse/team/payroll/${userId}` as const,
   pulseReports: "/pulse/reports",
   pulseProfile: "/pulse/profile",
   pulseMemberProfile: (userId: string) => `/pulse/profile/${userId}` as const,

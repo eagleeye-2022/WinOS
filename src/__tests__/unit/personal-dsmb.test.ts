@@ -39,14 +39,14 @@ describe("isSharedDsmbTask", () => {
 });
 
 describe("sortCoreDailyTasks", () => {
-  it("puts a personal DSMB where the shared DSMB goes (after DSMA)", () => {
+  it("puts a personal DSMB where the shared DSMB goes (first, then DSM, DSMA)", () => {
     const sorted = sortCoreDailyTasks([
       { title: "DSM", code: "T1" },
       { title: "Internal Meetings", code: "T4" },
       { title: "DSMB · Mohit", code: "T2.3" },
       { title: "DSMA", code: "T3" },
     ]);
-    expect(sorted.map((t) => t.title)).toEqual(["DSMA", "DSMB · Mohit", "DSM", "Internal Meetings"]);
+    expect(sorted.map((t) => t.title)).toEqual(["DSMB · Mohit", "DSM", "DSMA", "Internal Meetings"]);
   });
 });
 
@@ -101,6 +101,6 @@ describe("personal routine titles (DSMB, DSM, DSMA)", () => {
       { title: "DSM · Mohit", code: "T1.5" },
       { title: "DSMB · Mohit", code: "T2.3" },
     ]);
-    expect(sorted.map((t) => t.title)).toEqual(["DSMA · Mohit", "DSMB · Mohit", "DSM · Mohit", "Internal Meetings"]);
+    expect(sorted.map((t) => t.title)).toEqual(["DSMB · Mohit", "DSM · Mohit", "DSMA · Mohit", "Internal Meetings"]);
   });
 });

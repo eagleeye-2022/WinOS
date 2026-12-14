@@ -5,6 +5,8 @@ import { cn, toTitleCase } from "@/lib/utils";
 import { teamDotColor } from "@/lib/team-colors";
 import { ROUTES } from "@/constants/routes";
 import { SendReminderButton } from "@/features/dsm/manager/components/send-reminder-button";
+import { DayBadgeChip } from "@/features/dsm/manager/components/day-badge-chip";
+import { MEMBER_DAY_BADGE_LABEL } from "@/features/dsm/manager/day-badge";
 import type { DsrTeamGroup, DsrMemberCard } from "../queries";
 import { formatMinutes } from "../../reporting";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -169,14 +171,30 @@ function DsrPendingMemberCard({ card, teamId, selectedDateStr }: { card: DsrMemb
                 {displayName}
               </UserName>
             </p>
-            <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-muted-foreground">
-              <AlertTriangle size={10} /> {card.status === "MISSED" ? "Missed" : "Not Submitted"}
-            </span>
+            {card.dayBadge ? (
+              <span
+                className={cn(
+                  "mt-0.5 flex items-center gap-1 text-xs font-medium",
+                  card.dayBadge === "ABSENT" ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"
+                )}
+              >
+                {MEMBER_DAY_BADGE_LABEL[card.dayBadge]}
+              </span>
+            ) : (
+              <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                <AlertTriangle size={10} /> {card.status === "MISSED" ? "Missed" : "Not Submitted"}
+              </span>
+            )}
           </div>
         </div>
       </div>
       <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between">
-        <SendReminderButton userId={card.userId} teamId={teamId} kind="report" />
+        {/* Nobody to remind on their day off, on leave, or when they were absent — a badge instead. */}
+        {card.dayBadge ? (
+          <DayBadgeChip badge={card.dayBadge} />
+        ) : (
+          <SendReminderButton userId={card.userId} teamId={teamId} kind="report" />
+        )}
         {/* "View More" label hidden — the whole card is already the link.
         <span className="text-xs font-medium text-muted-foreground group-hover:text-foreground flex items-center gap-0.5">
           View More <ChevronRight size={13} />
