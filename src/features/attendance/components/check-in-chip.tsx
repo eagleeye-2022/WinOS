@@ -11,7 +11,7 @@ import {
 } from "../actions/attendance-actions";
 import { announceLateCheckIn } from "../late-toast";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
-import { useCheckOutReportGate } from "./check-out-report-gate";
+import { useCheckInReportGate } from "./check-in-report-gate";
 import { cn } from "@/lib/utils";
 
 /** How often the "you haven't checked in" reminder comes back. */
@@ -54,7 +54,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
   const [workMode, setWorkMode] = useState<"OFFICE" | "REMOTE">("REMOTE");
   const [reminderOpen, setReminderOpen] = useState(false);
   const [, startRefresh] = useTransition();
-  const gate = useCheckOutReportGate();
+  const gate = useCheckInReportGate();
 
   const loadStatus = useCallback(async () => {
     const next = await getMyCheckInStatusAction().catch(() => null);
@@ -104,35 +104,40 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
     };
   }, [remind, status, loadStatus]);
 
-  // Just submitted today's report (saveDsr redirects with ?checkout=1): open Check-out straight
-  // away if still checked in. The param is dropped so a refresh doesn't open it again.
+  // Just submitted the report (saveDsr redirects with ?checkout=1 / ?checkin=1): open Check-out if
+  // still checked in on that report's day, or Check-in once the owed previous-day report is in.
+  // The param is dropped so a refresh doesn't open it again.
   const searchParams = useSearchParams();
-  const offerCheckout = remind && searchParams.get("checkout") === "1";
+  const offer =
+    remind && searchParams.get("checkout") === "1"
+      ? "check-out"
+      : remind && searchParams.get("checkin") === "1"
+        ? "check-in"
+        : null;
   const offeredRef = useRef(false);
   useEffect(() => {
-    if (!offerCheckout) {
+    if (!offer) {
       offeredRef.current = false;
       return;
     }
     if (offeredRef.current) return;
     offeredRef.current = true;
     let cancelled = false;
-    // Fresh status first (before router.replace drops ?checkout=1 and re-renders):
-    // open Check-out straight away if still checked in and report is submitted.
+    // Fresh status first (before router.replace drops the param and re-renders).
     void loadStatus().then((fresh) => {
       if (cancelled) return;
-      if (fresh?.isLive && fresh.reportSubmitted) {
-        setCaptureMode("check-out");
-      }
+      if (offer === "check-out" && fresh?.isLive) setCaptureMode("check-out");
+      if (offer === "check-in" && fresh && !fresh.checkedIn && fresh.reportSubmitted) setCaptureMode("check-in");
       const params = new URLSearchParams(searchParams.toString());
       params.delete("checkout");
+      params.delete("checkin");
       const qs = params.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     });
     return () => {
       cancelled = true;
     };
-  }, [offerCheckout, searchParams, pathname, router, loadStatus]);
+  }, [offer, searchParams, pathname, router, loadStatus]);
 
   // Esc dismisses the reminder.
   useEffect(() => {
@@ -145,13 +150,12 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
   if (!status) return null;
 
   const live = status.isLive;
+  // The day's first check-in needs the previous working day's report (else the "submit your report" pop-up).
   const openCheckIn = () => {
     setReminderOpen(false);
-    setCaptureMode("check-in");
+    void gate.requestCheckIn(() => setCaptureMode("check-in"));
   };
-
-  // Check-out needs today's report submitted first (else the "submit your report" popup).
-  const openCheckOut = () => void gate.requestCheckOut(() => setCaptureMode("check-out"));
+  const openCheckOut = () => setCaptureMode("check-out");
 
   return (
     <>
@@ -240,7 +244,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
             captureMode === "check-out"
               ? await checkOutAction({ source: "Web", photo, location })
               : await checkInAction({ workMode, source: "Web", photo, location });
-          // Report not submitted: close the capture step and show the "submit your report" popup.
+          // Previous day's report not submitted: close the capture step and show the "submit your report" pop-up.
           if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           announceLateCheckIn(res);

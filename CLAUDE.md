@@ -201,7 +201,11 @@ or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothi
 first DSM submit (`owedReport` → pop-up linking `/report?date=…`; submitting it late redirects back to the DSM). The report page
 itself opens that owed day by default (`resolveSelfReportDate`: `?date=` any non-future day, from the Today /
 Yesterday / date buttons; else the owed day; else the open day), and a timer that *started* then logs its time to that day
-(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). Check-in/out are not affected.
+(`endActiveTimerAction` returns `logDate`, passed to `TimerStoppedModal`). **Check-in gate:** the day's first check-in
+is refused while that report is owed (`checkInAction` → `code: "REPORT_NOT_SUBMITTED"` + `reportHref`; resuming after a
+check-out isn't asked again). Every Check-in button goes through `useCheckInReportGate` (`check-in-report-gate.tsx`):
+a pop-up with only "Submit report" (no later / close) opening `/report?date=<owed day>`; after submitting, `saveDsr`
+redirects with `?checkin=1` and the top-bar `CheckInChip` opens Check-in. Check-out no longer needs the report.
 
 **Sandwich leave policy** (`src/features/leave/sandwich.ts` pure rules, `sandwich-server.ts` DB side; tests
 `leave-sandwich.test.ts`): applies to **every** leave type (the per-type `sandwich*` LeaveType columns and wizard

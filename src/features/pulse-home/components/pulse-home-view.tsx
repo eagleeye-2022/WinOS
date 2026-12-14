@@ -17,7 +17,7 @@ import {
 } from "@/components/pulse/pulse-ui";
 import { checkInAction, checkOutAction } from "@/features/attendance/actions/attendance-actions";
 import { announceLateCheckIn } from "@/features/attendance/late-toast";
-import { useCheckOutReportGate } from "@/features/attendance/components/check-out-report-gate";
+import { useCheckInReportGate } from "@/features/attendance/components/check-in-report-gate";
 import { ApplyLeaveModal } from "@/features/attendance/components/apply-leave-modal";
 import { CheckInCaptureModal } from "@/features/attendance/components/check-in-capture-modal";
 import { CHECKIN_CHANGED_EVENT } from "@/features/attendance/components/check-in-chip";
@@ -212,8 +212,8 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
   /** Which punch the camera + location dialog is open for (both check-in and check-out capture). */
   const [captureMode, setCaptureMode] = useState<"check-in" | "check-out" | null>(null);
   const [isRefreshing, startRefresh] = useTransition();
-  // Check-out needs today's report submitted first (else the "submit your report" popup).
-  const gate = useCheckOutReportGate();
+  // The day's first check-in needs the previous working day's report (else the "submit your report" pop-up).
+  const gate = useCheckInReportGate();
   const busy = isRefreshing || gate.checking;
 
   return (
@@ -243,7 +243,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => void gate.requestCheckOut(() => setCaptureMode("check-out"))}
+          onClick={() => setCaptureMode("check-out")}
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border/70 px-4 py-2 text-sm font-medium text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50 dark:text-rose-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
@@ -271,7 +271,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
           <button
             type="button"
             disabled={busy}
-            onClick={() => setCaptureMode("check-in")}
+            onClick={() => void gate.requestCheckIn(() => setCaptureMode("check-in"))}
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}

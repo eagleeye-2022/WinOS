@@ -4,6 +4,8 @@ import { cn, toTitleCase } from "@/lib/utils";
 import { teamDotColor } from "@/lib/team-colors";
 import { ROUTES } from "@/constants/routes";
 import { SendReminderButton } from "./send-reminder-button";
+import { DayBadgeChip } from "./day-badge-chip";
+import { MEMBER_DAY_BADGE_LABEL } from "../day-badge";
 import type { TeamGroup, MemberSubmissionCard, MemberLeaveInfo } from "../queries";
 import { isFullDayLeave, leavePartLabel } from "../leave-utils";
 import { getInitials } from "@/lib/avatar";
@@ -237,7 +239,17 @@ function PendingMemberCard({ card, teamId, selectedDateStr }: { card: MemberSubm
                 {displayName}
               </UserName>
             </p>
-            {onFullDayLeave ? (
+            {card.dayBadge ? (
+              <span
+                className={cn(
+                  "mt-0.5 flex items-center gap-1 text-xs font-medium",
+                  card.dayBadge === "ABSENT" ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"
+                )}
+              >
+                {card.dayBadge === "ON_LEAVE" && <CalendarOff size={10} />}
+                {MEMBER_DAY_BADGE_LABEL[card.dayBadge]}
+              </span>
+            ) : onFullDayLeave ? (
               <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300">
                 <CalendarOff size={10} /> On Leave
               </span>
@@ -251,8 +263,14 @@ function PendingMemberCard({ card, teamId, selectedDateStr }: { card: MemberSubm
         {card.leave && <LeavePill leave={card.leave} />}
       </div>
       <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between">
-        {/* Nobody to remind when they're off for the whole day. */}
-        {onFullDayLeave ? <span /> : <SendReminderButton userId={card.userId} teamId={teamId} />}
+        {/* Nobody to remind on their day off, on leave, or once they're absent — a badge instead. */}
+        {card.dayBadge ? (
+          <DayBadgeChip badge={card.dayBadge} />
+        ) : onFullDayLeave ? (
+          <span />
+        ) : (
+          <SendReminderButton userId={card.userId} teamId={teamId} />
+        )}
         <span className="text-xs font-medium text-muted-foreground group-hover:text-foreground flex items-center gap-0.5">
           Add Task <ChevronRight size={13} />
         </span>

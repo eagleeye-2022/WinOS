@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { toUtcDate, toIsoDateStr, getWeekRange, getTeamRank, sortTeamGroups, sortTeamMembers } from "../utils";
 import { entriesWithLinkedDueDates } from "../due-date-sync";
 import { isFullDayLeave } from "./leave-utils";
-import { loadAttendanceRange } from "@/features/attendance/attendance-data";
-import { addDaysToKey } from "@/features/attendance/utils";
+import { loadAttendanceRange, MANDATORY_HOLIDAY } from "@/features/attendance/attendance-data";
+import { addDaysToKey, istDateKey, isWeekendKey } from "@/features/attendance/utils";
+import { memberDayBadge, type MemberDayBadge } from "./day-badge";
 
 export { getTeamRank, sortTeamGroups, sortTeamMembers };
 
@@ -26,6 +27,8 @@ export type MemberSubmissionCard = {
   supportCount: number;
   /** Approved (or pending) leave covering the selected day, if any. */
   leave: MemberLeaveInfo | null;
+  /** Rest Day / On Leave / Absent — shown instead of Send Reminder; null = still remindable. */
+  dayBadge: MemberDayBadge | null;
 };
 
 export type MemberLeaveInfo = {
@@ -106,6 +109,55 @@ async function getLeavesOn(userIds: string[], day: Date): Promise<Map<string, Me
   for (const l of rows) {
     const prev = out.get(l.userId);
     if (!prev || (prev.status === "PENDING" && l.status === "APPROVED")) out.set(l.userId, toLeaveInfo(l));
+  }
+  return out;
+}
+
+/**
+ * Per user, the badge their All DSM / All Reporting card shows instead of "Send Reminder" on `day`
+ * (UTC midnight): Rest Day (Sunday, their off Saturday, a mandatory holiday), On Leave (approved
+ * full-day leave) or Absent (no DSM by 10:10 AM IST) — see day-badge.ts. Pass `leaves` if already loaded.
+ */
+export async function memberDayBadges(
+  userIds: string[],
+  day: Date,
+  leaves?: Map<string, MemberLeaveInfo>
+): Promise<Map<string, MemberDayBadge | null>> {
+  const out = new Map<string, MemberDayBadge | null>();
+  if (userIds.length === 0) return out;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = db as any;
+  const dateKey = toIsoDateStr(day);
+  const [users, holiday, leaveMap, entries] = await Promise.all([
+    d.user.findMany({ where: { id: { in: userIds } }, select: { id: true, saturdaysOff: true } }),
+    d.holiday.findFirst({ where: { date: day, ...MANDATORY_HOLIDAY }, select: { id: true } }),
+    leaves ? Promise.resolve(leaves) : getLeavesOn(userIds, day),
+    d.standupEntry.findMany({ where: { userId: { in: userIds }, date: day }, select: { userId: true, status: true } }),
+  ]);
+  const submitted = new Set(
+    (entries as { userId: string; status: string }[])
+      .filter((e) => ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"].includes(e.status))
+      .map((e) => e.userId)
+  );
+  const saturdaysOff = new Map<string, number[] | undefined>(
+    (users as { id: string; saturdaysOff?: number[] | null }[]).map((u) => [u.id, u.saturdaysOff ?? undefined])
+  );
+  const now = new Date();
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  const nowMinutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const todayKey = istDateKey(now);
+  for (const id of userIds) {
+    out.set(
+      id,
+      memberDayBadge({
+        dateKey,
+        todayKey,
+        nowMinutes,
+        isOffDay: Boolean(holiday) || isWeekendKey(dateKey, saturdaysOff.get(id)),
+        onFullDayLeave: isFullDayLeave(leaveMap.get(id)),
+        dsmSubmitted: submitted.has(id),
+      })
+    );
   }
   return out;
 }
@@ -569,6 +621,7 @@ export async function getTeamDsmGroups(date?: Date): Promise<TeamGroup[]> {
     new Set<string>(teams.flatMap((t: { members: { user: { id: string } }[] }) => t.members.map((m) => m.user.id)))
   );
   const leavesByUser = await getLeavesOn(allMemberIds, targetDate);
+  const badgesByUser = await memberDayBadges(allMemberIds, targetDate, leavesByUser);
 
   const groups: TeamGroup[] = [];
 
@@ -625,6 +678,7 @@ export async function getTeamDsmGroups(date?: Date): Promise<TeamGroup[]> {
           blockerCount: isSubmitted ? (entry!.blockers as unknown[]).length : 0,
           supportCount: isSubmitted ? (entry!.supportNeeds as unknown[]).length : 0,
           leave: leavesByUser.get(m.user.id) ?? null,
+          dayBadge: badgesByUser.get(m.user.id) ?? null,
         };
       }
     );

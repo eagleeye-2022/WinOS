@@ -27,7 +27,7 @@ import { AttendanceDetailsDrawer, type EditAttendanceTimes } from "./attendance-
 import { RegularizeAttendanceModal } from "./regularize-attendance-modal";
 import { ApplyLeaveModal } from "./apply-leave-modal";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
-import { useCheckOutReportGate } from "./check-out-report-gate";
+import { useCheckInReportGate } from "./check-in-report-gate";
 import { CompensatoryRequestModal } from "./compensatory-request-modal";
 import { RegularizationRequestsList } from "./regularization-requests-list";
 import { RegularizationRequestDetails } from "./regularization-request-details";
@@ -262,13 +262,13 @@ export function AttendanceWorkspace({
   };
 
 
-  // Check-in needs a selfie and the GPS location, so it goes through the capture modal.
-  const handleCheckIn = (record: AttendanceRecord) => setCheckInRecord(record);
+  // Check-in needs a selfie and the GPS location, so it goes through the capture modal — and the
+  // previous working day's report submitted first (else the "submit your report" pop-up).
+  const checkInGate = useCheckInReportGate();
+  const handleCheckIn = (record: AttendanceRecord) => void checkInGate.requestCheckIn(() => setCheckInRecord(record));
 
-  // Check-out also needs a selfie and the GPS location — and today's report submitted first
-  // (else the "submit your report" popup).
-  const checkOutGate = useCheckOutReportGate();
-  const handleCheckOut = () => void checkOutGate.requestCheckOut(() => setIsCheckOutOpen(true));
+  // Check-out also needs a selfie and the GPS location.
+  const handleCheckOut = () => setIsCheckOutOpen(true);
 
   const handleRegularizeDay = (record: AttendanceRecord) => {
     const item: ActionRequiredItem = {
@@ -585,6 +585,10 @@ export function AttendanceWorkspace({
               photo,
               location,
             });
+            if (checkInGate.handleRefusal(res)) {
+              setCheckInRecord(null);
+              return null;
+            }
             if (!res.success) return res.message || "Check-in failed. Please try again.";
             setPunchError(null);
             announceLateCheckIn(res);
@@ -604,14 +608,13 @@ export function AttendanceWorkspace({
           mode="check-out"
           onConfirm={async ({ photo, location }) => {
             const res = await checkOutAction({ source: "Web", photo, location });
-            if (checkOutGate.handleRefusal(res)) return null;
             if (!res.success) return res.message || "Check-out failed. Please try again.";
             setPunchError(null);
             fetchAttendance();
             return null;
           }}
         />
-        {checkOutGate.dialog}
+        {checkInGate.dialog}
 
         {/* Slide-over Drawer for Attendance Details */}
         <AttendanceDetailsDrawer

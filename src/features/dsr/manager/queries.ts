@@ -1,7 +1,8 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { toUtcDate, getWeekRange } from "@/features/dsm/utils";
-import { sortTeamMembers, sortTeamGroups } from "@/features/dsm/manager/queries";
+import { sortTeamMembers, sortTeamGroups, memberDayBadges } from "@/features/dsm/manager/queries";
+import type { MemberDayBadge } from "@/features/dsm/manager/day-badge";
 import { withCurrentLate, type DsrEntryData } from "../queries";
 import { computeIsLate, getReportCutoff, getReportCutoffDayOffset, usableRecordingUrl } from "../reporting";
 
@@ -22,6 +23,8 @@ export type DsrMemberCard = {
   recordingUrl: string | null;
   isLate: boolean;
   totalLoggedMinutes: number;
+  /** Rest Day / On Leave / Absent — shown instead of Send Reminder; null = still remindable. */
+  dayBadge: MemberDayBadge | null;
 };
 
 export type DsrTeamGroup = {
@@ -288,6 +291,11 @@ export async function getTeamGroupedDsrSubmissions(date?: Date): Promise<DsrTeam
     orderBy: { name: "asc" },
   });
 
+  const allMemberIds = Array.from(
+    new Set<string>(teams.flatMap((t: { members: { user: { id: string } }[] }) => t.members.map((m) => m.user.id)))
+  );
+  const badgesByUser = await memberDayBadges(allMemberIds, targetDate);
+
   const groups: DsrTeamGroup[] = [];
 
   for (const team of teams) {
@@ -330,6 +338,7 @@ export async function getTeamGroupedDsrSubmissions(date?: Date): Promise<DsrTeam
           // Computed with the current cut-off rule — the stored flag is frozen at submit time.
           isLate: computeIsLate(targetDate, entry?.submittedAt, getReportCutoff(), getReportCutoffDayOffset()),
           totalLoggedMinutes: entry?.totalLoggedMinutes ?? 0,
+          dayBadge: badgesByUser.get(m.user.id) ?? null,
         };
       }
     );
