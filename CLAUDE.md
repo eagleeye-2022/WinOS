@@ -228,6 +228,20 @@ No notifications. Applies to managers and members. **Not stored** — derived fr
 `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
 regularization with an earlier check-in removes it.
 
+**Payroll** (`src/features/payroll/`; pure rules `payroll.ts`, tests `payroll.test.ts`): Pulse → **My Payroll**
+(`/pulse/my/payroll`) and **Team Payroll** (`/pulse/team/payroll`, a member at `/pulse/team/payroll/[userId]`), month via
+`?month=YYYY-MM`. Each day of the month (1st → last) is classified from the attendance engine's `resolveDay`, so payroll
+always matches attendance: Sundays, the person's own off Saturdays (`User.saturdaysOff`), mandatory holidays and paid leave
+are paid; approved LOP leave, absences (no check-in and no leave, manager's absent mark, unregularized missing check-out) and
+sandwiched off days on LOP leave are LOP; leave pending approval / today / days ahead are paid until settled (running month =
+projection); days before joining are unpaid. Late check-ins never deduct. Net = gross × paid days ÷ calendar days. Salary is
+the `EmployeeSalary` table (history, `effectiveFrom` = 1st of a month; the loader degrades to day counts if the table is
+missing). Permissions: Pulse matrix → Payroll (`payroll.view` Self/Team/All, `payroll.salary`), admins only by default.
+Screens: month-at-a-glance strip → payroll calendar (`payroll-month-calendar.tsx`; Team Payroll has a people × days grid,
+`team-payroll-grid.tsx`, whose cells link to `/pulse/team/payroll/[userId]?month=…&day=…`) → report tables with CSV. A day
+(`?day=`) opens the attendance drawer via `payroll-day-actions.tsx`: regularize / apply leave / comp-off (own), edit times /
+mark absent / regularize on behalf (member, per the attendance permissions); afterwards `router.refresh()` recalculates.
+
 **Personal DSMB / DSM / DSMA** (`src/features/dsm/personal-dsmb.ts`, pure rules in `core-daily-tasks.ts` —
 `PERSONAL_ROUTINE_KINDS`, `personalRoutineKind`, `sharedRoutineKind`; the older DSMB-named helpers remain as aliases): every active
 non-CLIENT user gets their own "DSMB · <name>", "DSM · <name>" and "DSMA · <name>" subtask under EED Core's shared

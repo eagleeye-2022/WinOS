@@ -91,10 +91,11 @@ export default async function DashboardLayout({
   // Pulse permission matrix: "Open Pulse profiles" from the user card (same check as that page), and
   // which Team pages the Pulse sidebar lists.
   const pulseViewer = session.user.id ? await loadPulseViewer(session.user.id) : null;
-  const [canOpenProfiles, pulseTeamLeave, pulseTeamAttendance, pulseAdmin] = await Promise.all([
+  const [canOpenProfiles, pulseTeamLeave, pulseTeamAttendance, pulseTeamPayroll, pulseAdmin] = await Promise.all([
     pulseReaches(pulseViewer, "people.view"),
     pulseReaches(pulseViewer, "leave.view"),
     pulseReaches(pulseViewer, "attendance.view"),
+    pulseReaches(pulseViewer, "payroll.view"),
     canAccessPulseAdmin(pulseViewer),
   ]);
 
@@ -231,7 +232,7 @@ export default async function DashboardLayout({
             <AppSidebar
               userRole={userRole}
               userId={session?.user?.id}
-              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance, admin: pulseAdmin }}
+              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance, payroll: pulseTeamPayroll, admin: pulseAdmin }}
             />
           </MobileNavDrawer>
         </RouteDarkScope>

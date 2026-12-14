@@ -47,11 +47,11 @@ export function RoutineCloseNotesModal({
     if (saving) return;
     const text = notes.trim();
     if (!text) {
-      setError(`Write your ${kind} notes to close it.`);
+      setError(`Write your ${kind} notes to mark it as done.`);
       return;
     }
     setSaving(true);
-    const message = await onSave(text).catch(() => `Couldn't close your ${kind} — try again.`);
+    const message = await onSave(text).catch(() => `Couldn't mark your ${kind} as done — try again.`);
     setSaving(false);
     if (message) setError(message);
   };
@@ -110,7 +110,7 @@ export function RoutineCloseNotesModal({
               placeholder="What was discussed, action items and priorities from your RM…"
               className="w-full resize-none rounded-xl border border-input bg-muted/20 p-3 text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-primary dark:border-zinc-800 dark:bg-[#09090b] dark:text-zinc-100"
             />
-            <p className="text-[11px] text-muted-foreground">Saved to the task&apos;s remarks. You can&apos;t close your {kind} without notes.</p>
+            <p className="text-[11px] text-muted-foreground">Saved to the task&apos;s remarks. You can&apos;t mark your {kind} as done without notes.</p>
           </div>
 
           <div className="flex items-center justify-between border-t border-border pt-3 dark:border-zinc-800">
@@ -121,7 +121,7 @@ export function RoutineCloseNotesModal({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-5 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 disabled:text-white!"
             >
               {saving ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
-              Save Notes &amp; Close {kind}
+              Save Notes &amp; Mark {kind} Done
             </button>
             <button
               type="button"

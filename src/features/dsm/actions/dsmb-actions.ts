@@ -36,7 +36,7 @@ export async function closeMyDsmbAction(
   let remarkId: string | null = null;
   if (routineNeedsCloseNotes(kind)) {
     const text = typeof notes === "string" ? notes.trim() : "";
-    if (!text) return { success: false, message: `Write your ${kind} notes first, then close it.` };
+    if (!text) return { success: false, message: `Write your ${kind} notes first, then mark it as done.` };
     if (text.length > ROUTINE_CLOSE_NOTES_MAX) {
       return { success: false, message: `Keep the notes under ${ROUTINE_CLOSE_NOTES_MAX} characters.` };
     }
@@ -56,7 +56,7 @@ export async function closeMyDsmbAction(
   const res = await updateSubtaskAction(task.id, { status: "Closed", completed: true });
   if (res === false) {
     if (remarkId) await db.projectTaskRemark.delete({ where: { id: remarkId } }).catch(() => {});
-    return { success: false, message: `Tick every checklist item first, then close your ${kind}.` };
+    return { success: false, message: `Tick every checklist item first, then mark your ${kind} as done.` };
   }
   revalidatePath("/dsm");
   revalidatePath(ROUTES.dsmMy);

@@ -138,7 +138,7 @@ export function DsmbBlock({
 
   const markClosed = () => {
     setClosed(true);
-    toast.success(`${kind} closed for today. It opens again tomorrow.`);
+    toast.success(`${kind} done for today. It opens again tomorrow.`);
     router.refresh();
   };
 
@@ -319,13 +319,13 @@ export function DsmbBlock({
                 disabled={!allDone || closing}
                 title={
                   !allDone
-                    ? `Tick every item to close your ${kind}`
+                    ? `Tick every item to mark your ${kind} as done`
                     : needsNotes
-                      ? `Add your ${kind} notes and close it`
-                      : `Close today's ${kind}`
+                      ? `Add your ${kind} notes and mark it as done`
+                      : `Mark today's ${kind} as done`
                 }
                 className="inline-flex h-8 w-52 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70 disabled:text-white!"
-                // Fixed width (w-52 fits "Close DSMA · 10/10 done"), so it doesn't resize as steps get ticked.
+                // Fixed width (w-52 fits "Mark DSMA Done · 10/10"), so it doesn't resize as steps get ticked.
                 // text-white! (important): globals.css greys every disabled control's text in dark mode.
               >
                 {closing ? (
@@ -335,7 +335,7 @@ export function DsmbBlock({
                 ) : (
                   <Lock size={13} />
                 )}
-                {allDone ? `Close ${kind}` : `Close ${kind} · ${done}/${total || 0} done`}
+                {allDone ? `Mark ${kind} Done` : `Mark ${kind} Done · ${done}/${total || 0}`}
               </button>
             ))}
         </div>

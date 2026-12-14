@@ -28,6 +28,8 @@ import {
   GraduationCap,
   ChevronDown,
   BookOpen,
+  Wallet,
+  Banknote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
@@ -126,6 +128,12 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   if (label === "Team Attendance") {
     return isUnder(pathname, ROUTES.pulseTeamAttendance);
   }
+  if (label === "My Payroll") {
+    return isUnder(pathname, ROUTES.pulsePayroll);
+  }
+  if (label === "Team Payroll") {
+    return isUnder(pathname, ROUTES.pulseTeamPayroll);
+  }
   if (label === "Regularization") {
     return isUnder(pathname, ROUTES.pulseRegularization);
   }
@@ -172,7 +180,7 @@ export function AppSidebar({
   userRole?: string;
   userId?: string;
   /** Pulse Team pages the user may open (Pulse permission matrix; the pages enforce it too). */
-  pulseTeam?: { leave: boolean; attendance: boolean; admin?: boolean };
+  pulseTeam?: { leave: boolean; attendance: boolean; payroll?: boolean; admin?: boolean };
 }) {
   const pathname = usePathname();
 
@@ -219,6 +227,8 @@ export function AppSidebar({
       ...(pulseTeam.leave ? [{ label: "Team Leave", href: ROUTES.pulseTeamLeave, icon: Users2 }] : []),
       { label: "My Attendance", href: ROUTES.pulseAttendance, icon: Clock },
       ...(pulseTeam.attendance ? [{ label: "Team Attendance", href: ROUTES.pulseTeamAttendance, icon: Users2 }] : []),
+      { label: "My Payroll", href: ROUTES.pulsePayroll, icon: Wallet },
+      ...(pulseTeam.payroll ? [{ label: "Team Payroll", href: ROUTES.pulseTeamPayroll, icon: Banknote }] : []),
       // Hidden for now — Regularization is a tab on My / Team Attendance.
       // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
       {

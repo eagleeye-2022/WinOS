@@ -54,9 +54,9 @@ export function isPersonalRoutineKind(value: unknown): value is PersonalRoutineK
 
 /** Description given to a new personal routine task, by kind. */
 export const PERSONAL_ROUTINE_DESCRIPTIONS: Record<PersonalRoutineKind, string> = {
-  DSMA: "Your daily DSMA. Run the timer while you work through its SOP checklist, tick every item, then close it. It opens again every morning with a fresh checklist.",
-  DSMB: "Your daily DSMB. Run the timer while you work through its SOP checklist, tick every item, then close it. It opens again every morning with a fresh checklist.",
-  DSM: "Your daily DSM (the standup with your RM). Run the timer during the standup, tick its SOP checklist, then close it. It opens again every morning with a fresh checklist.",
+  DSMA: "Your daily DSMA. Run the timer while you work through its SOP checklist, tick every item, then mark it as done. It opens again every morning with a fresh checklist.",
+  DSMB: "Your daily DSMB. Run the timer while you work through its SOP checklist, tick every item, then mark it as done. It opens again every morning with a fresh checklist.",
+  DSM: "Your daily DSM (the standup with your RM). Run the timer during the standup, tick its SOP checklist, then mark it as done. It opens again every morning with a fresh checklist.",
 };
 
 /** "DSM · Mohit" — the personal task of that kind for that person. */
