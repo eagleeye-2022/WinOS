@@ -290,6 +290,8 @@ export type MemberReviewEntry = {
       owner?: string | null;
       owners?: { userId: string }[];
       project?: { id: string; name: string; code?: string | null; ownerId?: string | null; projectCategory?: string | null } | null;
+      /** Parent task (subtasks only) — its due date is the row's "Milestone". */
+      parentTask?: { dueDate?: string | null } | null;
     } | null;
     /** Project picked for the row — set even when no project task is linked. */
     projectId?: string | null;
@@ -741,6 +743,7 @@ export async function getMemberReview(
               title: true,
               status: true,
               dueDate: true, // shared with the DSM row's due date (due-date-sync.ts)
+              parentTask: { select: { dueDate: true } }, // "Milestone" column
               ownerId: true,
               owner: true,
               owners: { select: { userId: true } },
@@ -807,6 +810,7 @@ export async function getMemberReview(
               title: true,
               status: true,
               dueDate: true, // shared with the DSM row's due date (due-date-sync.ts)
+              parentTask: { select: { dueDate: true } }, // "Milestone" column
               ownerId: true,
               owner: true,
               owners: { select: { userId: true } },
@@ -881,6 +885,7 @@ export async function getMemberReview(
                 title: true,
                 status: true,
                 dueDate: true,
+                parentTask: { select: { dueDate: true } }, // "Milestone" column
                 ownerId: true,
                 owner: true,
                 owners: { select: { userId: true } },

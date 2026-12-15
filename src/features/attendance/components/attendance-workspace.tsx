@@ -51,7 +51,7 @@ import {
   weekKeysFor,
 } from "../utils";
 import { cn } from "@/lib/utils";
-import { PeriodNav, periodKind } from "@/components/shared/period-nav";
+import { PeriodNav, PeriodStepArrows, periodKind, shiftPeriod } from "@/components/shared/period-nav";
 import { PulsePage, PulseStickyTabs, PulseTabs } from "@/components/pulse/pulse-ui";
 import { usePulseCrumbs } from "@/components/pulse/pulse-breadcrumbs";
 import { useModuleViewState, useUrlState, usePageViewState, usePathTab } from "@/lib/navigation/use-url-state";
@@ -380,6 +380,24 @@ export function AttendanceWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* ‹ › previous / next week (Week view) or month (Month view). */}
+                <PeriodStepArrows
+                  unit={viewMode === "week" ? "week" : "month"}
+                  onPrev={() =>
+                    goToDate(
+                      viewMode === "week"
+                        ? shiftPeriod(selectedDate, -7)
+                        : `${shiftPeriod(`${currentYear}-${String(currentMonthIndex + 1).padStart(2, "0")}`, -1)}-01`
+                    )
+                  }
+                  onNext={() =>
+                    goToDate(
+                      viewMode === "week"
+                        ? shiftPeriod(selectedDate, 7)
+                        : `${shiftPeriod(`${currentYear}-${String(currentMonthIndex + 1).padStart(2, "0")}`, 1)}-01`
+                    )
+                  }
+                />
                 <div className="flex items-center rounded-md border border-border/70 bg-muted/50 p-0.5">
                   <button
                     onClick={() => setViewMode("week")}

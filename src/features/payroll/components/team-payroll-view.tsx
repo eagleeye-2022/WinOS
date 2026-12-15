@@ -30,13 +30,13 @@ export interface TeamPayrollRow extends PersonPayroll {
   effort: EffortSplit;
 }
 
-type BoxKey = "all" | "present" | "leave" | "absent" | "lop" | "regularize" | "effort" | "pay";
+type BoxKey = "all" | "present" | "leave" | "lop" | "regularize" | "effort" | "pay";
 
 const FILTERS: Record<BoxKey, (r: TeamPayrollRow) => boolean> = {
   all: () => true,
   present: (r) => r.summary.present > 0,
   leave: (r) => r.summary.paidLeave + r.summary.unpaidLeave > 0,
-  absent: (r) => r.summary.absent > 0,
+  // Absent days are part of LOP (unpaid leave + absent + sandwich).
   lop: (r) => r.summary.lopDays > 0,
   regularize: (r) => r.summary.needsRegularization > 0,
   effort: (r) => r.effort.total > 0,
@@ -63,7 +63,9 @@ export function TeamPayrollView({
     r.summary.pay ? paySoFar(r.summary.pay.gross, r.summary.calendarDays, paidOf(r), r.summary.lopDays).net : 0;
   const router = useRouter();
   const [search, setSearch] = useUrlState("q", "");
-  const [box, setBox] = usePageViewState<BoxKey>("team-payroll:box", "all");
+  const [savedBox, setBox] = usePageViewState<BoxKey>("team-payroll:box", "all");
+  // A box remembered from before it was removed (e.g. "absent") falls back to everyone.
+  const box: BoxKey = savedBox in FILTERS ? savedBox : "all";
   const salary = useSalaryDialog();
 
   const memberHref = (id: string) => (id === viewerId ? `${ROUTES.pulsePayroll}?month=${month}` : `${ROUTES.pulseTeamMemberPayroll(id)}?month=${month}`);
@@ -85,8 +87,7 @@ export function TeamPayrollView({
     { key: "all", label: "Team Members", value: String(searched.length) },
     { key: "present", label: "Present", value: formatDays(sum((r) => r.summary.present)), tone: "good" },
     { key: "leave", label: "Leaves", value: formatDays(sum((r) => r.summary.paidLeave + r.summary.unpaidLeave)) },
-    { key: "absent", label: "Absent", value: formatDays(sum((r) => r.summary.absent)), tone: sum((r) => r.summary.absent) > 0 ? "bad" : undefined },
-    { key: "lop", label: "Loss of Pay", value: formatDays(sum((r) => r.summary.lopDays)), tone: sum((r) => r.summary.lopDays) > 0 ? "bad" : undefined },
+    { key: "lop", label: "LOP / Absent", value: formatDays(sum((r) => r.summary.lopDays)), tone: sum((r) => r.summary.lopDays) > 0 ? "bad" : undefined },
     { key: "regularize", label: "To Regularize", value: String(toRegularize), tone: toRegularize > 0 ? "bad" : undefined },
     {
       key: "effort",
@@ -239,8 +240,7 @@ export function TeamPayrollView({
               <TableHead className="h-10 text-center">Working Days</TableHead>
               <TableHead className="h-10 text-center">Present</TableHead>
               <TableHead className="h-10 text-center">Leaves</TableHead>
-              <TableHead className="h-10 text-center">Absent</TableHead>
-              <TableHead className="h-10 text-center">Loss of Pay</TableHead>
+              <TableHead className="h-10 text-center">LOP / Absent</TableHead>
               <TableHead className="h-10 text-center">Paid Days</TableHead>
               <TableHead className="h-10 text-right">Effort</TableHead>
               <TableHead className="h-10 text-right">Net Pay</TableHead>
@@ -250,7 +250,7 @@ export function TeamPayrollView({
           <TableBody>
             {visible.length === 0 ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                   No team members.
                 </TableCell>
               </TableRow>
@@ -272,9 +272,6 @@ export function TeamPayrollView({
                     <TableCell className="py-2.5 text-center tabular-nums">{s.workingDays}</TableCell>
                     <TableCell className="py-2.5 text-center tabular-nums text-emerald-600 dark:text-emerald-400">{formatDays(s.present)}</TableCell>
                     <TableCell className="py-2.5 text-center tabular-nums">{leaves > 0 ? formatDays(leaves) : "—"}</TableCell>
-                    <TableCell className={cn("py-2.5 text-center tabular-nums", s.absent > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
-                      {s.absent > 0 ? formatDays(s.absent) : "—"}
-                    </TableCell>
                     <TableCell className={cn("py-2.5 text-center tabular-nums", s.lopDays > 0 ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
                       {s.lopDays > 0 ? formatDays(s.lopDays) : "—"}
                     </TableCell>

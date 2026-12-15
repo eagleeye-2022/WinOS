@@ -30,6 +30,20 @@ export function dateToProjectDueDate(date: Date | null | undefined): string {
 }
 
 /**
+ * "Milestone" shown on the standup's previous-day table: the parent task's due date for a subtask;
+ * `fallback` (the row's own due date) when the task has no parent. A parent without a due date → null.
+ */
+export function milestoneDate(
+  parentTask: { dueDate?: string | null } | null | undefined,
+  fallback: Date | string | null | undefined
+): Date | null {
+  if (parentTask) return projectDueDateToDate(parentTask.dueDate);
+  if (!fallback) return null;
+  const own = new Date(fallback);
+  return Number.isNaN(own.getTime()) ? null : own;
+}
+
+/**
  * The due date a DSM row should show: the linked Srijan task's when it has one (that's the shared
  * source of truth), otherwise the row's own.
  */

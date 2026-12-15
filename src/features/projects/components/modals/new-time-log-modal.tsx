@@ -43,6 +43,7 @@ import {
   MAX_LOG_MINUTES,
   MAX_LOG_DURATION_ERROR,
   SAME_DAY_LOG_ERROR,
+  NOTES_REQUIRED_ERROR,
 } from "../../utils/time-helpers";
 import { usePageViewState, usePageDraft, useClearPageDraft, useHadPageDraftOnMount } from "@/lib/navigation/use-url-state";
 
@@ -447,6 +448,11 @@ export function NewTimeLogModal({
       setSubmitError("Select a project first.");
       return;
     }
+    if (!notesText.trim()) {
+      setIsTimeLogInfoExpanded(true);
+      setSubmitError(NOTES_REQUIRED_ERROR);
+      return;
+    }
     setSubmitError("");
 
     setIsSubmitting(true);
@@ -482,7 +488,7 @@ export function NewTimeLogModal({
         timePeriod: timePeriodStr,
         date: logDate,
         billingType: billingType === "Billable" ? "BILLABLE" : "NON BILLABLE",
-        remarks: notesText || "",
+        remarks: notesText.trim(),
       };
 
       try {
@@ -508,7 +514,7 @@ export function NewTimeLogModal({
         timePeriod: timePeriodStr,
         date: logDate,
         billingType: billingType === "Billable" ? "BILLABLE" : "NON BILLABLE",
-        remarks: notesText || "No additional notes",
+        remarks: notesText.trim(),
         approvalStatus: "Pending",
       };
 
@@ -811,7 +817,7 @@ export function NewTimeLogModal({
                   {/* Notes Section with Rich Editor Toolbar */}
                   <div className="space-y-1.5 pt-1">
                     <label className="font-semibold text-muted-foreground text-xs">
-                      Notes
+                      Notes <span className="text-destructive">*</span>
                     </label>
 
                     <div className="rounded-md border border-input bg-background overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary">

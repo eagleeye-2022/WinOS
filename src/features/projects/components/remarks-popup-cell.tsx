@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareText, X, Loader2 } from "lucide-react";
+import { NOTES_REQUIRED_ERROR } from "../utils/time-helpers";
 
 /**
  * Table cell for an effort log's task notes (stored as `remarks`): shows a one-line preview, and clicking it opens a popup
@@ -24,9 +25,11 @@ export function RemarksPopupCell({
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const open = () => {
     setDraft(value);
+    setError("");
     setIsOpen(true);
   };
   const close = () => {
@@ -34,6 +37,11 @@ export function RemarksPopupCell({
   };
   const save = async () => {
     const trimmed = draft.trim();
+    // Notes are required on every effort log — they can be changed, not cleared.
+    if (!trimmed) {
+      setError(NOTES_REQUIRED_ERROR);
+      return;
+    }
     if (trimmed === value.trim()) {
       setIsOpen(false);
       return;
@@ -96,7 +104,10 @@ export function RemarksPopupCell({
                   <textarea
                     autoFocus
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      if (error) setError("");
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault();
@@ -109,6 +120,7 @@ export function RemarksPopupCell({
                     placeholder="Enter task notes for this effort log..."
                     className="min-h-[140px] w-full resize-y rounded-lg border border-input bg-background p-3 text-xs leading-relaxed text-foreground outline-none transition-all placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/40"
                   />
+                  {error && <p className="text-xs font-medium text-destructive">{error}</p>}
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>
                       Press <kbd className="rounded border bg-muted px-1 py-0.5 text-xs">Ctrl+Enter</kbd> to save

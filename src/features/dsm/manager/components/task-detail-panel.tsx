@@ -318,7 +318,7 @@ function TaskDetailPanel({ taskId }: { taskId: string }) {
   }
 
   const billablePct = detail.totalMinutes > 0 ? Math.round((detail.billableMinutes / detail.totalMinutes) * 100) : 0;
-  const overdue = daysOverdue(detail.dueDate, detail.isDone);
+  const overdue = daysOverdue(detail.milestone, detail.isDone);
 
   return (
     <div className="space-y-3.5 rounded-xl border bg-card p-4 text-[13px] shadow-2xs">
@@ -343,6 +343,21 @@ function TaskDetailPanel({ taskId }: { taskId: string }) {
         <span className="text-muted-foreground" title="Logged on this task today, everyone">
           Today <b className="font-mono text-foreground">{fmt(detail.todayMinutes)}</b>
         </span>
+        {/* Milestone: the parent task's due date (the task's own when it has no parent). */}
+        {detail.milestone && (
+          <span
+            className={cn("inline-flex items-center gap-1", overdue > 0 ? "text-destructive" : "text-muted-foreground")}
+            title="Due date of the parent task"
+          >
+            {overdue > 0 && <AlertTriangle size={13} />}
+            Milestone <b className={overdue > 0 ? "text-destructive" : "text-foreground"}>{detail.milestone}</b>
+            {overdue > 0 && (
+              <span className="font-semibold">
+                · {overdue} day{overdue === 1 ? "" : "s"} overdue
+              </span>
+            )}
+          </span>
+        )}
         {/* Pending approvals — hidden for now.
         {detail.pendingApprovals > 0 && (
           <span className="inline-flex items-center gap-1 text-warning">
@@ -443,17 +458,6 @@ function TaskDetailPanel({ taskId }: { taskId: string }) {
         <span>
           Status <b className="text-foreground">{detail.status}</b>
         </span>
-        {detail.dueDate && (
-          <span className={cn("inline-flex items-center gap-1", overdue > 0 && "text-destructive")}>
-            {overdue > 0 && <AlertTriangle size={13} />}
-            Due <b className={overdue > 0 ? "text-destructive" : "text-foreground"}>{detail.dueDate}</b>
-            {overdue > 0 && (
-              <span className="font-semibold">
-                · {overdue} day{overdue === 1 ? "" : "s"} overdue
-              </span>
-            )}
-          </span>
-        )}
         {detail.lastActivityAt && (
           <span>
             Last activity <b className="text-foreground">{timeAgo(detail.lastActivityAt)}</b>

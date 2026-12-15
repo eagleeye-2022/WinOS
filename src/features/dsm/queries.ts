@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { toUtcDate, getWeekRange, buildTaskListOptions, UNASSIGNED_PROJECT_CODE, type TaskListOption } from "./utils";
 import { entriesWithLinkedDueDates, withLinkedDueDates } from "./due-date-sync";
-import { effectiveDsmDueDate, projectDueDateToDate } from "@/lib/task-due-date";
+import { effectiveDsmDueDate, milestoneDate, projectDueDateToDate } from "@/lib/task-due-date";
 import { DEFAULT_PROJECT_PHASES } from "@/features/projects/data/mock-projects";
 import { DELETED_TASK_LIST_STATUS, isTaskDone } from "@/features/projects/types";
 import { decodeDescriptionWithTimePeriod } from "@/features/projects/utils/time-helpers";
@@ -52,6 +52,8 @@ export type EntryTask = {
     owner?: string | null;
     owners?: { userId: string }[];
     project?: { id: string; name: string; code?: string | null; ownerId?: string | null } | null;
+    /** Parent task (subtasks only) — its due date is the row's "Milestone". */
+    parentTask?: { dueDate?: string | null } | null;
   } | null;
   /** Project picked for the row — set even when no project task is linked. */
   projectId?: string | null;
@@ -179,6 +181,7 @@ const entryInclude = {
           completionPercentage: true,
           // Shared with the DSM row's own due date — see due-date-sync.ts.
           dueDate: true,
+          parentTask: { select: { dueDate: true } }, // "Milestone" column
           ownerId: true,
           owner: true,
           owners: { select: { userId: true } },
@@ -428,6 +431,8 @@ export type YesterdayTaskItem = {
   effortTo: string | null;
   /** Due date of the task (or its linked project task). */
   dueDate: Date | string | null;
+  /** "Milestone": the linked task's parent's due date; the row's due date when it has no parent. */
+  milestone: Date | string | null;
   /** Project of the linked task (or the DSM row's own project); null when none. */
   projectName?: string | null;
   /** Title of the linked project task. */
@@ -453,6 +458,8 @@ export type YesterdayLoggedTask = {
   effortTo: string | null;
   /** Due date of the project task. */
   dueDate: Date | string | null;
+  /** "Milestone": the parent task's due date; the task's own when it has no parent. */
+  milestone: Date | string | null;
   /** The notes written on that day's effort logs of this task. */
   notes: string[];
 };
@@ -471,7 +478,9 @@ export async function getLoggedTasksOutsideDsm(
   const dayEffort = (await getDayEffort(userId, dateStr)).filter((row) => !inDsm.has(row.taskId) && row.task);
   const spans = await getDailyTimeSummaryForTasks(userId, dayEffort.map((row) => row.taskId), dateStr);
   return dayEffort
-    .map((row) => ({
+    .map((row) => {
+      const dueDate = row.task?.dueDate ? projectDueDateToDate(row.task.dueDate) : null;
+      return {
       taskId: row.taskId,
       code: row.task!.code,
       title: row.task!.title,
@@ -484,9 +493,11 @@ export async function getLoggedTasksOutsideDsm(
       minutes: row.minutes,
       effortFrom: spans[row.taskId]?.firstStart ?? null,
       effortTo: spans[row.taskId]?.lastStop ?? null,
-      dueDate: row.task?.dueDate ? projectDueDateToDate(row.task.dueDate) : null,
+      dueDate,
+      milestone: milestoneDate(row.task?.parentTask, dueDate),
       notes: spans[row.taskId]?.notes ?? [],
-    }));
+      };
+    });
 }
 
 export type YesterdaySummary = {
@@ -541,7 +552,16 @@ export async function getYesterdaySummary(): Promise<YesterdaySummary> {
           recurringTaskId: true,
           dueDate: true,
           project: { select: { name: true } },
-          projectTask: { select: { code: true, title: true, projectId: true, dueDate: true, project: { select: { name: true } } } },
+          projectTask: {
+            select: {
+              code: true,
+              title: true,
+              projectId: true,
+              dueDate: true,
+              parentTask: { select: { dueDate: true } },
+              project: { select: { name: true } },
+            },
+          },
         },
       },
     },
@@ -586,6 +606,7 @@ export async function getYesterdaySummary(): Promise<YesterdaySummary> {
           title: string | null;
           projectId: string | null;
           dueDate?: string | null;
+          parentTask?: { dueDate?: string | null } | null;
           project: { name: string } | null;
         } | null;
       }) => ({
@@ -606,6 +627,7 @@ export async function getYesterdaySummary(): Promise<YesterdaySummary> {
         effortFrom: t.projectTaskId ? effort[t.projectTaskId]?.firstStart ?? null : null,
         effortTo: t.projectTaskId ? effort[t.projectTaskId]?.lastStop ?? null : null,
         dueDate: effectiveDsmDueDate(t.dueDate, t.projectTask?.dueDate),
+        milestone: milestoneDate(t.projectTask?.parentTask, effectiveDsmDueDate(t.dueDate, t.projectTask?.dueDate)),
       })
     ),
   };
@@ -1476,7 +1498,14 @@ function logMatchesDay(logDate: Date, dStr: string): boolean {
 export type DayEffortRow = {
   taskId: string;
   minutes: number;
-  task: { code: string; title: string; status?: string; dueDate?: string | null; project: { id: string; name: string } | null } | null;
+  task: {
+    code: string;
+    title: string;
+    status?: string;
+    dueDate?: string | null;
+    parentTask?: { dueDate?: string | null } | null;
+    project: { id: string; name: string } | null;
+  } | null;
   /** Logged on a WhyFi School learning card (its project is a LEARNING list). */
   isLearning?: boolean;
 };
@@ -1551,7 +1580,14 @@ export async function getDayEffort(userId: string, dStr: string): Promise<DayEff
       duration: true,
       date: true,
       task: {
-        select: { code: true, title: true, status: true, dueDate: true, project: { select: { id: true, name: true, projectCategory: true } } },
+        select: {
+          code: true,
+          title: true,
+          status: true,
+          dueDate: true,
+          parentTask: { select: { dueDate: true } },
+          project: { select: { id: true, name: true, projectCategory: true } },
+        },
       },
     },
   });
@@ -1566,6 +1602,7 @@ export async function getDayEffort(userId: string, dStr: string): Promise<DayEff
           title: log.task.title,
           status: log.task.status,
           dueDate: log.task.dueDate,
+          parentTask: log.task.parentTask ?? null,
           project: log.task.project
             ? {
                 id: log.task.project.id,

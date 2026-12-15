@@ -12,7 +12,7 @@ import { PAYROLL_DAY_LABEL, isOff, paidDaysSoFar, paySoFar, type PayrollDay, typ
 import type { MonthEffort } from "../server/month-effort";
 import { DAY_KIND_STYLE, formatDayKey, formatDays, formatInr, formatInrExact } from "./format";
 
-type BoxKey = "all" | "working" | "rest" | "holiday" | "present" | "leave" | "absent" | "lop" | "effort" | "paid";
+type BoxKey = "all" | "working" | "rest" | "holiday" | "present" | "leave" | "lop" | "effort" | "paid";
 
 const FILTERS: Record<BoxKey, (d: PayrollDay, effort: number) => boolean> = {
   all: () => true,
@@ -22,7 +22,6 @@ const FILTERS: Record<BoxKey, (d: PayrollDay, effort: number) => boolean> = {
   holiday: (d) => d.kind === "HOLIDAY",
   present: (d) => d.present > 0,
   leave: (d) => d.paidLeave > 0 || d.unpaidLeave > 0 || Boolean(d.leaveName),
-  absent: (d) => d.absent > 0,
   lop: (d) => d.lop > 0,
   effort: (_d, effort) => effort > 0,
   paid: (d) => d.paid > 0,
@@ -72,7 +71,9 @@ export function PayrollDashboard({
   /** Opens a day's attendance actions; undefined when the viewer can't act on days. */
   onOpenDay?: (key: string) => void;
 }) {
-  const [open, setOpen] = usePageViewState<BoxKey | null>("payroll:box", null);
+  const [savedOpen, setOpen] = usePageViewState<BoxKey | null>("payroll:box", null);
+  // A box remembered from before it was removed (e.g. "absent") opens nothing.
+  const open = savedOpen && savedOpen in FILTERS ? savedOpen : null;
   const restDays = s.sundays + s.saturdaysOff;
   const leaves = s.paidLeave + s.unpaidLeave;
   const paidSoFar = paidDaysSoFar(days, todayKey);
@@ -84,8 +85,8 @@ export function PayrollDashboard({
     { key: "holiday", label: "Holidays", value: String(s.holidays) },
     { key: "present", label: "Present", value: formatDays(s.present), tone: "good" },
     { key: "leave", label: "Leaves", value: formatDays(leaves) },
-    { key: "absent", label: "Absent", value: formatDays(s.absent), tone: s.absent > 0 ? "bad" : undefined },
-    { key: "lop", label: "Loss of Pay", value: formatDays(s.lopDays), tone: s.lopDays > 0 ? "bad" : undefined },
+    // Absent days are part of LOP (unpaid leave + absent + sandwich), so they share one box.
+    { key: "lop", label: "LOP / Absent", value: formatDays(s.lopDays), tone: s.lopDays > 0 ? "bad" : undefined },
     {
       key: "effort",
       label: "Effort Hours",
@@ -207,7 +208,7 @@ export function PayrollDashboard({
 
 /**
  * The month's calculation as one table: each figure is a column, the month is the row.
- * Total days − Sundays − Saturdays off − holidays = working days; paid days = total − LOP; then the salary
+ * Total days − rest days (Sundays + Saturdays off) − holidays = working days; paid days = total − LOP; then the salary
  * columns (filled in by themselves once a salary is set).
  */
 function CalculationTable({ summary: s, effort, paidSoFar }: { summary: PayrollSummary; effort: MonthEffort; paidSoFar: number }) {
@@ -222,17 +223,17 @@ function CalculationTable({ summary: s, effort, paidSoFar }: { summary: PayrollS
   const bad = (n: number): Col["tone"] => (n > 0 ? "bad" : undefined);
   const days: Col[] = [
     { label: "Total Days", value: String(s.calendarDays) },
-    { label: "Sundays", value: `− ${s.sundays}`, tone: "muted" },
-    { label: "Saturdays Off", value: `− ${s.saturdaysOff}`, tone: "muted" },
+    // Sundays + the person's Saturdays off, as one column.
+    { label: "Rest Days", value: `− ${s.sundays + s.saturdaysOff}`, tone: "muted" },
     { label: "Holidays", value: `− ${s.holidays}`, tone: "muted" },
     ...(s.beforeJoining > 0 ? [{ label: "Before Joining", value: `− ${s.beforeJoining}`, tone: "muted" as const }] : []),
     { label: "Working Days", value: String(s.workingDays), tone: "total" },
     { label: "Present", value: formatDays(s.present) },
     { label: "Paid Leave", value: formatDays(s.paidLeave) },
     { label: "Unpaid Leave", value: formatDays(s.unpaidLeave), tone: bad(s.unpaidLeave) },
-    { label: "Absent", value: formatDays(s.absent), tone: bad(s.absent) },
     ...(s.sandwichLop > 0 ? [{ label: "Sandwich (LOP)", value: formatDays(s.sandwichLop), tone: "bad" as const }] : []),
-    { label: "Loss of Pay", value: formatDays(s.lopDays), tone: bad(s.lopDays) },
+    // Unpaid leave + absent + sandwich — absent days are counted here, not in a column of their own.
+    { label: "LOP / Absent", value: formatDays(s.lopDays), tone: bad(s.lopDays) },
     { label: "Paid Days", value: `${formatDays(paidSoFar)} / ${s.calendarDays}`, tone: "total" },
   ];
   const effortCols: Col[] = [

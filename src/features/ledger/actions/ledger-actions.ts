@@ -41,6 +41,7 @@ import {
   parseDurationMinutes,
   resolveLogTimePeriod,
   sameDayLogError,
+  NOTES_REQUIRED_ERROR,
   toISTDateString,
 } from "@/features/projects/utils/time-helpers";
 import {
@@ -1318,6 +1319,10 @@ export async function updateTimeLogAction(logId: string, updates: Partial<TimeLo
     if (err) throw new Error(err);
   }
   if (updates.remarks !== undefined || updates.timePeriod !== undefined) {
+    // Notes are required: they can be changed but not cleared (older logs without notes still save).
+    if (!(updates.remarks ?? current.remarks ?? "").trim() && (current.remarks ?? "").trim()) {
+      throw new Error(NOTES_REQUIRED_ERROR);
+    }
     data.description = encodeDescriptionWithTimePeriod(
       updates.remarks ?? current.remarks,
       updates.timePeriod ?? current.timePeriod

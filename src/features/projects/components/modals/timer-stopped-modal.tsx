@@ -27,7 +27,7 @@ interface TimerStoppedModalProps {
   onDiscardLog?: () => void;
 }
 
-import { formatTime12h, isSameLocalDay, SAME_DAY_LOG_ERROR, toLocalDateString } from "../../utils/time-helpers";
+import { formatTime12h, isSameLocalDay, NOTES_REQUIRED_ERROR, SAME_DAY_LOG_ERROR, toLocalDateString } from "../../utils/time-helpers";
 import { formatShortDate } from "@/features/dsr/reporting";
 
 // Format date time for display (e.g., 30/07/2026 4:04 PM)
@@ -179,7 +179,7 @@ export function TimerStoppedModal({
     }
 
     if (!notes.trim()) {
-      setErrorMsg("Please add notes on what you worked on.");
+      setErrorMsg(NOTES_REQUIRED_ERROR);
       return;
     }
 
@@ -386,7 +386,7 @@ export function TimerStoppedModal({
               value={notes}
               onChange={(e) => {
                 setNotes(e.target.value);
-                setErrorMsg("");
+                if (errorMsg === NOTES_REQUIRED_ERROR) setErrorMsg("");
               }}
               placeholder="What were you working on?"
               className="w-full rounded-xl border border-input bg-muted/20 p-3 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-1 focus:ring-primary resize-none font-sans dark:border-zinc-800 dark:bg-[#09090b] dark:text-zinc-100 dark:placeholder-zinc-500"

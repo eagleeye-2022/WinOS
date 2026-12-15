@@ -40,7 +40,9 @@ export function SelfReviewButton({ entryId, selfReviewed }: { entryId: string; s
           }
           setDone(true);
           toast.success("DSM self-reviewed");
-          router.refresh();
+          // Straight on to My Reporting (/report, or /report/my for managers).
+          if (res.redirectTo) router.push(res.redirectTo);
+          else router.refresh();
         })
       }
       title="Mark that you've reviewed your own DSM"

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Clock, Calendar, FileText, Loader2, Check, AlertCircle } from "lucide-react";
 import { TimeLogEntry } from "../../types";
 import { updateTimeLogAction } from "../../actions/project-actions";
-import { toLocalDateString } from "../../utils/time-helpers";
+import { NOTES_REQUIRED_ERROR, toLocalDateString } from "../../utils/time-helpers";
 
 interface EditTimeLogModalProps {
   isOpen: boolean;
@@ -50,6 +50,11 @@ export function EditTimeLogModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Notes are required on every effort log (only editable here by admins).
+    if (isAdmin && !remarks.trim()) {
+      setError(NOTES_REQUIRED_ERROR);
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
 
@@ -60,7 +65,7 @@ export function EditTimeLogModal({
         duration,
         date,
         billingType,
-        remarks,
+        remarks: remarks.trim(),
         approvalStatus,
       });
 
@@ -192,7 +197,7 @@ export function EditTimeLogModal({
           )}
 
           <div>
-            <label className="text-xs font-semibold text-foreground mb-1 block">Description / Notes</label>
+            <label className="text-xs font-semibold text-foreground mb-1 block">Description / Notes <span className="text-destructive">*</span></label>
             <textarea
               rows={3}
               value={remarks}

@@ -14,6 +14,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
+import { MemberProfileSearch } from "@/features/attendance/components/member-profile-search";
 
 export interface PulseCrumb {
   label: string;
@@ -128,6 +129,10 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
   // Back goes one step up the trail; only Pulse Home (whose parent is itself) has nowhere to go.
   const canGoBack = Boolean(parent && (parent.onClick || (parent.href && parent.href !== pathname)));
 
+  // /pulse/profile/<id> (not /pulse/profile/new) — another member's profile.
+  const profileMatch = /^\/pulse\/profile\/([^/]+)\/?$/.exec(pathname);
+  const memberProfileId = profileMatch && profileMatch[1] !== "new" ? profileMatch[1] : null;
+
   return (
     <nav
       aria-label="Breadcrumb"
@@ -173,6 +178,13 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
           );
         })}
       </ol>
+
+      {/* A member's profile: search another member and jump to their profile. */}
+      {memberProfileId && (
+        <div className="ml-auto flex w-full max-w-xs shrink-0 justify-end pl-2">
+          <MemberProfileSearch currentUserId={memberProfileId} />
+        </div>
+      )}
     </nav>
   );
 }

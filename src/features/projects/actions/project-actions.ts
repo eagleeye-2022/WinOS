@@ -5002,6 +5002,7 @@ import {
   parseDateAndTimeToDate,
   toISTDateString,
   sameDayLogError,
+  NOTES_REQUIRED_ERROR,
 } from "../utils/time-helpers";
 
 function formatMinutes(totalMinutes: number): string {
@@ -5507,6 +5508,8 @@ export async function updateTimeLogAction(
   if (updates.remarks !== undefined || updates.timePeriod !== undefined) {
     const { timePeriod: existingTp, remarks: existingRem } = decodeDescriptionWithTimePeriod(existingLog.description);
     const newRemarks = updates.remarks !== undefined ? updates.remarks : existingRem;
+    // Notes are required: they can be changed but not cleared (older logs without notes still save).
+    if (!(newRemarks ?? "").trim() && (existingRem ?? "").trim()) throw new Error(NOTES_REQUIRED_ERROR);
     const newTp = updates.timePeriod !== undefined ? updates.timePeriod : existingTp;
     dataToUpdate.description = encodeDescriptionWithTimePeriod(newRemarks, newTp);
   }

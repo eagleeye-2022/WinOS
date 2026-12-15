@@ -141,7 +141,7 @@ export function YesterdayTaskList({
               <PriorityBadge priority={t.priority} />
             </td>
             <td className="py-2 pr-3 align-top whitespace-nowrap">
-              <DueDateCell dueDate={t.dueDate} />
+              <DueDateCell dueDate={t.milestone} />
             </td>
             <td className="py-2 pr-3 align-top whitespace-nowrap">
               <EffortSpanCell span={formatEffortSpan(t.effortFrom, t.effortTo)} />
@@ -214,7 +214,7 @@ export function YesterdayTaskList({
               <PriorityBadge priority={null} />
             </td>
             <td className="py-2 pr-3 align-top whitespace-nowrap">
-              <DueDateCell dueDate={t.dueDate} />
+              <DueDateCell dueDate={t.milestone} />
             </td>
             <td className="py-2 pr-3 align-top whitespace-nowrap">
               <EffortSpanCell span={formatEffortSpan(t.effortFrom, t.effortTo)} />
@@ -254,7 +254,7 @@ export function YesterdayTaskList({
               <th className="py-2 pr-3">Task ID</th>
               <th className="py-2 pr-3">Task / Subtask</th>
               <th className="w-20 py-2 pr-3">Priority</th>
-              <th className="py-2 pr-3">Due Date</th>
+              <th className="py-2 pr-3" title="Due date of the parent task">Milestone</th>
               <th className="py-2 pr-3">Effort Time</th>
               <th className="py-2 pr-3">Effort Logs</th>
               <th className="py-2 pr-3">Task Notes</th>

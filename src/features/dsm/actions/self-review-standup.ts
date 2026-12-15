@@ -3,9 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { ROUTES } from "@/constants/routes";
 import { SELF_REVIEWED_EVENT } from "../utils";
 
-export type SelfReviewState = { message?: string };
+export type SelfReviewState = {
+  message?: string;
+  /** After self-reviewing: My Reporting — /report/my for managers, /report for everyone else. */
+  redirectTo?: string;
+};
 
 /**
  * A member marks their own submitted DSM as self-reviewed. It's only a mark — a "Self-Reviewed"
@@ -20,7 +25,10 @@ export async function selfReviewStandup(entryId: string): Promise<SelfReviewStat
   const d = db as any;
 
   // Re-query the user so a stale JWT pointing at a deleted user fails cleanly.
-  const user = await d.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, email: true } });
+  const user = await d.user.findUnique({
+    where: { id: session.user.id },
+    select: { id: true, name: true, email: true, role: true },
+  });
   if (!user) return { message: "Your session is no longer valid. Please sign out and sign back in." };
 
   const entry = await d.standupEntry.findUnique({
@@ -50,5 +58,5 @@ export async function selfReviewStandup(entryId: string): Promise<SelfReviewStat
   revalidatePath("/dsm/my");
   revalidatePath("/dsm/all");
   revalidatePath(`/dsm/member/${user.id}`);
-  return { message: "self-reviewed" };
+  return { message: "self-reviewed", redirectTo: user.role === "MANAGER" ? ROUTES.dsrMy : ROUTES.dsr };
 }
