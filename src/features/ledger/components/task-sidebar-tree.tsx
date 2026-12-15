@@ -360,10 +360,10 @@ export function TaskSidebarTree({
           className={cn(
             // Same width at every depth — deeper levels move right and the panel scrolls sideways.
             "relative w-[272px] overflow-hidden rounded-xl border p-3.5 shadow-2xs transition-all cursor-pointer space-y-2.5 group",
-            "bg-white dark:bg-[#111214]",
+            // The task open on the right: solid blue outline + light blue tint so it stands out.
             isSelected
-              ? "border-primary/70 ring-1 ring-primary/40 shadow-md"
-              : "border-slate-200/90 dark:border-neutral-800 hover:border-primary/60 hover:shadow-md"
+              ? "border-primary bg-primary/15 ring-2 ring-primary shadow-md dark:bg-primary/10"
+              : "bg-white dark:bg-[#111214] border-slate-200/90 dark:border-neutral-800 hover:border-primary/60 hover:shadow-md"
           )}
         >
           {/* Top Row: Task Code, Status select, 👁 / ⋮ / ⇄ */}
