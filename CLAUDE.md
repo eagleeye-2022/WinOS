@@ -120,9 +120,14 @@ custom templates and saved edits of built-in ones (same id as the built-in, whic
 `src/features/projects/template-utils.ts`) with phase codes `P1`, `P2`… so the task board shows only
 their own columns.
 
-**Setu (BNI networking)**: `src/features/setu/` ↔ `/setu/*` (`/setu` → `/setu/121-meetings`). Concept from the
+**Setu (BNI networking)**: `src/features/setu/` ↔ `/setu/*` (`/setu` and `/sales` → `/setu/my-day`). Concept from the
 original Setu artefact, visuals from the Setu Figma. Five feature tabs under one header (`components/bni/setu-shell.tsx`:
-title, chapter chip, live stats) and in the sidebar (`nav.ts`): **121 Meetings** (one card per BNI member; member dialog
+title, chapter chip, live stats) and in the sidebar (`nav.ts`), plus a read-only **Insights** tab (`/setu/insights`, `components/bni/insights-view.tsx`, pure maths in
+`chapter-insights.ts`, tests `setu-chapter-insights.test.ts`: year totals vs the year before, monthly 121s / referrals /
+won value, pipeline by stage, loss reasons, top referrers with the business they closed, team pipeline, members due a 121)
+and **My Day** first in the sidebar (`/setu/my-day`, `components/bni/my-day-view.tsx`, pure rules in `my-day.ts`, tests
+`setu-my-day.test.ts`; `?scope=mine|all`. "Mine" = records I own; meetings I host/attend; to-dos and referrals I wrote.
+The pipeline board has a matching `?owner=all|me|<userId>` filter): **121 Meetings** (one card per BNI member; member dialog
 with referral summary, meeting-notes timeline, to-dos, Call Now → call note, Schedule Meeting, Convert Refs;
 `?member=<id>` opens it — `ROUTES.setuMember`), **Sales Pipeline** (12-column board: Prospect, Discovery Mtg,
 Est./Proposal, Estimate Sent, Client Meet 1/2, Negotiation, Agreement, Deal Won, On Hold, Lost, Mixed/Opport.),

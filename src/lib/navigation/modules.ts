@@ -55,8 +55,8 @@ export const NAV_MODULES: readonly NavModule[] = [
     // BNI networking: 121 Meetings → Referrals → Sales Pipeline (replaces the old "Sales" placeholder; /sales redirects here).
     id: "setu",
     label: "Setu",
-    // 121 Meetings — /setu itself just redirects here.
-    homeHref: "/setu/121-meetings",
+    // My Day — /setu itself just redirects here.
+    homeHref: "/setu/my-day",
     // No module-access gate yet — the key has no PermissionModule row, so the switcher shows it.
     moduleKey: "SETU",
     prefixes: ["/setu"],

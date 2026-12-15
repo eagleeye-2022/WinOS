@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
       { source: "/dsr/manage", destination: "/report/all", permanent: false },
       { source: "/dsr/:path*", destination: "/report/:path*", permanent: false },
       // The "Sales" placeholder module became Setu (BNI networking).
-      { source: "/sales", destination: "/setu/121-meetings", permanent: false },
+      { source: "/sales", destination: "/setu/my-day", permanent: false },
       // The sales-CRM list pages Setu had before the BNI restructure.
       { source: "/setu/tasks", destination: "/setu/pipeline", permanent: false },
       { source: "/setu/leads", destination: "/setu/pipeline", permanent: false },

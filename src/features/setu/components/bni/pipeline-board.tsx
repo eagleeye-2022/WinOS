@@ -100,8 +100,22 @@ export function PipelineBoard() {
   const deals = useSetuStore((s) => s.deals);
   const notes = useSetuStore((s) => s.notes);
   const proposals = useSetuStore((s) => s.proposals);
+  const me = useSetuStore((s) => s.me);
+  const team = useSetuStore((s) => s.team);
   const bni = useBni();
   const [q, setQ] = useUrlState("q", "");
+  // "all" = everyone, "me" = mine, else a user id.
+  const [ownerParam, setOwner] = useUrlState("owner", "all");
+  const ownerOptions = useMemo(
+    () => [
+      { value: "all", label: "All owners" },
+      { value: "me", label: "Mine" },
+      ...team.filter((t) => t.id !== me.id && deals.some((d) => d.ownerId === t.id)).map((t) => ({ value: t.id, label: t.name })),
+    ],
+    [team, me.id, deals]
+  );
+  const owner = ownerOptions.some((o) => o.value === ownerParam) ? ownerParam : "all";
+  const ownerId = owner === "all" ? "" : owner === "me" ? me.id : owner;
   const [origin, setOrigin] = useUrlState<OriginFilter>("source", "all", { allowed: ORIGIN_VALUES });
   const [stageFilter, setStageFilter] = useUrlState<BniStage | "">("stage", "", { allowed: BNI_STAGE_IDS });
   const [create, setCreate] = usePageViewState<ProspectPreset | null>("Pipeline:create", null);
@@ -126,10 +140,11 @@ export function PipelineBoard() {
       deals.filter(
         (d) =>
           isPipelineRecord(d) &&
+          (!ownerId || d.ownerId === ownerId) &&
           (origin === "all" || (!isOpportunity(d) && (origin === "121" ? tagsOf(d).origin === "121" || sources.has(d.id) : tagsOf(d).origin === origin))) &&
           matchesText(q, d.contactName, d.company, d.source, d.phone, d.title, d.remark, d.leadCode)
       ),
-    [deals, origin, q, sources]
+    [deals, origin, q, sources, ownerId]
   );
   const byStage = useMemo(() => {
     const map = new Map<BniStage, Deal[]>(BNI_STAGES.map((s) => [s.id, []]));
@@ -148,7 +163,7 @@ export function PipelineBoard() {
     }
     void attempt(bni.setStage(id, stage), `${d.contactName} → ${BNI_STAGE_BY_ID[stage].label}`);
   };
-  const filtered = Boolean(q) || origin !== "all" || Boolean(stageFilter);
+  const filtered = Boolean(q) || origin !== "all" || Boolean(stageFilter) || owner !== "all";
 
   return (
     <SetuShell
@@ -190,12 +205,14 @@ export function PipelineBoard() {
       >
         <PanelSearch value={q} onChange={setQ} placeholder="Search prospects by name, business, connector, phone, code…" />
         <FilterDropdown label="Source" value={origin} onChange={(v) => setOrigin(v as OriginFilter)} options={ORIGIN_VALUES.map((v) => ({ value: v, label: ORIGIN_LABEL[v] }))} className="h-10" />
+        <FilterDropdown label="Owner" value={owner} onChange={setOwner} options={ownerOptions} className="h-10" />
         <ClearFilters
           show={filtered}
           onClick={() => {
             setQ("");
             setOrigin("all");
             setStageFilter("");
+            setOwner("all");
           }}
         />
       </FilterPanel>

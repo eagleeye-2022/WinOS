@@ -17,10 +17,21 @@ import { SetuPage } from "../setu-ui";
 // style: page title with the chapter chip and its actions, stat cards, filter panels, chip pills
 // and section cards.
 
-export type SetuTab = "meetings" | "pipeline" | "bot" | "contacts" | "referrals";
+export type SetuTab = "meetings" | "pipeline" | "bot" | "contacts" | "referrals" | "insights" | "my-day";
 
-/** Page frame for the five Setu features (navigation between them is the sidebar). */
-export function SetuShell({ title, actions, children }: { tab: SetuTab; title: string; actions?: React.ReactNode; children: React.ReactNode }) {
+/** Page frame for the Setu features (navigation between them is the sidebar). `stats={false}` hides the all-time stat cards. */
+export function SetuShell({
+  title,
+  actions,
+  stats: showStats = true,
+  children,
+}: {
+  tab: SetuTab;
+  title: string;
+  actions?: React.ReactNode;
+  stats?: boolean;
+  children: React.ReactNode;
+}) {
   const deals = useSetuStore((s) => s.deals);
   const notes = useSetuStore((s) => s.notes);
   const meetings = useSetuStore((s) => s.meetings);
@@ -47,13 +58,15 @@ export function SetuShell({ title, actions, children }: { tab: SetuTab; title: s
       </div>
 
       {/* Stat cards in the app style: label + small icon, the figure underneath. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi icon={Users} label="Prospects" value={stats.prospects} />
-        <Kpi icon={CalendarCheck} label="121 meetings" value={stats.meetings121} />
-        <Kpi icon={ArrowDownLeft} label="Refs received" value={stats.refsReceived} />
-        <Kpi icon={ArrowUpRight} label="Refs given" value={stats.refsGiven} />
-        <Kpi icon={Trophy} label="Won" value={stats.won} tone="text-success" />
-      </div>
+      {showStats && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <Kpi icon={Users} label="Prospects" value={stats.prospects} />
+          <Kpi icon={CalendarCheck} label="121 meetings" value={stats.meetings121} />
+          <Kpi icon={ArrowDownLeft} label="Refs received" value={stats.refsReceived} />
+          <Kpi icon={ArrowUpRight} label="Refs given" value={stats.refsGiven} />
+          <Kpi icon={Trophy} label="Won" value={stats.won} tone="text-success" />
+        </div>
+      )}
 
       {children}
     </SetuPage>
