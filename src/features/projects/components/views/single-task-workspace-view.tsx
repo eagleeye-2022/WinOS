@@ -2252,7 +2252,7 @@ export function SingleTaskWorkspaceView({
                   )}
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Due Date</span>
+                  <span className="text-muted-foreground block text-xs font-medium mb-1 dark:text-zinc-400">Milestone</span>
                   {canEditFields ? (
                     <input
                       type="date"

@@ -11,7 +11,7 @@ import {
   List,
 } from "lucide-react";
 import { StatusPill } from "@/components/pulse/pulse-ui";
-import { PeriodNav, periodKind } from "@/components/shared/period-nav";
+import { PeriodNav, PeriodStepArrows, periodKind, shiftPeriod } from "@/components/shared/period-nav";
 import { AttendanceRecord, ActionRequiredItem, EmployeeProfile, MonthlySummary } from "../types";
 import { AttendanceWeekView } from "./attendance-week-view";
 import { AttendanceMonthView } from "./attendance-month-view";
@@ -222,6 +222,21 @@ export function EmployeeAttendanceView({
               Today
             </button>
           )}
+
+          {/* ‹ › previous / next week (Week view) or month (Month view). */}
+          <PeriodStepArrows
+            unit={viewMode === "week" ? "week" : "month"}
+            onPrev={() =>
+              setSelectedDate(
+                viewMode === "week" ? shiftPeriod(selectedDate, -7) : `${shiftPeriod(selectedDate.slice(0, 7), -1)}-01`
+              )
+            }
+            onNext={() =>
+              setSelectedDate(
+                viewMode === "week" ? shiftPeriod(selectedDate, 7) : `${shiftPeriod(selectedDate.slice(0, 7), 1)}-01`
+              )
+            }
+          />
 
           <div className="flex items-center rounded-md border border-border/70 bg-muted/50 p-0.5">
             <button

@@ -54,7 +54,7 @@ export function TeamPayrollGrid({ month, rows, todayKey }: { month: string; rows
               })}
               <th className="px-2 py-2 text-right font-semibold">Work</th>
               <th className="px-2 py-2 text-right font-semibold">Pres.</th>
-              <th className="px-2 py-2 text-right font-semibold">LOP</th>
+              <th className="px-2 py-2 text-right font-semibold">LOP / Absent</th>
               <th className="px-2 py-2 text-right font-semibold">Paid</th>
               <th className="px-3 py-2 text-right font-semibold">Net pay</th>
             </tr>

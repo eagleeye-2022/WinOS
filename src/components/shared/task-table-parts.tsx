@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { Calendar, Clock, Timer, Filter, ChevronDown, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { projectPillName } from "@/features/projects/utils/project-name";
 import { WHYFI_PROJECT_LABEL } from "@/features/whyfi/constants";
 
@@ -390,33 +391,52 @@ export function EffortSpanCell({ span }: { span: string | undefined }) {
 
 /**
  * "Task Notes" cell: the notes written on the task's effort logs that day, one per log (earliest
- * first), or —. Long notes are clamped to 3 lines; the full text is in the tooltip. `singleLine`
- * keeps it to one line (first note, cut short, "+N" for the rest) for tables whose rows stay on
- * one line; every note is in the tooltip.
+ * first), or —. Shows only the first note on one line, cut short with "…" ("+N" for the rest);
+ * clicking it opens a pop-up with every note in full. `singleLine` only narrows the cell, for
+ * tables whose rows stay on one line.
  */
 export function TaskNotesCell({ notes, singleLine = false }: { notes: string[] | undefined; singleLine?: boolean }) {
+  const [open, setOpen] = useState(false);
   if (!notes || notes.length === 0) return <span className="text-xs text-muted-foreground/60">—</span>;
-  if (singleLine) {
-    return (
-      <span title={notes.join("\n")} className="flex max-w-[260px] items-center gap-1 text-xs text-foreground/90">
-        <span className="min-w-0 truncate">{notes[0]}</span>
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="View notes"
+        className={cn(
+          "flex cursor-pointer items-center gap-1 rounded text-left text-xs text-foreground/90 hover:text-primary hover:underline",
+          singleLine ? "max-w-[260px]" : "max-w-[220px]"
+        )}
+      >
+        <span className="min-w-0 truncate">{notes[0].replace(/\s+/g, " ").trim()}</span>
         {notes.length > 1 && (
-          <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
+          <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground no-underline">
             +{notes.length - 1}
           </span>
         )}
-      </span>
-    );
-  }
-  return (
-    <ul className="flex min-w-[180px] max-w-[280px] flex-col gap-1">
-      {notes.map((note, i) => (
-        <li key={i} title={note} className="line-clamp-3 whitespace-pre-line break-words text-xs text-foreground/90">
-          {notes.length > 1 && <span className="mr-1 text-muted-foreground">•</span>}
-          {note}
-        </li>
-      ))}
-    </ul>
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Task Notes</DialogTitle>
+          </DialogHeader>
+          <ul className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto pr-1">
+            {notes.map((note, i) => (
+              <li
+                key={i}
+                className="whitespace-pre-line break-words rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm text-foreground"
+              >
+                {notes.length > 1 && (
+                  <span className="mb-1 block text-xs font-semibold text-muted-foreground">Note {i + 1}</span>
+                )}
+                {note}
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

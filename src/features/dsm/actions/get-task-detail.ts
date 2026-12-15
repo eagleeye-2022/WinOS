@@ -42,6 +42,8 @@ export type DsmTaskDetail = {
   title: string;
   status: string;
   dueDate: string | null;
+  /** "Milestone": the parent task's due date ("DD/MM/YYYY"); the task's own when it has no parent. */
+  milestone: string | null;
   projectName: string | null;
   owners: string[];
   totalMinutes: number;
@@ -101,6 +103,7 @@ export async function getDsmTaskDetailAction(
       status: true,
       completionPercentage: true,
       dueDate: true,
+      parentTask: { select: { dueDate: true } },
       owner: true,
       updatedAt: true,
       lastActivityDate: true,
@@ -219,6 +222,11 @@ export async function getDsmTaskDetailAction(
       title: task.title,
       status: task.status,
       dueDate: task.dueDate && task.dueDate !== "--" ? task.dueDate : null,
+      milestone: (() => {
+        // Parent task's due date for a subtask; the task's own when it has no parent.
+        const v: string | null | undefined = task.parentTask ? task.parentTask.dueDate : task.dueDate;
+        return v && v !== "--" ? v : null;
+      })(),
       projectName: task.project?.name ?? null,
       owners,
       totalMinutes: billableMinutes + nonBillableMinutes,

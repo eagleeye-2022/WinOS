@@ -29,6 +29,7 @@ import { addTask, type AddTaskState } from "../actions/add-task";
 import { toggleSummaryTask, saveSummaryTask, deleteSummaryTask, getDsrCompletionForDay, getMemberLoggedTasksForDay, type SummaryTaskState, type DsrDayCompletion } from "../actions/yesterday-summary";
 import { setLoggedTaskDoneAction } from "@/features/dsm/actions/set-logged-task-done";
 import type { YesterdayLoggedTask } from "@/features/dsm/queries";
+import { milestoneDate } from "@/lib/task-due-date";
 import { updateLearningText, type UpdateLearningState } from "../actions/update-learning";
 import { editBlocker, type EditBlockerState } from "@/features/blockers/actions/edit-blocker";
 import { deleteBlocker, type DeleteBlockerState } from "@/features/blockers/actions/delete-blocker";
@@ -2320,7 +2321,7 @@ function SummaryTaskRow({
         <PriorityBadge priority={task.managerPriority ?? task.priority} />
       </td>
       <td className="py-2 pr-3 align-top whitespace-nowrap">
-        <DueDateCell dueDate={task.dueDate} />
+        <DueDateCell dueDate={milestoneDate(task.projectTask?.parentTask, task.dueDate)} />
       </td>
       <td className="py-2 pr-3 align-top whitespace-nowrap">
         <EffortSpanCell span={effortSpan} />
@@ -2485,7 +2486,7 @@ function LoggedSummaryRow({
         <PriorityBadge priority={null} />
       </td>
       <td className="py-2 pr-3 align-top whitespace-nowrap">
-        <DueDateCell dueDate={task.dueDate} />
+        <DueDateCell dueDate={task.milestone} />
       </td>
       <td className="py-2 pr-3 align-top whitespace-nowrap">
         <EffortSpanCell span={formatEffortSpan(task.effortFrom, task.effortTo)} />
@@ -2696,7 +2697,7 @@ function YesterdayTasksSection({
                 <th className="py-2 pr-3">Task ID</th>
                 <th className="py-2 pr-3">Task / Subtask</th>
                 <th className="w-20 py-2 pr-3">Priority</th>
-                <th className="py-2 pr-3">Due Date</th>
+                <th className="py-2 pr-3" title="Due date of the parent task">Milestone</th>
                 <th className="py-2 pr-3">Effort Time</th>
                 <th className="py-2 pr-3">Effort Logs</th>
                 <th className="py-2 pr-3">Task Notes</th>

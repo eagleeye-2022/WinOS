@@ -245,6 +245,36 @@ function CellGrid({
   );
 }
 
+/**
+ * ‹ › — step back / forward one period (a week or a month, the caller decides), placed next to a
+ * Week / Month switch.
+ */
+export function PeriodStepArrows({
+  onPrev,
+  onNext,
+  unit,
+  className,
+}: {
+  onPrev: () => void;
+  onNext: () => void;
+  /** "week" / "month" — for the tooltips. */
+  unit: string;
+  className?: string;
+}) {
+  const btn =
+    "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+  return (
+    <div className={cn("flex items-center gap-1", className)}>
+      <button type="button" onClick={onPrev} title={`Previous ${unit}`} aria-label={`Previous ${unit}`} className={btn}>
+        <ChevronLeft className="h-4 w-4" />
+      </button>
+      <button type="button" onClick={onNext} title={`Next ${unit}`} aria-label={`Next ${unit}`} className={btn}>
+        <ChevronRight className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
 // ── PeriodNav ────────────────────────────────────────────────────────────────
 
 interface PeriodNavProps {

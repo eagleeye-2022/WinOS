@@ -27,7 +27,7 @@ interface TimerStoppedModalProps {
   onDiscardLog?: () => void;
 }
 
-import { formatTime12h, isSameLocalDay, SAME_DAY_LOG_ERROR, toLocalDateString } from "../../utils/time-helpers";
+import { formatTime12h, isSameLocalDay, NOTES_REQUIRED_ERROR, SAME_DAY_LOG_ERROR, toLocalDateString } from "../../utils/time-helpers";
 import { formatShortDate } from "@/features/dsr/reporting";
 
 // Format date time for display (e.g., 30/07/2026 4:04 PM)
@@ -175,6 +175,11 @@ export function TimerStoppedModal({
     // A timer left running past midnight has to be trimmed to one day before it can be saved.
     if (!isSameLocalDay(startTime, endTime)) {
       setErrorMsg(`${SAME_DAY_LOG_ERROR} Use the pencil next to "Starts" to adjust the times.`);
+      return;
+    }
+
+    if (!notes.trim()) {
+      setErrorMsg(NOTES_REQUIRED_ERROR);
       return;
     }
 
@@ -373,12 +378,16 @@ export function TimerStoppedModal({
           {/* Notes Field */}
           <div className="space-y-1.5 pt-1">
             <label className="block text-xs font-semibold text-foreground dark:text-zinc-300">
-              Notes
+              Notes <span className="text-destructive">*</span>
             </label>
             <textarea
               rows={3}
+              required
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                if (errorMsg === NOTES_REQUIRED_ERROR) setErrorMsg("");
+              }}
               placeholder="What were you working on?"
               className="w-full rounded-xl border border-input bg-muted/20 p-3 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-1 focus:ring-primary resize-none font-sans dark:border-zinc-800 dark:bg-[#09090b] dark:text-zinc-100 dark:placeholder-zinc-500"
             />

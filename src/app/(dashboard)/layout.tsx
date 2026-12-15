@@ -7,6 +7,7 @@ import { ROUTES } from "@/constants/routes";
 import { AppSidebar } from "@/components/shared/app-sidebar";
 import { ClockChip } from "@/components/shared/clock-chip";
 import { CheckInChip } from "@/features/attendance/components/check-in-chip";
+import { SelfReviewReminder } from "@/features/dsm/components/self-review-reminder";
 import { NotificationBell } from "@/features/notifications/components/notification-bell";
 import { logoutAction } from "@/features/auth/actions/logout";
 import {
@@ -180,6 +181,8 @@ export default async function DashboardLayout({
           <div className="flex shrink-0 items-center gap-1 px-2 md:gap-2 md:px-4">
             {/* Check-in / check-out (and the 5-minute check-in reminder) on every module. */}
             <CheckInChip />
+            {/* 5-minute "self-review today's DSM" reminder, like the check-in one. */}
+            <SelfReviewReminder />
             <NotificationBell
               initialUnread={unreadCount}
               initialNotifications={recentNotifications}

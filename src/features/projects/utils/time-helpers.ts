@@ -72,6 +72,9 @@ export function parseTimeToMinutes(val: string): number | null {
  */
 export const MAX_LOG_MINUTES = 24 * 60 - 1;
 export const SAME_DAY_LOG_ERROR = "Start and end time must be on the same day.";
+
+/** Every effort log a person adds or edits needs notes (what they worked on). */
+export const NOTES_REQUIRED_ERROR = "Notes are required. Add what you worked on.";
 export const MAX_LOG_DURATION_ERROR = "An effort log can't be longer than one day (23:59).";
 
 /**
