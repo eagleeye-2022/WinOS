@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type HTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -37,6 +38,7 @@ import {
   type DragStartEvent,
   type DraggableSyntheticListeners,
   type DropAnimation,
+  type KeyboardSensorOptions,
   type PointerSensorOptions,
   type UniqueIdentifier,
 } from "@dnd-kit/core";
@@ -92,11 +94,34 @@ export class SmartPointerSensor extends PointerSensor {
   ];
 }
 
+/**
+ * dnd-kit's KeyboardSensor picks an item up on Space/Enter from *anywhere* inside it when it has
+ * no handle — so typing a space or pressing Enter in a card's inline rename input (or a subtask's,
+ * which bubbles up to the parent card) ate the key and lifted the card. Only pick up when the item
+ * itself (or its handle) is the focused element.
+ */
+export class SmartKeyboardSensor extends KeyboardSensor {
+  static activators = [
+    {
+      eventName: "onKeyDown" as const,
+      handler: (
+        event: ReactKeyboardEvent,
+        options: KeyboardSensorOptions,
+        context: { active: { node: { current: HTMLElement | null }; activatorNode: { current: HTMLElement | null } } }
+      ): boolean => {
+        const own = context.active.activatorNode.current ?? context.active.node.current;
+        if (!own || event.target !== own) return false;
+        return KeyboardSensor.activators[0].handler(event, options, context as never) === true;
+      },
+    },
+  ];
+}
+
 /** Mouse/touch (after a 6px move) + keyboard (focus, Space to pick up, arrows, Space to drop). */
 export function useSmoothSensors() {
   return useSensors(
     useSensor(SmartPointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    useSensor(SmartKeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 }
 
