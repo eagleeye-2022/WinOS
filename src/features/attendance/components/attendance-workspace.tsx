@@ -597,12 +597,8 @@ export function AttendanceWorkspace({
           onClose={() => setCheckInRecord(null)}
           title={checkInRecord?.checkInTime ? "Check-in again" : "Check-in"}
           onConfirm={async ({ photo, location }) => {
-            const res = await checkInAction({
-              workMode: checkInRecord?.workMode || "OFFICE",
-              source: "Web",
-              photo,
-              location,
-            });
+            // Office / Remote is detected from the location server-side.
+            const res = await checkInAction({ source: "Web", photo, location });
             if (checkInGate.handleRefusal(res)) {
               setCheckInRecord(null);
               return null;
@@ -645,6 +641,8 @@ export function AttendanceWorkspace({
           onEditTimes={canEditOwn && currentUserId ? handleEditOwnTimes : undefined}
           onMarkAbsent={canEditOwn && currentUserId ? handleMarkOwnAbsent : undefined}
           historyUserId={currentUserId}
+          // Their own report for the day, filled / submitted right in the drawer.
+          report={{}}
         />
 
         {/* Regularize Modal */}

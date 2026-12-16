@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { loadAttendanceRange, MANDATORY_HOLIDAY, type UserDay } from "../attendance-data";
 import { sandwichedDaysOf } from "@/features/leave/sandwich";
-import { getUsersDayEffortMinutes } from "@/features/dsm/queries";
+import { getUserEffortByDay, getUsersDayEffortMinutes, type DayBillingSplit } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
 import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
 import { pulseReaches } from "@/features/pulse-permissions/server";
@@ -200,12 +200,23 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
   const keys: string[] = [];
   for (let k = firstWeek[0]; k <= lastWeek[6]; k = addDaysToKey(k, 1)) keys.push(k);
 
-  const range = await loadAttendanceRange([userId], keys[0], keys[keys.length - 1]);
+  const [range, effortByDay] = await Promise.all([
+    loadAttendanceRange([userId], keys[0], keys[keys.length - 1]),
+    // Effort hours column (billable / non-billable). Best effort: the log still loads without it.
+    getUserEffortByDay(userId, keys[0], keys[keys.length - 1]).catch((err) => {
+      console.error("[getMyAttendanceData] effort lookup failed:", err);
+      return new Map<string, DayBillingSplit>();
+    }),
+  ]);
   const days = range.daysFor(userId, keys);
   const monthSet = new Set(inMonth);
   const monthDays = days.filter((d) => monthSet.has(d.key));
 
-  const records = days.map(toAttendanceRecord);
+  const records = days.map((d) => {
+    const record = toAttendanceRecord(d);
+    const effort = effortByDay.get(d.key);
+    return effort ? { ...record, effort } : record;
+  });
 
   const actionRequired: ActionRequiredItem[] = monthDays
     .filter((d) => d.resolved.action)

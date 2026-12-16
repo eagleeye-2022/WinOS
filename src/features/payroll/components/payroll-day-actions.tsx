@@ -111,6 +111,8 @@ export function PayrollDayActions({
         onEditTimes={canEditAttendance ? editTimes : undefined}
         onMarkAbsent={canEditAttendance ? markAbsent : undefined}
         historyUserId={userId}
+        // The day's report: their own (editable) on My Payroll, the member's (read-only) on Team Payroll.
+        report={mode === "my" ? {} : { userId }}
       />
 
       {mode === "my" && (

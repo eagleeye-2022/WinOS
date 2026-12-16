@@ -1561,6 +1561,41 @@ export async function getUsersDayEffortMinutes(userIds: string[], dStr: string):
   return totals;
 }
 
+export type DayBillingSplit = { billableMinutes: number; nonBillableMinutes: number };
+
+/**
+ * A user's logged effort per day ("YYYY-MM-DD" IST) from `fromKey` to `toKey`, split billable /
+ * non-billable (ProjectTimeLog.billingType) — the Effort hours column of the attendance log.
+ * Logged time only (a running timer counts once it's stopped). A log stamped at midnight UTC is a
+ * date-only entry for that date; any other is placed on its IST day (same rule as logMatchesDay).
+ * Callers are responsible for authorization.
+ */
+export async function getUserEffortByDay(userId: string, fromKey: string, toKey: string): Promise<Map<string, DayBillingSplit>> {
+  const byDay = new Map<string, DayBillingSplit>();
+  if (!userId || !fromKey || !toKey) return byDay;
+  const queryStart = new Date(new Date(`${fromKey}T00:00:00.000Z`).getTime() - 14 * 3600 * 1000);
+  const queryEnd = new Date(new Date(`${toKey}T00:00:00.000Z`).getTime() + (24 + 14) * 3600 * 1000);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const logs = await (db as any).projectTimeLog.findMany({
+    where: { userId, date: { gte: queryStart, lte: queryEnd } },
+    select: { duration: true, date: true, billingType: true },
+  });
+
+  const ist = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+  for (const log of logs as { duration: number; date: Date; billingType: string | null }[]) {
+    const at = new Date(log.date);
+    const midnightUtc = at.getUTCHours() === 0 && at.getUTCMinutes() === 0 && at.getUTCSeconds() === 0;
+    const key = midnightUtc ? at.toISOString().slice(0, 10) : ist.format(at);
+    if (key < fromKey || key > toKey) continue;
+    const split = byDay.get(key) ?? { billableMinutes: 0, nonBillableMinutes: 0 };
+    if (log.billingType === "BILLABLE") split.billableMinutes += log.duration || 0;
+    else split.nonBillableMinutes += log.duration || 0;
+    byDay.set(key, split);
+  }
+  return byDay;
+}
+
 /**
  * A user's effort logged on `dStr` (YYYY-MM-DD), summed per task, most first. Callers are
  * responsible for authorization — this does not check the session.

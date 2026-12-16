@@ -34,6 +34,8 @@ import {
 import { AttendanceRecord, ActionRequiredItem } from "../types";
 import { checkOutDateKey, formatShortDate, istDateKey, parseTime12h } from "../utils";
 import { getAttendanceEditHistoryAction, type AttendanceEditEntry } from "../actions/attendance-actions";
+import { DayReportPanel } from "@/features/dsr/components/day-report-panel";
+import { cn } from "@/lib/utils";
 
 // "18.44939, 73.89241" — the check-in stores it as the name, or after "·" in the address line.
 const COORDS = /(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/;
@@ -447,6 +449,11 @@ interface AttendanceDetailsDrawerProps {
   onMarkAbsent?: (record: AttendanceRecord, note: string) => Promise<string | null>;
   /** Whose edit history to show — the team member a manager is viewing; omitted = the signed-in user. */
   historyUserId?: string;
+  /**
+   * Shows the day's report in a second column (the drawer widens). `userId` omitted = the signed-in
+   * person's own report, which can be filled and submitted here; set = that member's, read-only (managers).
+   */
+  report?: { userId?: string };
 }
 
 export function AttendanceDetailsDrawer({
@@ -459,6 +466,7 @@ export function AttendanceDetailsDrawer({
   onEditTimes,
   onMarkAbsent,
   historyUserId,
+  report,
 }: AttendanceDetailsDrawerProps) {
   /** The check-in / check-out selfie open full size, if any. */
   const [photo, setPhoto] = useState<{ src: string; label: string } | null>(null);
@@ -541,6 +549,10 @@ export function AttendanceDetailsDrawer({
   const showTimesSummary =
     !isFullLeave && !isBeforeJoining && (!(isHoliday || record.status === "WEEKEND") || isHolidayWork || Boolean(record.checkInTime));
 
+  // The report column: up to today, not on full-day leave, before joining, or a day off with no work.
+  const isDayOff = (isHoliday || record.status === "WEEKEND") && !isHolidayWork && !record.checkInTime;
+  const showReport = Boolean(report) && record.date <= istDateKey() && !isFullLeave && !isBeforeJoining && !isDayOff;
+
   const missingType = record.actionRequiredType || (!record.checkInTime && !record.checkOutTime ? "MISSING_BOTH" : !record.checkInTime ? "MISSING_CHECKIN" : "MISSING_CHECKOUT");
 
   return (
@@ -553,7 +565,12 @@ export function AttendanceDetailsDrawer({
 
       {/* Drawer Panel */}
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div className="w-screen max-w-[430px] bg-card shadow-2xl flex flex-col justify-between border-l border-border animate-in slide-in-from-right duration-300">
+        <div
+          className={cn(
+            "w-screen bg-card shadow-2xl flex flex-col justify-between border-l border-border animate-in slide-in-from-right duration-300",
+            showReport ? "max-w-[1180px]" : "max-w-[430px]"
+          )}
+        >
           {/* Top Header */}
           <div className="flex items-center justify-between px-6 py-5 border-b border-border">
             <h2 className="text-xl font-bold text-foreground">
@@ -568,8 +585,14 @@ export function AttendanceDetailsDrawer({
             </button>
           </div>
 
-          {/* Scrollable Content */}
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* Scrollable Content — with the report: two columns on large screens, stacked below that. */}
+          <div className={cn("flex-1 min-h-0", showReport ? "overflow-y-auto lg:flex lg:overflow-hidden" : "flex flex-col")}>
+          <div
+            className={cn(
+              "px-6 py-5 space-y-5",
+              showReport ? "lg:w-[430px] lg:shrink-0 lg:overflow-y-auto" : "flex-1 min-h-0 overflow-y-auto"
+            )}
+          >
             {/* Selected Date Header */}
             <div className="flex items-center gap-2.5 text-foreground font-semibold text-base">
               <Calendar className="w-4 h-4 text-muted-foreground" />
@@ -1109,6 +1132,14 @@ export function AttendanceDetailsDrawer({
                 </div>
               </div>
             )}
+          </div>
+
+          {showReport && (
+            // No bottom padding: the report's Save Draft / Submit bar docks flush to the bottom edge.
+            <div className="border-t border-border px-6 pt-5 lg:min-w-0 lg:flex-1 lg:overflow-y-auto lg:border-l lg:border-t-0">
+              <DayReportPanel dateStr={record.date} userId={report?.userId} />
+            </div>
+          )}
           </div>
         </div>
       </div>
