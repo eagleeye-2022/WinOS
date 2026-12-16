@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ClipboardCheck, X } from "lucide-react";
 import { getSelfReviewReminderAction } from "../actions/self-review-reminder";
+import { DailyQuote } from "@/components/shared/daily-quote";
 
 /** How often the "self-review your DSM" reminder comes back — same as the check-in reminder. */
 const REMINDER_INTERVAL_MS = 5 * 60_000;
@@ -145,6 +146,7 @@ export function SelfReviewReminder() {
             You haven&apos;t self-reviewed today&apos;s DSM
           </h3>
           <p className="text-sm text-muted-foreground">Go through your submitted DSM and mark it Self Reviewed.</p>
+          <DailyQuote className="mt-3" />
         </div>
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
           <button

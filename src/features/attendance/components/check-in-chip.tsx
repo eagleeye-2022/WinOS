@@ -13,6 +13,7 @@ import { announceLateCheckIn } from "../late-toast";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
 import { useCheckInReportGate } from "./check-in-report-gate";
 import { cn } from "@/lib/utils";
+import { DailyQuote } from "@/components/shared/daily-quote";
 
 /** How often the "you haven't checked in" reminder comes back. */
 const REMINDER_INTERVAL_MS = 5 * 60_000;
@@ -290,6 +291,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
                 You haven&apos;t checked in yet
               </h3>
               <p className="text-sm text-muted-foreground">Check in now to start today&apos;s attendance.</p>
+              <DailyQuote className="mt-3" />
             </div>
             <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
               <button
