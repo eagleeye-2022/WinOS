@@ -2,23 +2,20 @@
 
 import { useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Calendar, Filter, Search, X } from "lucide-react";
+import { Calendar, Filter, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDragScroll } from "@/hooks/use-drag-scroll";
-import { useModuleViewState, useUrlState, usePageViewState } from "@/lib/navigation/use-url-state";
+import { useModuleViewState, useUrlState } from "@/lib/navigation/use-url-state";
 import { toIsoDateStr, toUtcDate, sortTeamGroups } from "../../utils";
 import { AllDsmStatsRow, type StatMember } from "./all-dsm-stats";
 import { TeamColumn } from "./team-column";
-import { NewTeamModal } from "./new-team-modal";
-import type { AllDsmStats, TeamGroup, TeamWithMembers, AllUser, UpcomingLeave } from "../queries";
+import type { AllDsmStats, TeamGroup, UpcomingLeave } from "../queries";
 import { UpcomingLeavesButton } from "./upcoming-leaves-button";
 import { PageTitle, PageDescription } from "@/components/shared/page-header";
 
 type Props = {
   stats: AllDsmStats | null;
   groups: TeamGroup[];
-  teams: TeamWithMembers[];
-  allUsers: AllUser[];
   selectedDateStr: string;
   serverBlockerMembers?: StatMember[];
   serverSupportNeededMembers?: StatMember[];
@@ -29,8 +26,6 @@ type Props = {
 export function AllDsmClient({
   stats,
   groups,
-  teams,
-  allUsers,
   selectedDateStr,
   serverBlockerMembers,
   serverSupportNeededMembers,
@@ -41,7 +36,6 @@ export function AllDsmClient({
   const columnsScrollRef = useRef<HTMLDivElement>(null);
   const dragScroll = useDragScroll(columnsScrollRef);
 
-  const [showModal, setShowModal] = usePageViewState("AllDsmClient:showModal", false);
   const [showFilters, setShowFilters] = useModuleViewState("all-dsm:show-filters", false);
   // Search / department live in the URL alongside ?date= so they survive leaving the module.
   const [searchQuery, setSearchQuery] = useUrlState("q", "");
@@ -387,23 +381,7 @@ export function AllDsmClient({
         </div>
       </div>
 
-      {/* Floating + button */}
-      <button
-        type="button"
-        onClick={() => setShowModal(true)}
-        className="fixed bottom-8 right-8 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
-        aria-label="Create new team"
-      >
-        <Plus size={24} />
-      </button>
-
-      {showModal && (
-        <NewTeamModal
-          teams={teams}
-          allUsers={allUsers}
-          onClose={() => setShowModal(false)}
-        />
-      )}
+      {/* The floating "+" (create / edit teams) moved to Pulse → Users → "Manage Teams". */}
     </div>
   );
 }

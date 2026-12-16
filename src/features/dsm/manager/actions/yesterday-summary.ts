@@ -50,6 +50,19 @@ export type DsrDayCompletion = {
   completed: Record<string, boolean>;
   /** "Additional Work Done Today" items from that day's DSR — work done outside the planned tasks. */
   additionalWorks: { id: string; text: string; completed: boolean }[];
+  /** That day's report summary (sentiment + Outcome of the Day …) for the chip / pop-up on the
+   *  manager's "What Did You Do Yesterday?" header. Null when there's no submitted report. */
+  report: DsrDayReportSummary | null;
+};
+
+export type DsrDayReportSummary = {
+  sentiment: "BREAKTHROUGH" | "BREAKDOWN" | null;
+  resultOfDay: string | null;
+  reflection: string | null;
+  dayFeedback: string | null;
+  suggestions: string | null;
+  isLate: boolean;
+  submittedAt: Date | null;
 };
 
 /**
@@ -69,22 +82,43 @@ export async function getMemberLoggedTasksForDay(
 /** The member's DSR ticks for one day, used as the source of truth for "done" in the summary. */
 export async function getDsrCompletionForDay(memberId: string, dateStr: string): Promise<DsrDayCompletion> {
   const manager = await requireManagerUser();
-  if (!manager || !memberId || !dateStr) return { hasDsr: false, completed: {}, additionalWorks: [] };
+  if (!manager || !memberId || !dateStr) return { hasDsr: false, completed: {}, additionalWorks: [], report: null };
 
   const dsr = await d.dsrEntry.findUnique({
     where: { userId_date: { userId: memberId, date: new Date(dateStr.slice(0, 10) + "T00:00:00.000Z") } },
     select: {
+      status: true,
+      sentiment: true,
+      resultOfDay: true,
+      reflection: true,
+      dayFeedback: true,
+      suggestions: true,
+      isLate: true,
+      submittedAt: true,
       plannedTasks: { select: { text: true, completed: true } },
       additionalWorks: { select: { id: true, text: true, completed: true }, orderBy: { order: "asc" } },
     },
   });
-  if (!dsr) return { hasDsr: false, completed: {}, additionalWorks: [] };
+  if (!dsr) return { hasDsr: false, completed: {}, additionalWorks: [], report: null };
 
   const completed: Record<string, boolean> = {};
   for (const t of dsr.plannedTasks as { text: string; completed: boolean }[]) {
     completed[normText(t.text)] = t.completed;
   }
-  return { hasDsr: true, completed, additionalWorks: dsr.additionalWorks };
+  // A draft isn't the member's report yet — no sentiment/outcome from it.
+  const submitted = dsr.status !== "DRAFT" && dsr.status !== "MISSED";
+  const report: DsrDayReportSummary | null = submitted
+    ? {
+        sentiment: dsr.sentiment ?? null,
+        resultOfDay: dsr.resultOfDay ?? null,
+        reflection: dsr.reflection ?? null,
+        dayFeedback: dsr.dayFeedback ?? null,
+        suggestions: dsr.suggestions ?? null,
+        isLate: Boolean(dsr.isLate),
+        submittedAt: dsr.submittedAt ?? null,
+      }
+    : null;
+  return { hasDsr: true, completed, additionalWorks: dsr.additionalWorks, report };
 }
 
 /** Mirror a manager's done/not-done onto the matching DSR planned task (and its counters), so

@@ -132,6 +132,8 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
   // /pulse/profile/<id> (not /pulse/profile/new) — another member's profile.
   const profileMatch = /^\/pulse\/profile\/([^/]+)\/?$/.exec(pathname);
   const memberProfileId = profileMatch && profileMatch[1] !== "new" ? profileMatch[1] : null;
+  // /pulse/profile — your own profile: the same search, for people who may open others' profiles.
+  const isOwnProfile = /^\/pulse\/profile\/?$/.test(pathname);
 
   return (
     <nav
@@ -183,6 +185,11 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
       {memberProfileId && (
         <div className="ml-auto flex w-full max-w-xs shrink-0 justify-end pl-2">
           <MemberProfileSearch currentUserId={memberProfileId} />
+        </div>
+      )}
+      {isOwnProfile && (
+        <div className="ml-auto flex w-full max-w-xs shrink-0 justify-end pl-2">
+          <MemberProfileSearch onlyIfMembers />
         </div>
       )}
     </nav>

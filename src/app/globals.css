@@ -81,6 +81,36 @@
   }
 }
 
+/* Section tabs (SectionJumpTabs): dashed ring drawn around the active tab from top-centre to
+   bottom-centre, both sides at once, then faded out and redrawn. */
+@keyframes section-tab-ring {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.section-tab-ring {
+  animation: section-tab-ring 6100ms cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .section-tab-ring {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
 @keyframes theme-toggle-ripple {
   0% {
     opacity: 0.9;

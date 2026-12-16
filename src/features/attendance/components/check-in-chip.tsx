@@ -13,6 +13,7 @@ import { announceLateCheckIn } from "../late-toast";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
 import { useCheckInReportGate } from "./check-in-report-gate";
 import { cn } from "@/lib/utils";
+import { DailyQuote } from "@/components/shared/daily-quote";
 
 /** How often the "you haven't checked in" reminder comes back. */
 const REMINDER_INTERVAL_MS = 5 * 60_000;
@@ -51,7 +52,6 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
   const pathname = usePathname();
   const [status, setStatus] = useState<MyCheckInStatus | null>(null);
   const [captureMode, setCaptureMode] = useState<"check-in" | "check-out" | null>(null);
-  const [workMode, setWorkMode] = useState<"OFFICE" | "REMOTE">("REMOTE");
   const [reminderOpen, setReminderOpen] = useState(false);
   const [, startRefresh] = useTransition();
   const gate = useCheckInReportGate();
@@ -59,7 +59,6 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
   const loadStatus = useCallback(async () => {
     const next = await getMyCheckInStatusAction().catch(() => null);
     setStatus(next);
-    if (next && !next.isLive) setWorkMode(next.workMode);
     return next;
   }, []);
 
@@ -219,31 +218,12 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
         onClose={() => setCaptureMode(null)}
         mode={captureMode ?? "check-in"}
         title={captureMode === "check-out" ? "Check-out" : status.checkedOut ? "Check-in again" : "Check-in"}
-        extra={
-          // First check-in and "Check-in again" both pick Remote / Office.
-          captureMode === "check-in" ? (
-            <div className="grid grid-cols-2 rounded-md border border-border/70 bg-muted/50 p-0.5 text-xs font-semibold">
-              {(["REMOTE", "OFFICE"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setWorkMode(mode)}
-                  className={cn(
-                    "rounded px-3 py-1.5 transition-colors",
-                    workMode === mode ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {mode === "OFFICE" ? "Office" : "Remote"}
-                </button>
-              ))}
-            </div>
-          ) : null
-        }
+        // Office / Remote is detected from the location (shown in the dialog, decided server-side).
         onConfirm={async ({ photo, location }) => {
           const res =
             captureMode === "check-out"
               ? await checkOutAction({ source: "Web", photo, location })
-              : await checkInAction({ workMode, source: "Web", photo, location });
+              : await checkInAction({ source: "Web", photo, location });
           // Previous day's report not submitted: close the capture step and show the "submit your report" pop-up.
           if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
@@ -290,6 +270,7 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
                 You haven&apos;t checked in yet
               </h3>
               <p className="text-sm text-muted-foreground">Check in now to start today&apos;s attendance.</p>
+              <DailyQuote className="mt-3" />
             </div>
             <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
               <button

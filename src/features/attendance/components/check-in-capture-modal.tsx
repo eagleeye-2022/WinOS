@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, Loader2, LogIn, MapPin, RefreshCw, X } from "lucide-react";
+import { Building2, Camera, Home, Loader2, LogIn, MapPin, RefreshCw, X } from "lucide-react";
 import { lookupPlaceAction, type CheckInLocation } from "../actions/attendance-actions";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +21,7 @@ interface CheckInCaptureModalProps {
   title?: string;
   /** Wording only — both capture the same photo + location. */
   mode?: "check-in" | "check-out";
-  /** Shown above the camera, e.g. the Office / Remote choice when checking in from the top bar. */
+  /** Optional content shown above the camera. (Office / Remote is detected from the location, not picked.) */
   extra?: React.ReactNode;
 }
 
@@ -30,8 +30,11 @@ type Place = { name: string; address: string };
 type LocationState =
   /** `best` is the most accurate reading so far, while waiting for a better one. */
   | { status: "locating"; best?: CheckInLocation }
-  /** `place`: undefined while looking up the area name, null when none was found. */
-  | { status: "ready"; location: CheckInLocation; place?: Place | null }
+  /**
+   * `place`: undefined while looking up the area name, null when none was found.
+   * `workMode`: Office / Remote worked out from the fix (undefined while looking up).
+   */
+  | { status: "ready"; location: CheckInLocation; place?: Place | null; workMode?: "OFFICE" | "REMOTE" }
   | { status: "error"; message: string };
 
 /**
@@ -44,6 +47,26 @@ const LOCATE_TIMEOUT_MS = 10_000;
 
 function formatDistance(m: number): string {
   return `${Math.round(m).toLocaleString("en-IN")} m`;
+}
+
+/** Office / Remote, worked out from the location (no manual choice). */
+function WorkModeBadge({ workMode }: { workMode?: "OFFICE" | "REMOTE" }) {
+  if (!workMode) return null;
+  const office = workMode === "OFFICE";
+  return (
+    <span
+      title="Detected from your location"
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+        office
+          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+          : "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300"
+      )}
+    >
+      {office ? <Building2 className="h-3 w-3" /> : <Home className="h-3 w-3" />}
+      {office ? "Office" : "Remote"}
+    </span>
+  );
 }
 
 function cameraErrorMessage(err: unknown): string {
@@ -134,8 +157,12 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
       stopLocating();
       setLocationState({ status: "ready", location });
       lookupPlaceAction(location)
-        .then((place) =>
-          setLocationState((s) => (s.status === "ready" && s.location === location ? { ...s, place: place ?? null } : s))
+        .then((found) =>
+          setLocationState((s) =>
+            s.status === "ready" && s.location === location
+              ? { ...s, place: found?.place ?? null, workMode: found?.workMode }
+              : s
+          )
         )
         .catch(() =>
           setLocationState((s) => (s.status === "ready" && s.location === location ? { ...s, place: null } : s))
@@ -369,11 +396,17 @@ export function CheckInCaptureModal({ isOpen, onClose, onConfirm, title, mode = 
                     </p>
                   ) : locationState.place ? (
                     <>
-                      <p className="font-semibold text-foreground">{locationState.place.name}</p>
+                      <p className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
+                        {locationState.place.name}
+                        <WorkModeBadge workMode={locationState.workMode} />
+                      </p>
                       <p className="text-muted-foreground">{locationState.place.address}</p>
                     </>
                   ) : (
-                    <p className="font-semibold text-foreground">Area name not found</p>
+                    <p className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
+                      Area name not found
+                      <WorkModeBadge workMode={locationState.workMode} />
+                    </p>
                   )}
                   <p className="mt-0.5 text-muted-foreground">
                     {locationState.location.latitude.toFixed(5)}, {locationState.location.longitude.toFixed(5)}

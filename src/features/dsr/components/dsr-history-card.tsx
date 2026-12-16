@@ -19,6 +19,7 @@ import { AdditionalWorkTable } from "@/features/dsm/components/yesterday-additio
 import { LearnedTick, ReportLearningTable } from "./report-learning-table";
 import { formatMinutes, projectLinkKeys, usableRecordingUrl } from "../reporting";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
+import { PreviousReportSentiment, reportSummaryFromEntry } from "@/features/dsm/manager/components/previous-report-sentiment";
 
 /** Zoho Cliq recording link, time logged, "how was the day" and suggestions from the submit modal. */
 export function ReportRecordingBlock({ entry, showCliqStatus = false }: { entry: DsrEntryData; showCliqStatus?: boolean }) {
@@ -146,6 +147,7 @@ export function DsrHistoryCard({
 
   const dayLabel = relativeDayLabel(entry.date);
   const dateStr = formatShortDate(entry.date);
+  const reportSummary = reportSummaryFromEntry(entry);
   const blockerCount = entry.resolvedBlockers.length;
   const linkKeys = projectLinkKeys(allTasks.map((t) => t.text));
   const completedCount = allTasks.filter((t) => t.completed).length;
@@ -183,6 +185,9 @@ export function DsrHistoryCard({
               Late
             </span>
           )}
+          {/* Manager review only: report sentiment — click for its Outcome of the Day. Nested: the
+              whole header is a button. */}
+          {memberId && reportSummary && <PreviousReportSentiment report={reportSummary} date={entry.date} nested />}
           {entry.status !== "MISSED" && entry.status !== "DRAFT" && !usableRecordingUrl(entry.recordingUrl) && (
             <span className="rounded-full border border-destructive/30 bg-destructive/5 px-2 py-0.5 text-xs font-medium text-destructive">
               No recording
@@ -264,8 +269,9 @@ export function DsrHistoryCard({
       {open && entry.status !== "MISSED" && (
         <div className="border-t px-5 pb-5 pt-4">
           {/* Outcome of the Day */}
+          {/* data-jump-section: targets of the manager's section tabs (SectionJumpTabs). */}
           {entry.resultOfDay && (
-            <div className="mb-4 rounded-lg border bg-muted/30 p-3">
+            <div data-jump-section="outcome" className="mb-4 scroll-mt-3 rounded-lg border bg-muted/30 p-3">
               <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Outcome of the Day
               </p>
@@ -283,7 +289,7 @@ export function DsrHistoryCard({
 
           {/* All of the day's tasks — done (✓) and not done (○) */}
           {allTasks.length > 0 && (
-            <div className="mb-4">
+            <div data-jump-section="tasks" className="mb-4 scroll-mt-3">
               <p className="mb-2.5 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Today&apos;s Tasks ({completedCount}/{totalCount} Completed)
               </p>
@@ -408,7 +414,7 @@ export function DsrHistoryCard({
 
           {/* Learning — above Support Needed / Blockers */}
           {(entry.learningItems ?? []).length > 0 && (
-            <div className="mb-3 rounded-lg border bg-muted/30 p-3">
+            <div data-jump-section="learning" className="mb-3 scroll-mt-3 rounded-lg border bg-muted/30 p-3">
               <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 What Will You Learn Today (WhyFi School)? ({entry.learningItems.filter((l) => l.completed).length}/{entry.learningItems.length} Learned)
               </p>
@@ -425,7 +431,7 @@ export function DsrHistoryCard({
           {(entry.followUpsDone.length > 0 || entry.resolvedBlockers.length > 0) && (
             <div className="grid gap-3 sm:grid-cols-2">
               {entry.followUpsDone.length > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3">
+                <div data-jump-section="meetings" className="scroll-mt-3 rounded-lg border bg-muted/30 p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                     Support Needed (Meeting) Resolved
                   </p>
@@ -439,7 +445,7 @@ export function DsrHistoryCard({
                 </div>
               )}
               {entry.resolvedBlockers.length > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3">
+                <div data-jump-section="dependencies" className="scroll-mt-3 rounded-lg border bg-muted/30 p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                     Blockers (Dependencies) Resolved
                   </p>

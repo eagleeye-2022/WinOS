@@ -67,6 +67,8 @@ import { useFormDraft } from "@/hooks/use-form-draft";
 import { fetchUserProjectsWithTasksAction, fetchDailyTimeSummaryAction } from "@/features/dsm/actions/get-user-project-tasks";
 import type { CascadingProjectOption } from "@/features/dsm/queries";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
+import { SectionJumpTabs, SECTION_TAB_BUTTON, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
+import { PreviousReportSentiment } from "./previous-report-sentiment";
 
 /** Resolves the selected project-task's code/project-name by walking the cascading tree. */
 function findSelectedTaskMeta(
@@ -1163,6 +1165,77 @@ function ReviewButton({ entryId, tasksWithoutProject = 0 }: { entryId: string; t
     </form>
   );
 }
+
+/**
+ * Compact Review button in the member card, so the manager can review without scrolling to the end.
+ * Only rendered while the entry can be reviewed (see `pickReviewTarget`).
+ */
+function HeaderReviewButton({ entry }: { entry: MemberReviewEntry }) {
+  const [state, action, pending] = useActionState<ReviewStandupState, FormData>(reviewStandup, {});
+  const missing = countTasksWithoutProject(entry.tasks.filter((t) => t.kind === "TODAY"));
+  const blocked = missing > 0;
+  const dayLabel = relativeDayLabel(entry.date) === "Today" ? "" : ` ${formatShortDate(entry.date)}`;
+
+  useEffect(() => {
+    if (state.message === "reviewed") toast.success("DSM reviewed");
+    else if (state.message) toast.error(state.message);
+  }, [state]);
+
+  if (state.message === "reviewed") return null;
+
+  return (
+    <form action={action} className="flex flex-1">
+      <input type="hidden" name="entryId" value={entry.id} />
+      <button
+        type="submit"
+        disabled={pending || blocked}
+        title={
+          blocked
+            ? `Select a project for every task before reviewing (${missing} task${missing === 1 ? "" : "s"} missing a project).`
+            : dayLabel
+              ? `Mark the${dayLabel} DSM as reviewed`
+              : "Mark today's DSM as reviewed"
+        }
+        // Same shape as the section tabs it sits with, tinted primary so it reads as the action.
+        className={cn(
+          SECTION_TAB_BUTTON,
+          "bg-primary/10 text-primary hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+        )}
+      >
+        {pending ? <Loader2 size={15} className="animate-spin" /> : <CheckCheck size={15} strokeWidth={1.9} />}
+        {pending ? "Reviewing…" : `Review${dayLabel}`}
+      </button>
+    </form>
+  );
+}
+
+const REVIEWABLE_DSM = new Set(["SUBMITTED", "PENDING_REVIEW"]);
+
+/**
+ * The entry the header Review button acts on: the picked date's (or today's) entry when it is still
+ * awaiting review; with no entry for that day, the latest one awaiting review this week. None once
+ * the day is reviewed, missed or still a draft.
+ */
+function pickReviewTarget(
+  entries: MemberReviewEntry[],
+  preferred: MemberReviewEntry | undefined
+): MemberReviewEntry | undefined {
+  if (preferred) return REVIEWABLE_DSM.has(preferred.status) ? preferred : undefined;
+  return [...entries]
+    .filter((e) => REVIEWABLE_DSM.has(e.status))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+}
+
+/** Section tabs under the member card — each scrolls to that part of the open DSM. */
+const DSM_SECTION_TABS: SectionJumpTab[] = [
+  // Same icons as the section headers below.
+  { label: "Did Yst'd", targets: ["yesterday"], icon: CheckCircle2 },
+  { label: "Do Today", targets: ["today"], icon: Calendar },
+  { label: "Parking", targets: ["parking"], icon: Archive },
+  { label: "Learning", targets: ["learning"], icon: GraduationCap },
+  { label: "Dependencies", targets: ["dependencies"], icon: AlertCircle },
+  { label: "Meetings", targets: ["meetings"], icon: SupportNeededIcon },
+];
 
 // ── Helper: Get yesterday tasks (explicit or fallback to previous entry's TODAY tasks) ──
 
@@ -2659,6 +2732,8 @@ function YesterdayTasksSection({
             )}
             {totalCount > 0 && (
               <>
+                {/* Sentiment of that day's report — click for its Outcome of the Day. */}
+                {prevEntry && dsr?.report && <PreviousReportSentiment report={dsr.report} date={prevEntry.date} />}
                 {prevEntry && (
                   <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
                     {new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(prevEntry.date))},{" "}
@@ -3540,45 +3615,54 @@ function EntryExpanded({
 
   return (
     <div className="space-y-4">
-      {/* Previous day's summary — manager can tick/untick, edit, add, delete */}
-      <YesterdayTasksSection
-        entry={entry}
-        allEntries={allEntries}
-        memberId={memberUser?.id}
-        cascadingProjects={cascadingProjects}
-      />
+      {/* Previous day's summary — manager can tick/untick, edit, add, delete.
+          data-jump-section: targets of the section tabs under the member card (SectionJumpTabs). */}
+      <div data-jump-section="yesterday" className="scroll-mt-3">
+        <YesterdayTasksSection
+          entry={entry}
+          allEntries={allEntries}
+          memberId={memberUser?.id}
+          cascadingProjects={cascadingProjects}
+        />
+      </div>
 
       {/* Today tasks + priority */}
-      <TodayTasksSection
-        tasks={todayTasks}
-        isLocked={isLocked}
-        entryId={entry.id}
-        entry={entry}
-        allEntries={allEntries}
-        memberUser={memberUser}
-      />
+      <div data-jump-section="today" className="scroll-mt-3">
+        <TodayTasksSection
+          tasks={todayTasks}
+          isLocked={isLocked}
+          entryId={entry.id}
+          entry={entry}
+          allEntries={allEntries}
+          memberUser={memberUser}
+        />
+      </div>
 
       {/* Parking lot */}
-      <ParkingLotSection
-        memberUserId={memberUser?.id ?? ""}
-        parkedTasks={parkedTasks}
-        cascadingProjects={cascadingProjects}
-        isLocked={isLocked}
-        todayManagerPriorities={todayTasks.map((t) => t.managerPriority)}
-      />
+      <div data-jump-section="parking" className="scroll-mt-3">
+        <ParkingLotSection
+          memberUserId={memberUser?.id ?? ""}
+          parkedTasks={parkedTasks}
+          cascadingProjects={cascadingProjects}
+          isLocked={isLocked}
+          todayManagerPriorities={todayTasks.map((t) => t.managerPriority)}
+        />
+      </div>
 
       {/* What will you learn today */}
-      <LearningSection
-        entryId={entry.id}
-        learningText={entry.learningText}
-        isLocked={isLocked}
-        entry={entry}
-        allEntries={allEntries}
-        memberId={memberUser?.id}
-      />
+      <div data-jump-section="learning" className="scroll-mt-3">
+        <LearningSection
+          entryId={entry.id}
+          learningText={entry.learningText}
+          isLocked={isLocked}
+          entry={entry}
+          allEntries={allEntries}
+          memberId={memberUser?.id}
+        />
+      </div>
 
       {/* Blockers */}
-      <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4">
+      <div data-jump-section="dependencies" className="scroll-mt-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4">
           <h3 className="mb-2 flex items-center justify-between text-sm font-semibold text-destructive">
             <span className="flex items-center gap-2">
               <AlertCircle size={15} className="text-destructive" />
@@ -3634,7 +3718,7 @@ function EntryExpanded({
       </div>
 
       {/* Support needed */}
-      <div className="rounded-xl border border-info/30 bg-info/10 p-4">
+      <div data-jump-section="meetings" className="scroll-mt-3 rounded-xl border border-info/30 bg-info/10 p-4">
           <h3 className="mb-2 flex items-center justify-between text-sm font-semibold text-info">
             <span className="flex items-center gap-2">
               <SupportNeededIcon size={15} className="text-info" />
@@ -4090,12 +4174,21 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
   const todayEntry = displayedEntries.find((e) => relativeDayLabel(e.date) === "Today");
   const otherEntries = displayedEntries.filter((e) => relativeDayLabel(e.date) !== "Today");
 
+  // Header Review button: the picked date's entry, else today's (falls back inside pickReviewTarget).
+  const preferredEntry = selectedDateStr
+    ? displayedEntries.find((e) => toIsoDateStr(toUtcDate(e.date)) === selectedDateStr) ?? todayEntry
+    : todayEntry;
+  const reviewTarget = pickReviewTarget(displayedEntries, preferredEntry);
+  // Scroll container of the day cards — the section tabs scroll it.
+  const scrollRef = useRef<HTMLDivElement>(null);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Fixed header block: back button + member card */}
-      <div className="flex shrink-0 flex-col gap-5 p-6 pb-5">
-        {/* Back Button */}
-        <div>
+    // One scroll area: the back button and the section tabs stay pinned (sticky), the member card and
+    // the day cards scroll under them — more room for the DSM itself. scroll-pt-32 = height of the two
+    // sticky bars (56px back + 76px tabs), so a tab jump lands the section just below them.
+    <div ref={scrollRef} data-scroll-key="dsm-member-review" className="h-full min-h-0 scroll-pt-32 overflow-y-auto px-6 pb-6">
+        {/* Back Button — sticky */}
+        <div className="sticky top-0 z-20 -mx-6 flex h-14 items-center justify-between gap-3 bg-background px-6">
           <Link
             href={ROUTES.dsmAll}
             className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -4105,8 +4198,8 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
           </Link>
         </div>
 
-        {/* Member header */}
-        <div className="flex items-center justify-between rounded-xl border bg-card p-5">
+        {/* Member header — scrolls away */}
+        <div className="mt-1 flex items-center justify-between rounded-xl border bg-card p-5">
           <div className="flex items-center gap-4">
             <UserAvatar
               userId={user.id}
@@ -4127,7 +4220,7 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
           </div>
 
           {/* Recurring tasks + Week navigation */}
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
             {/* <RecurringTasksManager
               items={userRecurringTasks}
               todayDateStr={selectedDateStr ?? toIsoDateStr(toUtcDate())}
@@ -4193,10 +4286,19 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
           </div>
           </div>
         </div>
-      </div>
 
-      {/* Scrollable entries list */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6 pt-0">
+        {/* Section tabs (full width) — sticky right under the back button */}
+        <div className="sticky top-14 z-20 -mx-6 bg-background px-6 pb-4 pt-4">
+          <SectionJumpTabs
+            tabs={DSM_SECTION_TABS}
+            scrollRootRef={scrollRef}
+            emptyMessage="Open a day's DSM to jump to this section."
+            trailing={reviewTarget && <HeaderReviewButton key={reviewTarget.id} entry={reviewTarget} />}
+          />
+        </div>
+
+      {/* Entries list */}
+      <div>
         <div className="flex flex-col gap-5">
           {/* Today entry — expanded by default */}
           {todayEntry && (

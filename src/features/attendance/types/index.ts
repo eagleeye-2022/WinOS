@@ -72,6 +72,8 @@ export interface AttendanceRecord {
   markedAbsent?: boolean;
   /** Late check-in (after 10:05 AM) — informational only, nothing is deducted (flexible hours). */
   late?: { count: number; reason: string };
+  /** Effort logged that day in Srijan (minutes), split billable / non-billable. Attendance log only. */
+  effort?: { billableMinutes: number; nonBillableMinutes: number };
   leaveInfo?: {
     leaveType: string;
     duration: "Full Day" | "Half Day";

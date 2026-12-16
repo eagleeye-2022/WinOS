@@ -22,6 +22,7 @@ export async function updateMemberName(userId: string, name: string): Promise<Up
   await d.user.update({ where: { id: userId }, data: { name: trimmed } });
 
   revalidatePath("/dsm/all");
+  revalidatePath("/pulse/users");
   revalidatePath("/dsm/my");
   revalidatePath("/dsm");
   revalidatePath("/report/all");

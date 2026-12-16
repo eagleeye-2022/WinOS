@@ -325,6 +325,8 @@ export function EmployeeAttendanceView({
         onEditTimes={handleEditTimes}
         onMarkAbsent={handleMarkAbsent}
         historyUserId={employee.id}
+        // The member's report for the day, read-only (managers).
+        report={{ userId: employee.id }}
       />
     </div>
   );

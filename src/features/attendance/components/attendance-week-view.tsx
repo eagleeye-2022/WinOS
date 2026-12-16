@@ -78,7 +78,46 @@ function StatusPill({ look }: { look: DayLook }) {
   );
 }
 
-/** List view: one row per day with its status, work mode and actions (no clock times or hours). */
+/** 135 → "2h 15m" */
+function hm(total: number): string {
+  const h = Math.floor(total / 60);
+  const m = Math.round(total % 60);
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+/**
+ * The day's effort logged in Srijan: the total, then billable in emerald and non-billable in amber
+ * (Srijan's colours) — no "billable" text; the split is in the tooltip.
+ */
+function EffortCell({ effort }: { effort?: AttendanceRecord["effort"] }) {
+  const billable = effort?.billableMinutes ?? 0;
+  const nonBillable = effort?.nonBillableMinutes ?? 0;
+  const total = billable + nonBillable;
+  if (total <= 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="min-w-0" title={`Billable ${hm(billable)} · Non-billable ${hm(nonBillable)}`}>
+      <p className="text-[13px] font-semibold tabular-nums text-foreground">{hm(total)}</p>
+      <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          {hm(billable)}
+        </span>
+        <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          {hm(nonBillable)}
+        </span>
+      </div>
+      {/* Share of the day: billable | non-billable */}
+      <div className="mt-1 flex h-1 w-24 overflow-hidden rounded-full bg-muted">
+        <span className="bg-emerald-500" style={{ width: `${(billable / total) * 100}%` }} />
+        <span className="bg-amber-500" style={{ width: `${(nonBillable / total) * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** List view: one row per day with its status, work mode, effort logged and actions (no clock times). */
 export function AttendanceWeekView({
   records,
   onSelectDay,
@@ -94,10 +133,11 @@ export function AttendanceWeekView({
   return (
     <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
       {/* Column headings */}
-      <div className="hidden grid-cols-[120px_minmax(0,1fr)_120px_180px] items-end gap-3 border-b border-border/70 bg-muted/40 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+      <div className="hidden grid-cols-[120px_minmax(0,1fr)_120px_150px_180px] items-end gap-3 border-b border-border/70 bg-muted/40 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:grid">
         <span>Date</span>
         <span>Status</span>
         <span>Work mode</span>
+        <span>Effort hours</span>
         <span className="text-right">Action</span>
       </div>
 
@@ -120,7 +160,7 @@ export function AttendanceWeekView({
               onClick={() => onSelectDay(record)}
               className={cn(
                 "grid cursor-pointer grid-cols-[64px_minmax(0,1fr)] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40",
-                "md:grid-cols-[120px_minmax(0,1fr)_120px_180px]",
+                "md:grid-cols-[120px_minmax(0,1fr)_120px_150px_180px]",
                 isToday && "bg-blue-50/50 shadow-[inset_3px_0_0_#3b82f6] dark:bg-blue-500/10",
                 (isWeekend || isHoliday) && !isToday && "bg-muted/20"
               )}
@@ -136,7 +176,17 @@ export function AttendanceWeekView({
               {/* Status (flexible hours: no clock times or durations) */}
               <div className="min-w-0">
                 <StatusPill look={look} />
-                <p className="mt-1 text-[11px] font-semibold uppercase text-muted-foreground md:hidden">{record.dayOfWeek}</p>
+                <p className="mt-1 text-[11px] font-semibold uppercase text-muted-foreground md:hidden">
+                  {record.dayOfWeek}
+                  {record.effort && record.effort.billableMinutes + record.effort.nonBillableMinutes > 0 && (
+                    <span className="normal-case">
+                      {" · "}
+                      <span className="text-emerald-600 dark:text-emerald-400">{hm(record.effort.billableMinutes)}</span>
+                      {" / "}
+                      <span className="text-amber-600 dark:text-amber-400">{hm(record.effort.nonBillableMinutes)}</span>
+                    </span>
+                  )}
+                </p>
               </div>
 
               {/* Work mode (desktop) */}
@@ -149,6 +199,11 @@ export function AttendanceWeekView({
                 ) : (
                   <span className="text-muted-foreground">—</span>
                 )}
+              </div>
+
+              {/* Effort hours (desktop): total, billable (emerald) / non-billable (amber) */}
+              <div className="hidden md:block">
+                <EffortCell effort={record.effort} />
               </div>
 
               {/* Action */}

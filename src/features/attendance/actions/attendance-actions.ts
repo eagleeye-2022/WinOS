@@ -5,7 +5,8 @@ import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { loadAttendanceRange, MANDATORY_HOLIDAY } from "../attendance-data";
 import { compOffCredit, compOffExpiry } from "@/features/leave/leave-rules";
-import { reverseGeocode } from "@/lib/reverse-geocode";
+import { reverseGeocode, type ReverseGeocodeResult } from "@/lib/reverse-geocode";
+import { detectWorkMode, OFFICE_CONFIG, withinOfficeRadius, type WorkMode } from "../office-location";
 import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
 import { findOpenSession } from "../open-session";
 import { getOwedPreviousReportDate } from "@/features/dsr/previous-report";
@@ -110,15 +111,32 @@ async function describeLocation(loc: CheckInLocation, { lookup = true } = {}) {
   };
 }
 
-/** Place name for a GPS fix, shown in the check-in dialog before confirming (cached for the check-in itself). */
-export async function lookupPlaceAction(loc: CheckInLocation) {
+/**
+ * Office or Remote for a GPS fix (see office-location.ts): inside the office radius, else the address
+ * names the office's area. `place` is reused when already looked up; otherwise looked up (cached) only
+ * if the radius didn't already decide it.
+ */
+async function workModeFor(loc: CheckInLocation, place?: ReverseGeocodeResult | null): Promise<WorkMode> {
+  const office = OFFICE_CONFIG;
+  if (withinOfficeRadius(loc, office)) return "OFFICE";
+  const found = place ?? (await reverseGeocode(loc.latitude, loc.longitude));
+  return detectWorkMode(loc, found ? `${found.name}, ${found.address}` : null, office).workMode;
+}
+
+/**
+ * Place name + Office/Remote for a GPS fix, shown in the check-in dialog before confirming. The
+ * lookup is cached, so the check-in itself reuses it; the check-in decides the mode again server-side.
+ */
+export async function lookupPlaceAction(
+  loc: CheckInLocation
+): Promise<{ place: ReverseGeocodeResult | null; workMode: WorkMode } | null> {
   const user = await currentUser();
   if (!user || !validLocation(loc)) return null;
-  return reverseGeocode(loc.latitude, loc.longitude);
+  const place = await reverseGeocode(loc.latitude, loc.longitude);
+  return { place, workMode: await workModeFor(loc, place) };
 }
 
 export async function checkInAction(payload?: {
-  workMode?: "OFFICE" | "REMOTE";
   source?: string;
   /** Required: where the employee is when checking in. */
   location?: CheckInLocation;
@@ -196,6 +214,8 @@ export async function checkInAction(payload?: {
   // first check-in saved before place names existed (coordinates only), which gets one now.
   const keepExisting = Boolean(existing?.checkInLocationName) && !COORDS_ONLY.test(existing!.checkInLocationName!);
   const { place, locationName, address } = await describeOptionalLocation(payload.location, { lookup: !keepExisting });
+  // Office / Remote comes from where they are now (no manual choice), on every check-in incl. resuming.
+  const workMode = await workModeFor(payload.location, place);
 
   // Checking in again after a check-out resumes the day: the first check-in time is kept,
   // the check-out is cleared and the worked minutes so far are carried forward.
@@ -210,7 +230,7 @@ export async function checkInAction(payload?: {
       checkInLocationName: locationName,
       checkInAddress: address,
       checkInPhoto: payload.photo,
-      workMode: payload?.workMode || "REMOTE",
+      workMode,
       isLive: true,
       liveSince: now,
       workedMinutes: 0,
@@ -225,7 +245,7 @@ export async function checkInAction(payload?: {
       checkInLocationName: place || !existing?.checkInLocationName ? locationName : existing.checkInLocationName,
       checkInAddress: place || !existing?.checkInLocationName ? address : existing.checkInAddress,
       checkInPhoto: existing?.checkInPhoto || payload.photo,
-      workMode: payload?.workMode || existing?.workMode || "REMOTE",
+      workMode,
       isLive: true,
       liveSince: now,
       actionRequiredType: null,

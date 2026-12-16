@@ -6,7 +6,9 @@ import Link from "next/link";
 import {
   ChevronLeft, ChevronRight, ChevronDown, CheckCircle2, CheckCheck,
   Star, Clock3, AlertCircle, Zap, TrendingDown, ArrowLeft, Loader2, Plus, Check, X,
+  Archive,
 } from "lucide-react";
+import { SupportNeededIcon } from "@/components/icons/support-needed-icon";
 import { cn, toTitleCase } from "@/lib/utils";
 import { SearchableSelect } from "@/components/shared/searchable-select";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -38,6 +40,9 @@ import type { CascadingProjectOption, ParkedTask } from "@/features/dsm/queries"
 import { ParkingLotSection } from "@/features/dsm/manager/components/member-review-detail";
 import { AdditionalWorkTable } from "@/features/dsm/components/yesterday-additional-work";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
+import { SectionJumpTabs, SECTION_TAB_BUTTON, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
+import { toast } from "@/components/shared/toast";
+import { PreviousReportSentiment, reportSummaryFromEntry } from "@/features/dsm/manager/components/previous-report-sentiment";
 
 /** Resolves the selected project-task's code/project-name by walking the cascading tree. */
 function findSelectedTaskMeta(
@@ -69,6 +74,7 @@ function DateEntryHeader({ entry }: { entry: DsrEntryData }) {
   });
   const dateStr = formatShortDate(entry.date);
   const dayLabel = relativeDayLabel(entry.date);
+  const reportSummary = reportSummaryFromEntry(entry);
 
   return (
     <div className="flex items-center justify-between rounded-xl border bg-card px-5 py-3">
@@ -81,13 +87,17 @@ function DateEntryHeader({ entry }: { entry: DsrEntryData }) {
             </span>
           )}
         </div>
-        {(entry.status === "SUBMITTED" ||
-          entry.status === "PENDING_REVIEW" ||
-          entry.status === "REVIEWED") && (
-            <span className="w-fit rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-              Submitted
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          {(entry.status === "SUBMITTED" ||
+            entry.status === "PENDING_REVIEW" ||
+            entry.status === "REVIEWED") && (
+              <span className="w-fit rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+                Submitted
+              </span>
+            )}
+          {/* Report sentiment — click for its Outcome of the Day (same chip as on the DSM page). */}
+          {reportSummary && <PreviousReportSentiment report={reportSummary} date={entry.date} />}
+        </div>
       </div>
       <div className="flex items-center gap-2">
         <span className={cn(
@@ -120,7 +130,7 @@ function ResultCard({ entry }: { entry: DsrEntryData }) {
   const isBreakthrough = entry.sentiment === "BREAKTHROUGH";
 
   return (
-    <div className="min-w-0 rounded-xl border bg-card p-4">
+    <div data-jump-section="outcome" className="min-w-0 scroll-mt-3 rounded-xl border bg-card p-4">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary">
@@ -527,7 +537,7 @@ function TaskProgressCard({ entry, locked, memberId }: { entry: DsrEntryData; lo
   })();
 
   return (
-    <div className="rounded-xl border bg-card p-4">
+    <div data-jump-section="tasks" className="scroll-mt-3 rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           <CheckCircle2 size={14} className="text-success" />
@@ -630,7 +640,7 @@ function BlockersSupportCard({ entry }: { entry: DsrEntryData }) {
   const { resolvedBlockers, followUpsDone } = entry;
 
   return (
-    <div className="rounded-xl border bg-card p-4">
+    <div data-jump-section="blockers-support" className="scroll-mt-3 rounded-xl border bg-card p-4">
       <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive">
           <AlertCircle size={11} className="fill-white text-destructive" />
@@ -639,7 +649,7 @@ function BlockersSupportCard({ entry }: { entry: DsrEntryData }) {
       </h3>
 
       {resolvedBlockers.length > 0 && (
-        <div className="mb-3">
+        <div data-jump-section="dependencies" className="mb-3 scroll-mt-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             <span className="inline-block h-3 w-0.5 rounded-full bg-destructive" />
             Blockers (Dependencies) Resolved
@@ -683,7 +693,7 @@ function BlockersSupportCard({ entry }: { entry: DsrEntryData }) {
       )}
 
       {followUpsDone.length > 0 && (
-        <div>
+        <div data-jump-section="meetings" className="scroll-mt-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             <span className="inline-block h-3 w-0.5 rounded-full bg-muted-foreground/50" />
             Support Needed (Meeting) Resolved
@@ -764,7 +774,7 @@ function LearningCard({ entry, locked, memberId }: { entry: DsrEntryData; locked
   if (learningItems.length === 0) return null;
 
   return (
-    <div className="rounded-xl border bg-card p-4">
+    <div data-jump-section="learning" className="scroll-mt-3 rounded-xl border bg-card p-4">
       <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary">
           <Star size={11} className="fill-white text-white" />
@@ -1032,6 +1042,67 @@ function ReviewerActionsCard({
   );
 }
 
+// ── Header review button ──────────────────────────────────────────────────────
+
+const REVIEWABLE_REPORT = new Set(["SUBMITTED", "PENDING_REVIEW"]);
+
+/**
+ * The report the header Review button acts on: the open report when it's still awaiting review;
+ * with no report open (week list), the latest one awaiting review that week. None otherwise.
+ */
+function pickReportReviewTarget(
+  activeEntry: DsrEntryData | null | undefined,
+  weekEntries: DsrEntryData[]
+): DsrEntryData | undefined {
+  if (activeEntry) return REVIEWABLE_REPORT.has(activeEntry.status) ? activeEntry : undefined;
+  return [...weekEntries]
+    .filter((e) => REVIEWABLE_REPORT.has(e.status))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+}
+
+/** Compact Review button in the member card (reviewDsr, no comment), shown only while reviewable. */
+function HeaderReportReviewButton({ entry, userId }: { entry: DsrEntryData; userId: string }) {
+  const [state, action, pending] = useActionState<ReviewDsrState, FormData>(reviewDsr, {});
+  const dayLabel = relativeDayLabel(entry.date) === "Today" ? "" : ` ${formatShortDate(entry.date)}`;
+
+  // Errors as a toast — the button sits inside the tab bar, with no room for a message line.
+  useEffect(() => {
+    if (state.message) toast.error(state.message);
+  }, [state]);
+
+  return (
+    <form action={action} className="flex flex-1">
+      <input type="hidden" name="entryId" value={entry.id} />
+      <input type="hidden" name="userId" value={userId} />
+      <button
+        type="submit"
+        disabled={pending}
+        title={dayLabel ? `Mark the${dayLabel} report as reviewed` : "Mark today's report as reviewed"}
+        // Same shape as the section tabs it sits with, tinted primary so it reads as the action.
+        className={cn(
+          SECTION_TAB_BUTTON,
+          "bg-primary/10 text-primary hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+        )}
+      >
+        {pending ? <Loader2 size={15} className="animate-spin" /> : <CheckCheck size={15} strokeWidth={1.9} />}
+        {pending ? "Reviewing…" : `Review${dayLabel}`}
+      </button>
+    </form>
+  );
+}
+
+/** Section tabs under the member card — each scrolls to that part of the open report. */
+const REPORT_SECTION_TABS: SectionJumpTab[] = [
+  // Same icons as the cards below (Meetings: the DSM's Support Needed icon — the report's card
+  // shares Blockers' alert icon).
+  { label: "Outcome", targets: ["outcome"], icon: Star },
+  { label: "Tasks", targets: ["tasks"], icon: CheckCircle2 },
+  { label: "Parking", targets: ["parking"], icon: Archive },
+  { label: "Learning", targets: ["learning"], icon: Star },
+  { label: "Dependencies", targets: ["dependencies", "blockers-support"], icon: AlertCircle },
+  { label: "Meetings", targets: ["meetings", "blockers-support"], icon: SupportNeededIcon },
+];
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 type Props = {
@@ -1075,13 +1146,17 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
   const isReviewed = activeEntry?.status === "REVIEWED";
 
   const shouldShowHistory = showHistory || !activeEntry;
+  const reviewTarget = pickReportReviewTarget(shouldShowHistory ? null : activeEntry, weekEntries);
+  // Scroll container of the report — the section tabs scroll it.
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Fixed header block: back button + member card */}
-      <div className="flex shrink-0 flex-col gap-5 p-6 pb-5">
-        {/* Back Button */}
-        <div>
+    // One scroll area: the back button and the section tabs stay pinned (sticky), the member card and
+    // the report scroll under them. scroll-pt-32 = height of the two sticky bars (56px + 76px), so a
+    // tab jump lands the section just below them.
+    <div ref={scrollRef} data-scroll-key="report-member-review" className="h-full min-h-0 scroll-pt-32 overflow-y-auto px-6 pb-6">
+        {/* Back Button — sticky */}
+        <div className="sticky top-0 z-20 -mx-6 flex h-14 items-center justify-between gap-3 bg-background px-6">
           <Link
             href={ROUTES.dsrManage}
             className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -1091,8 +1166,8 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
           </Link>
         </div>
 
-        {/* Member header */}
-        <div className="flex items-center justify-between rounded-xl border bg-card p-5">
+        {/* Member header — scrolls away */}
+        <div className="mt-1 flex items-center justify-between rounded-xl border bg-card p-5">
           <div className="flex items-center gap-4">
             <UserAvatar
               userId={user.id}
@@ -1112,6 +1187,8 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
               <p className="text-sm text-muted-foreground">{user.title ?? "Team Member"}</p>
             </div>
           </div>
+          {/* Week navigation */}
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
           <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
             <Link
               href={`/report/member/${user.id}?w=${weekOffset - 1}${selectedDateStr ? `&date=${selectedDateStr}` : ""}`}
@@ -1130,11 +1207,21 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
               <ChevronRight size={16} />
             </Link>
           </div>
+          </div>
         </div>
-      </div>
 
-      {/* Scrollable body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6 pt-0">
+        {/* Section tabs (full width) — sticky right under the back button */}
+        <div className="sticky top-14 z-20 -mx-6 bg-background px-6 pb-4 pt-4">
+          <SectionJumpTabs
+            tabs={REPORT_SECTION_TABS}
+            scrollRootRef={scrollRef}
+            emptyMessage="Nothing under that section in the open report."
+            trailing={reviewTarget && <HeaderReportReviewButton key={reviewTarget.id} entry={reviewTarget} userId={user.id} />}
+          />
+        </div>
+
+      {/* Report body */}
+      <div>
         {!shouldShowHistory && activeEntry ? (
           <div className="flex flex-col gap-5">
             {/* Date entry header strip — matches image 2 */}
@@ -1145,13 +1232,15 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
             <ReportRecordingBlock entry={activeEntry} showCliqStatus />
             {/* Reports no longer wait for the DSM review, so nothing here is locked on DSM status. */}
             <TaskProgressCard entry={activeEntry} memberId={user.id} />
-            <ParkingLotSection
-              memberUserId={user.id}
-              parkedTasks={parkedTasks}
-              cascadingProjects={cascadingProjects}
-              isLocked={false}
-              markCompletedInDsr={true}
-            />
+            <div data-jump-section="parking" className="scroll-mt-3">
+              <ParkingLotSection
+                memberUserId={user.id}
+                parkedTasks={parkedTasks}
+                cascadingProjects={cascadingProjects}
+                isLocked={false}
+                markCompletedInDsr={true}
+              />
+            </div>
             {/* "Time Logged Today" hidden here by request (the member's own report still shows it).
             {timeSummary && <ReportTimeSection summary={timeSummary} />} */}
             {/* "Additional Work Done Today" hidden by request.

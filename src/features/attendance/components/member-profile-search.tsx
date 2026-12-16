@@ -15,7 +15,17 @@ const MAX_RESULTS = 8;
  * "Search member…" in the Pulse breadcrumb bar on a member's profile: type a name, email or
  * designation and pick someone to open their profile. Members are loaded on first focus.
  */
-export function MemberProfileSearch({ currentUserId }: { currentUserId?: string }) {
+export function MemberProfileSearch({
+  currentUserId,
+  onlyIfMembers = false,
+}: {
+  currentUserId?: string;
+  /**
+   * Your own profile: load the list straight away and show the search only when there's someone
+   * else you may open (people.view), so members without that access see nothing.
+   */
+  onlyIfMembers?: boolean;
+}) {
   const router = useRouter();
   const [members, setMembers] = useState<MemberSearchOption[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,6 +42,17 @@ export function MemberProfileSearch({ currentUserId }: { currentUserId?: string 
       .catch(() => setMembers([]))
       .finally(() => setLoading(false));
   };
+
+  useEffect(() => {
+    if (!onlyIfMembers) return;
+    let cancelled = false;
+    getProfileSearchMembersAction(true)
+      .then((list) => !cancelled && setMembers(list))
+      .catch(() => !cancelled && setMembers([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [onlyIfMembers]);
 
   // Click outside closes the list.
   useEffect(() => {
@@ -54,6 +75,9 @@ export function MemberProfileSearch({ currentUserId }: { currentUserId?: string 
     setQuery("");
     router.push(ROUTES.pulseMemberProfile(m.id));
   };
+
+  // Own profile: nothing until we know there's someone else to search for.
+  if (onlyIfMembers && !members?.length) return null;
 
   return (
     <div ref={boxRef} className="relative w-full max-w-xs">

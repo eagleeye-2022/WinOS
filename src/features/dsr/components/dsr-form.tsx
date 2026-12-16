@@ -300,15 +300,16 @@ function PlannedTasksSection({
   };
 
   // ── Other tasks the person logged time on today outside the DSM, as in "What Did You Do
-  // Yesterday?". Own report only. WhyFi cards already listed as learning items aren't repeated.
+  // Yesterday?". Own report, or the member's (memberId: a manager viewing it read-only in the
+  // attendance drawer). WhyFi cards already listed as learning items aren't repeated.
   const linkedIds = [...new Set(Object.values(projectLinks).map((l) => l.projectTaskId).filter(Boolean) as string[])];
   const linkedKey = linkedIds.sort().join(",");
   const [loggedTasksAll, setLoggedTasks] = useState<YesterdayLoggedTask[]>([]);
   const [togglingLogged, setTogglingLogged] = useState<string | null>(null);
   useEffect(() => {
-    if (memberId || !hasProjectsAccess) return;
+    if (!hasProjectsAccess) return;
     let cancelled = false;
-    getMyLoggedTasksForDayAction(dateStr, linkedKey ? linkedKey.split(",") : [])
+    getMyLoggedTasksForDayAction(dateStr, linkedKey ? linkedKey.split(",") : [], memberId)
       .then((res) => !cancelled && setLoggedTasks(res))
       .catch(() => {});
     return () => {
@@ -901,6 +902,9 @@ function DayReflection({
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
+/** Quiet time after the last change before the draft is auto-saved to the server. */
+const AUTOSAVE_DELAY_MS = 2000;
+
 type Props = {
   entry: DsrEntryData | null;
   prefill: DsrStandupPrefill;
@@ -919,9 +923,19 @@ type Props = {
   submitBlockedReason?: string;
   /** Rendered right below the task table (the page passes the Parking Lot). */
   afterTasks?: React.ReactNode;
+  /**
+   * Show the Save Draft / Submit bar at every width, docked flush to the bottom edge (the attendance
+   * drawer, which has no side panel). Assumes the scroll column has px-6 and no bottom padding.
+   */
+  alwaysShowActions?: boolean;
+  /**
+   * Someone else's report (a manager viewing a member, with readOnly): task links and logged time
+   * are loaded for this member instead of the signed-in person.
+   */
+  memberId?: string;
 };
 
-export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegisterAddTask, onPendingChange, readOnly, onCancel, reportConfig, timeSummary, userId, submitBlockedReason, afterTasks }: Props) {
+export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegisterAddTask, onPendingChange, readOnly, onCancel, reportConfig, timeSummary, userId, submitBlockedReason, afterTasks, alwaysShowActions, memberId }: Props) {
   const [state, action, pending] = useActionState<SaveDsrState, FormData>(saveDsr, {});
   const [submitOpen, setSubmitOpen] = usePageViewState("DsrForm:submitOpen", false);
 
@@ -1101,6 +1115,25 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
     buildAndSubmitRef.current = buildAndSubmit;
   });
 
+  // Auto-save: AUTOSAVE_DELAY_MS after the last change (a tick, a resolved blocker, the reflection…)
+  // the draft is saved to the server — the same "draft" save as the Save Draft button (no Cliq post,
+  // not a submission) — so the manager sees the ticks without the member clicking Save Draft.
+  // Only before the report is submitted: a submitted report still needs "Save Changes" (a save
+  // there would mark it as changed for review each time). Only when something differs from what was
+  // there on opening / last auto-saved (so just opening a report never creates one), and not while
+  // the submit pop-up is open (closing it saves what was typed there).
+  const autosaveSnapshot = JSON.stringify([tasks, additionalWorks, blockers, followUps, learningItems, sentiment, resultOfDay, reflection, recordingUrl, dayFeedback, suggestions]);
+  // Opened from a browser draft (changes made earlier but never saved): save that once too.
+  const lastAutosavedRef = useRef<string | null>(savedDraft ? null : autosaveSnapshot);
+  useEffect(() => {
+    if (readOnly || isEditMode || submitOpen || autosaveSnapshot === lastAutosavedRef.current) return;
+    const id = setTimeout(() => {
+      lastAutosavedRef.current = autosaveSnapshot;
+      buildAndSubmitRef.current("draft");
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [readOnly, isEditMode, submitOpen, autosaveSnapshot]);
+
   // "Submit Report" (panel or mobile button) opens the link/feedback modal; the modal's final
   // step is what actually submits.
   useEffect(() => {
@@ -1123,7 +1156,7 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
       <input type="hidden" name="reflection" value={reflection} />
       <input type="hidden" name="resultOfDay" value={resultOfDay} />
 
-      {(isEditMode || onCancel) && (
+      {((isEditMode && !readOnly) || onCancel) && (
         <div className="flex items-center justify-between rounded-xl border bg-card px-5 py-3">
           <h2 className="text-sm font-semibold">
             {isEditMode ? "Edit Today's Report" : "Today's Report"}
@@ -1147,6 +1180,7 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
         onLearningChange={setLearningItems}
         readOnly={readOnly}
         dateStr={todayDateStr}
+        memberId={memberId}
       />
 
       {/* e.g. the Parking Lot — sits right under the task table. */}
@@ -1205,9 +1239,17 @@ export function DsrForm({ entry, prefill, todayDateStr, onRegisterSubmit, onRegi
         </p>
       )}
 
-      {/* Mobile-only submit (desktop uses panel button) */}
+      {/* Mobile-only submit (desktop uses panel button), unless alwaysShowActions */}
       {!readOnly && (
-        <div className="sticky bottom-4 z-30 flex items-center gap-3 rounded-xl border bg-background/95 p-3 backdrop-blur-md shadow-lg xl:hidden">
+        <div
+          className={cn(
+            "sticky z-30 flex items-center gap-3 bg-background/95 backdrop-blur-md",
+            alwaysShowActions
+              ? // Docked to the very bottom of the drawer column, full width (cancels its px-6 padding).
+                "bottom-0 -mx-6 border-t px-6 py-3 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.12)]"
+              : "bottom-4 rounded-xl border p-3 shadow-lg xl:hidden"
+          )}
+        >
           {!isEditMode && (
             <button
               type="button"

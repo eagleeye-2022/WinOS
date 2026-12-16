@@ -207,7 +207,6 @@ function ActiveTaskTimer() {
 function CheckInCard({ data }: { data: PulseHomeData }) {
   const router = useRouter();
   const { me, today } = data;
-  const [workMode, setWorkMode] = useState<"OFFICE" | "REMOTE">(today.workMode);
   const [error, setError] = useState<string | null>(null);
   /** Which punch the camera + location dialog is open for (both check-in and check-out capture). */
   const [captureMode, setCaptureMode] = useState<"check-in" | "check-out" | null>(null);
@@ -251,23 +250,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
         </button>
       ) : (
         <div className="mt-4 space-y-2">
-          {/* Shown for the first check-in and for "Check-in again" after a check-out. */}
-          <div className="grid grid-cols-2 rounded-lg bg-muted/60 p-0.5 text-xs font-medium">
-            {(["REMOTE", "OFFICE"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setWorkMode(mode)}
-                aria-pressed={workMode === mode}
-                className={cn(
-                  "rounded-md px-3 py-1.5 transition-colors",
-                  workMode === mode ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {mode === "OFFICE" ? "Office" : "Remote"}
-              </button>
-            ))}
-          </div>
+          {/* Office / Remote is detected from the location in the check-in dialog. */}
           <button
             type="button"
             disabled={busy}
@@ -291,7 +274,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
           const res =
             captureMode === "check-out"
               ? await checkOutAction({ source: "Web", photo, location })
-              : await checkInAction({ workMode, source: "Web", photo, location });
+              : await checkInAction({ source: "Web", photo, location });
           if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           setError(null);

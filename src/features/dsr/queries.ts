@@ -110,11 +110,16 @@ export async function getCurrentDsrEntry(dateStr?: string): Promise<DsrEntryData
   const session = await auth();
   if (!session?.user?.id) return null;
 
-  const today = dateStr ? isoToUtcDate(dateStr) : toUtcDate();
+  return getDsrEntryForUser(session.user.id, dateStr);
+}
+
+/** `userId`'s report for `dateStr` (default: today) — no access check; callers check it. */
+export async function getDsrEntryForUser(userId: string, dateStr?: string): Promise<DsrEntryData | null> {
+  const day = dateStr ? isoToUtcDate(dateStr) : toUtcDate();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const entry = await (db as any).dsrEntry.findUnique({
-    where: { userId_date: { userId: session.user.id, date: today } },
+    where: { userId_date: { userId, date: day } },
     include: dsrInclude,
   });
 
@@ -143,16 +148,23 @@ export async function getTodayDsmStatus(
   return standup?.status ?? "NONE";
 }
 
-/** Prefill data from the StandupEntry for `dateStr` (default: today) for first-time report creation. */
-export async function getDsrStandupPrefill(dateStr?: string): Promise<DsrStandupPrefill> {
-  const session = await auth();
-  if (!session?.user?.id) return { plannedTasks: [], blockers: [], followUps: [], learningItems: [] };
+/**
+ * Prefill data from the StandupEntry for `dateStr` (default: today) for first-time report creation.
+ * `userId` (another person's — callers check access) defaults to the signed-in user.
+ */
+export async function getDsrStandupPrefill(dateStr?: string, userId?: string): Promise<DsrStandupPrefill> {
+  let targetUserId = userId;
+  if (!targetUserId) {
+    const session = await auth();
+    targetUserId = session?.user?.id;
+  }
+  if (!targetUserId) return { plannedTasks: [], blockers: [], followUps: [], learningItems: [] };
 
   const today = dateStr ? isoToUtcDate(dateStr) : toUtcDate();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const standup = await (db as any).standupEntry.findUnique({
-    where: { userId_date: { userId: session.user.id, date: today } },
+    where: { userId_date: { userId: targetUserId, date: today } },
     include: {
       tasks: { where: { kind: "TODAY" }, orderBy: { order: "asc" } },
       blockers: {

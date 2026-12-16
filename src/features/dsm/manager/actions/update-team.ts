@@ -52,5 +52,6 @@ export async function updateTeam(
   });
 
   revalidatePath("/dsm/all");
+  revalidatePath("/pulse/users"); // same modal opens from Pulse → Users ("Manage Teams")
   return { message: "updated" };
 }
