@@ -3,8 +3,6 @@ import { auth } from "@/lib/auth";
 import {
   getAllDsmStats,
   getTeamDsmGroups,
-  getAllTeams,
-  getAllUsers,
   getBlockerAndSupportNeedMembers,
   getUpcomingLeaves,
 } from "@/features/dsm/manager/queries";
@@ -31,11 +29,10 @@ export default async function AllDsmPage({ searchParams }: Props) {
     filterDate = new Date(Date.UTC(year, month - 1, day));
   }
 
-  const [stats, groups, teams, allUsers, blockerAndSupport, upcomingLeaves] = await Promise.all([
+  // Teams / users for the team modal are loaded on Pulse → Users ("Manage Teams") now.
+  const [stats, groups, blockerAndSupport, upcomingLeaves] = await Promise.all([
     getAllDsmStats(filterDate),
     getTeamDsmGroups(filterDate),
-    getAllTeams(),
-    getAllUsers(),
     getBlockerAndSupportNeedMembers(filterDate),
     // From the real today (not the selected date), so the list always looks ahead.
     getUpcomingLeaves(),
@@ -48,8 +45,6 @@ export default async function AllDsmPage({ searchParams }: Props) {
     <AllDsmClient
       stats={stats}
       groups={groups}
-      teams={teams}
-      allUsers={allUsers}
       selectedDateStr={selectedDateStr}
       serverBlockerMembers={blockerAndSupport.blockerMembers}
       serverSupportNeededMembers={blockerAndSupport.supportNeededMembers}

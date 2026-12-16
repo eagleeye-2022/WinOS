@@ -45,5 +45,6 @@ export async function createTeam(
   });
 
   revalidatePath("/dsm/all");
+  revalidatePath("/pulse/users"); // same modal opens from Pulse → Users ("Manage Teams")
   return { message: "created", teamId: team.id };
 }

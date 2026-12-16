@@ -170,6 +170,9 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   return pathname === href;
 }
 
+/** Srijan → My Tasks, pinned to the Standup sidebar (resolveNavModule reads `?module=`). */
+const MY_TASKS_IN_STANDUP = "/projects/my-tasks?module=standup";
+
 // ── Sidebar Component ─────────────────────────────────────────────────────────
 
 export function AppSidebar({
@@ -296,6 +299,8 @@ export function AppSidebar({
         { label: "All Reporting", href: ROUTES.dsrManage, icon: BarChart2 },
         { label: "My DSM", href: ROUTES.dsmMy, icon: User },
         { label: "My Reporting", href: ROUTES.dsrMy, icon: ClipboardList },
+        // Srijan's My Tasks without leaving Standup — `?module=standup` keeps this sidebar.
+        { label: "My Tasks", href: MY_TASKS_IN_STANDUP, icon: CheckSquare },
         // Who has finished today's DSMB (each person's own SOP checklist).
         // Hidden from the sidebar for now; the /dsm/dsmb page still works by URL.
         // { label: "DSMB Status", href: ROUTES.dsmDsmb, icon: CheckSquare },
@@ -309,6 +314,8 @@ export function AppSidebar({
       : [
         { label: "DSM", href: ROUTES.dsm, icon: ClipboardList },
         { label: "Reporting", href: ROUTES.dsr, icon: BarChart2 },
+        // Srijan's My Tasks without leaving Standup — `?module=standup` keeps this sidebar.
+        { label: "My Tasks", href: MY_TASKS_IN_STANDUP, icon: CheckSquare },
         { label: "iNotes", href: iNotesHref, icon: FileText },
         { label: "Calendar", href: ROUTES.calendar, icon: Calendar },
         { label: "Blockers", href: ROUTES.blockers, icon: AlertCircle },

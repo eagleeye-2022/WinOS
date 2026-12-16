@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, UsersRound } from "lucide-react";
+import { NewTeamModal } from "@/features/dsm/manager/components/new-team-modal";
+import type { TeamWithMembers, AllUser } from "@/features/dsm/manager/queries";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
@@ -15,7 +17,7 @@ import { TeamTable } from "./team-table";
 import { EmployeeTree } from "./employee-tree";
 import { DepartmentTree } from "./department-tree";
 import { UserProfileCard } from "./user-profile-card";
-import { useUrlState } from "@/lib/navigation/use-url-state";
+import { useUrlState, usePageViewState } from "@/lib/navigation/use-url-state";
 
 const WORKSPACE_TABS = ["my-team", "employee-tree", "department-tree"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
@@ -25,6 +27,8 @@ interface TeamWorkspaceProps {
   employeeTree: EmployeeTreeNode[];
   departmentTree: DepartmentTreeGroup[];
   moduleColumns: ModuleAccessColumn[];
+  /** Managers only: DSM teams + users for the "Manage Teams" modal (same as All DSM's "+"). */
+  teamManagement?: { teams: TeamWithMembers[]; allUsers: AllUser[] };
 }
 
 export function TeamWorkspace({
@@ -32,7 +36,9 @@ export function TeamWorkspace({
   employeeTree,
   departmentTree,
   moduleColumns,
+  teamManagement,
 }: TeamWorkspaceProps) {
+  const [showTeamModal, setShowTeamModal] = usePageViewState("TeamWorkspace:showTeamModal", false);
   // Tab and the open profile card live in the URL so they're restored when returning here.
   const [tab, setTab] = useUrlState<WorkspaceTab>("tab", "my-team", { allowed: WORKSPACE_TABS, history: "push" });
   const [profileParam, setProfileParam] = useUrlState("member", "", { history: "push" });
@@ -50,12 +56,21 @@ export function TeamWorkspace({
             <TabsTrigger value="department-tree">Department Tree</TabsTrigger>
           </TabsList>
 
-          <Button asChild className="gap-1.5">
-            <Link href={ROUTES.pulseAddMember}>
-              <Plus size={16} />
-              Add Member
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Create a DSM team or add / remove a team's members — the All DSM "+" modal. */}
+            {teamManagement && (
+              <Button variant="outline" className="gap-1.5" onClick={() => setShowTeamModal(true)}>
+                <UsersRound size={16} />
+                Manage Teams
+              </Button>
+            )}
+            <Button asChild className="gap-1.5">
+              <Link href={ROUTES.pulseAddMember}>
+                <Plus size={16} />
+                Add Member
+              </Link>
+            </Button>
+          </div>
         </div>
 
         <TabsContent value="my-team" className="mt-0">
@@ -75,6 +90,14 @@ export function TeamWorkspace({
         member={profileUser}
         onClose={() => setProfileUserId(null)}
       />
+
+      {teamManagement && showTeamModal && (
+        <NewTeamModal
+          teams={teamManagement.teams}
+          allUsers={teamManagement.allUsers}
+          onClose={() => setShowTeamModal(false)}
+        />
+      )}
     </div>
   );
 }
