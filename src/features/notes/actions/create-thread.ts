@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getStr, validateText } from "@/lib/action-utils";
 import { logNoteActivity } from "../note-activity";
 import { NOTE_ACTIVITY } from "../note-activity-utils";
-import { parseDeadline } from "./_utils";
+import { checkShareRecipients, parseDeadline } from "./_utils";
 
 export type CreateThreadState = { errors?: { title?: string[] }; message?: string };
 
@@ -45,6 +45,19 @@ export async function createThread(
     board.shares?.[0]?.canEdit === true;
   if (!canAddList) return { message: "Unauthorized" };
 
+  // Board collaborators already see every list on the board through their board share, so the
+  // new list is only shared (view-only) with the people picked in the form who aren't on the board.
+  const boardShares: { userId: string }[] = await d.boardShare.findMany({
+    where: { boardId },
+    select: { userId: true },
+  });
+  const onBoard = new Set([board.ownerId, session.user.id, ...boardShares.map((s) => s.userId)]);
+  const shareUserIds = Array.from(
+    new Set(shareUserIdsStr.split(",").map((s) => s.trim()).filter((id) => id && !onBoard.has(id)))
+  );
+  const check = await checkShareRecipients(shareUserIds, []);
+  if (!check.ok) return { message: check.message };
+
   // 1. Create the thread
   const thread = await d.thread.create({
     data: {
@@ -54,22 +67,10 @@ export async function createThread(
     },
   });
 
-  // 2. Share the thread with the board's collaborators (keeping their board-level edit right)
-  //    and with any users picked in the form (view-only, unless they're board editors).
-  const boardShares: { userId: string; canEdit: boolean }[] = await d.boardShare.findMany({
-    where: { boardId },
-    select: { userId: true, canEdit: true },
-  });
-  const permissions = new Map<string, boolean>();
-  for (const s of boardShares) permissions.set(s.userId, s.canEdit === true);
-  for (const userId of shareUserIdsStr.split(",").map((s) => s.trim()).filter(Boolean)) {
-    if (!permissions.has(userId)) permissions.set(userId, false);
-  }
-  permissions.delete(session.user.id);
-  const shareUserIds = Array.from(permissions.keys());
+  // 2. Share it with the picked people
   if (shareUserIds.length > 0) {
     await d.threadShare.createMany({
-      data: Array.from(permissions, ([userId, canEdit]) => ({ threadId: thread.id, userId, canEdit })),
+      data: shareUserIds.map((userId) => ({ threadId: thread.id, userId, canEdit: false })),
       skipDuplicates: true,
     });
   }
@@ -102,17 +103,6 @@ export async function createThread(
           position: i,
           noteId: note.id,
         })),
-      });
-    }
-
-    // Automatically share note with same shared users
-    if (shareUserIds.length > 0) {
-      await d.boardNoteShare.createMany({
-        data: shareUserIds.map((userId) => ({
-          noteId: note.id,
-          userId,
-        })),
-        skipDuplicates: true,
       });
     }
   }

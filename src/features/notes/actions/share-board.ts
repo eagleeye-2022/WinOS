@@ -4,9 +4,20 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getStr } from "@/lib/action-utils";
 import { revalidatePath } from "next/cache";
+import { checkShareRecipients, dropInheritedCardShares } from "./_utils";
 
 export type ShareBoardState = { message?: string };
 
+/**
+ * Sets a board's collaborators. A board share alone gives access to every list and card on the
+ * board (see getThreads / canEditBoardNote), so nothing is copied onto the lists or cards.
+ *
+ * Older code did copy board shares onto every list (ThreadShare with the board's edit right). Those
+ * copies can't be told apart from shares given on a list directly, so when someone's board access
+ * changes, only their list shares that match their *old* board right are treated as copies and
+ * removed; list shares with a different right were set on the list and stay. People whose board
+ * right didn't change are not touched, so saving the dialog never resets per-list edit rights.
+ */
 export async function shareBoard(
   _prevState: ShareBoardState,
   formData: FormData
@@ -42,57 +53,40 @@ export async function shareBoard(
   for (const p of parsed) {
     if (p && typeof p.userId === "string" && p.userId) byUser.set(p.userId, p.canEdit === true);
   }
-  const sharePermissions = Array.from(byUser, ([userId, canEdit]) => ({ userId, canEdit }));
-  const shareUserIds = sharePermissions.map((s) => s.userId);
 
-  const previous: { userId: string }[] = await d.boardShare.findMany({
+  const previous: { userId: string; canEdit: boolean }[] = await d.boardShare.findMany({
     where: { boardId },
-    select: { userId: true },
+    select: { userId: true, canEdit: true },
   });
+  const previousRight = new Map(previous.map((s) => [s.userId, s.canEdit === true]));
+
+  const check = await checkShareRecipients(Array.from(byUser.keys()), previousRight.keys());
+  if (!check.ok) return { message: check.message };
+
   const removedUserIds = previous.map((s) => s.userId).filter((id) => !byUser.has(id));
+  const changed = previous.filter((s) => byUser.has(s.userId) && byUser.get(s.userId) !== (s.canEdit === true));
 
-  // 1. Update BoardShare (board-level collaborators)
-  await d.boardShare.deleteMany({ where: { boardId } });
-  if (sharePermissions.length > 0) {
-    await d.boardShare.createMany({
-      data: sharePermissions.map(({ userId, canEdit }) => ({ boardId, userId, canEdit })),
-      skipDuplicates: true,
-    });
-  }
-
-  const threadIds = (
-    await d.thread.findMany({ where: { boardId }, select: { id: true } })
-  ).map((t: { id: string }) => t.id);
-
-  // 2. Collaborators removed from the board lose its list and card shares too. Shares that
-  //    authors gave other people on individual lists or cards are left alone.
+  // 1. Board collaborators
   if (removedUserIds.length > 0) {
-    await d.threadShare.deleteMany({ where: { threadId: { in: threadIds }, userId: { in: removedUserIds } } });
-    await d.boardNoteShare.deleteMany({
-      where: { userId: { in: removedUserIds }, note: { thread: { boardId } } },
+    await d.boardShare.deleteMany({ where: { boardId, userId: { in: removedUserIds } } });
+  }
+  for (const [userId, canEdit] of byUser) {
+    await d.boardShare.upsert({
+      where: { boardId_userId: { boardId, userId } },
+      update: { canEdit },
+      create: { boardId, userId, canEdit },
     });
   }
 
-  // 3. Cascade the current collaborators (with their board-level edit right) to every list and card.
-  if (shareUserIds.length > 0 && threadIds.length > 0) {
-    await d.threadShare.deleteMany({ where: { threadId: { in: threadIds }, userId: { in: shareUserIds } } });
-    await d.threadShare.createMany({
-      data: threadIds.flatMap((threadId: string) =>
-        sharePermissions.map(({ userId, canEdit }) => ({ threadId, userId, canEdit }))
-      ),
-      skipDuplicates: true,
+  // 2. Old list-share copies of anyone removed or whose board right changed (see above).
+  for (const s of [...previous.filter((p) => removedUserIds.includes(p.userId)), ...changed]) {
+    await d.threadShare.deleteMany({
+      where: { userId: s.userId, canEdit: s.canEdit === true, thread: { boardId } },
     });
-
-    const noteIds = (
-      await d.boardNote.findMany({ where: { thread: { boardId } }, select: { id: true } })
-    ).map((n: { id: string }) => n.id);
-    if (noteIds.length > 0) {
-      await d.boardNoteShare.createMany({
-        data: noteIds.flatMap((noteId: string) => shareUserIds.map((userId) => ({ noteId, userId }))),
-        skipDuplicates: true,
-      });
-    }
   }
+
+  // 3. People removed from the board lose its cards, except cards shared with them directly.
+  await dropInheritedCardShares(removedUserIds, { thread: { boardId } });
 
   revalidatePath("/notes");
   revalidatePath("/dsm");

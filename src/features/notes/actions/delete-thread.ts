@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getStr } from "@/lib/action-utils";
 import { revalidatePath } from "next/cache";
-import { canManageThread } from "./_utils";
+import { canManageThread, manageThreadSelect } from "./_utils";
 
 export type DeleteThreadState = { message?: string };
 
@@ -23,7 +23,7 @@ export async function deleteThread(
 
   const thread = await d.thread.findUnique({
     where: { id: threadId },
-    select: { authorId: true, board: { select: { ownerId: true } } },
+    select: manageThreadSelect(session.user.id),
   });
   if (!thread) return { message: "List not found" };
 

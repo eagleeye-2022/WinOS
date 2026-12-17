@@ -269,6 +269,14 @@ made before today (IST) and reopens it if its last close event was before today.
 when all subtasks are done (`parent-auto-close.ts` / `status-rollup.ts`). Managers see who finished it at
 **Standup → DSMB Status** (`/dsm/dsmb`). No schema change: plain `ProjectTask` + `TaskChecklist` rows.
 
+**iNotes sharing** (`src/features/notes/actions/_utils.ts`, tests `notes-sharing.test.ts`): a board share (`BoardShare`)
+gives access to every list and card on the board, a list share (`ThreadShare`) to every card in the list; neither is
+copied down any more. `BoardNoteShare` rows are direct card shares, written with `canEdit: true` as a marker
+(`DIRECT_CARD_SHARE`); `canEdit: false` rows are legacy inherited copies, dropped when the person leaves the list/board
+or the card moves away (`dropInheritedCardShares`). Queries listing shared cards must check card, list **and** board
+shares. Share pickers list active non-CLIENT users only (`getShareRecipients`, enforced by `checkShareRecipients`).
+Managers may rename/share/delete a list only on DSM boards or where they have edit rights (`canManageThread`).
+
 **Dual mention storage**: blockers and support-needs store @mentions both as a legacy
 `mentionedUserId`/CSV `mentionedUserIds` string pair *and* as a proper join table
 (`StandupBlockerMention`, `StandupSupportNeedMention`). Code reading mentions must check both.

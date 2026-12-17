@@ -67,20 +67,8 @@ export async function createBoardNote(
     });
   }
 
-  // Inherit thread shares
-  const threadShares = await d.threadShare.findMany({
-    where: { threadId },
-    select: { userId: true },
-  });
-  if (threadShares.length > 0) {
-    await d.boardNoteShare.createMany({
-      data: threadShares.map((ts: { userId: string }) => ({
-        noteId: note.id,
-        userId: ts.userId,
-      })),
-      skipDuplicates: true,
-    });
-  }
+  // No card shares are written: the list's and board's collaborators see the card through their
+  // list / board share (see DIRECT_CARD_SHARE in ./_utils).
 
   await logNoteActivity(note.id, session.user.id, NOTE_ACTIVITY.CREATED);
 

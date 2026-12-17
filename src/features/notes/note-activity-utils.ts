@@ -8,6 +8,8 @@ export const NOTE_ACTIVITY = {
   MOVED: "MOVED",
   SHARED_TO_PROJECT: "SHARED_TO_PROJECT",
   REMOVED_FROM_PROJECT: "REMOVED_FROM_PROJECT",
+  SHARED_WITH_PEOPLE: "SHARED_WITH_PEOPLE",
+  UNSHARED_FROM_PEOPLE: "UNSHARED_FROM_PEOPLE",
 } as const;
 
 export type NoteActivityAction = (typeof NOTE_ACTIVITY)[keyof typeof NOTE_ACTIVITY];
@@ -30,6 +32,10 @@ export function describeNoteActivity(action: string, detail?: string | null): st
       return d ? `shared the card to ${d}` : "shared the card to a project";
     case NOTE_ACTIVITY.REMOVED_FROM_PROJECT:
       return d ? `removed the card from ${d}` : "removed the card from a project";
+    case NOTE_ACTIVITY.SHARED_WITH_PEOPLE:
+      return d ? `shared the card with ${d}` : "shared the card with people";
+    case NOTE_ACTIVITY.UNSHARED_FROM_PEOPLE:
+      return d ? `stopped sharing the card with ${d}` : "stopped sharing the card with people";
     default:
       return "changed the card";
   }

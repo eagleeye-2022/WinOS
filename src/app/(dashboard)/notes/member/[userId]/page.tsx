@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ROUTES } from "@/constants/routes";
-import { getBoards, getHistory, getShareableProjects, getWorkspaceUsers, NotesWorkspace } from "@/features/notes";
+import { getBoards, getHistory, getShareableProjects, getShareRecipients, NotesWorkspace } from "@/features/notes";
 
 type Props = {
   params: Promise<{ userId: string }>;
@@ -20,7 +20,7 @@ export default async function MemberNotesPage({ params }: Props) {
   const [boards, history, users, shareableProjects] = await Promise.all([
     getBoards(userId),
     getHistory(userId),
-    getWorkspaceUsers(),
+    getShareRecipients(),
     getShareableProjects(),
   ]);
 

@@ -4,10 +4,15 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getStr } from "@/lib/action-utils";
 import { revalidatePath } from "next/cache";
-import { canManageThread } from "./_utils";
+import { canManageThread, checkShareRecipients, dropInheritedCardShares, manageThreadSelect } from "./_utils";
 
 export type ShareThreadState = { message?: string };
 
+/**
+ * Sets who a list is shared with (and whether each may edit it). People on the list see all of its
+ * cards through the list share, so nothing is copied onto the cards. Removing someone takes away
+ * the list's cards, except cards that were shared with them directly.
+ */
 export async function shareThread(
   _prevState: ShareThreadState,
   formData: FormData
@@ -24,50 +29,48 @@ export async function shareThread(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
 
-  // Verify thread ownership/authorization
   const thread = await d.thread.findUnique({
     where: { id: threadId },
-    select: { authorId: true, board: { select: { ownerId: true } } },
+    select: manageThreadSelect(session.user.id),
   });
   if (!thread) return { message: "Thread not found" };
 
-  // The list's author, the board's owner or a manager may share it
+  // The list's author, the board's owner or a manager who may edit it may share it
   if (!canManageThread(thread, { id: session.user.id, role: session.user.role })) {
     return { message: "Unauthorized" };
   }
 
   // sharePermissions carries per-user edit rights: [{ userId, canEdit }]
   // Falls back to shareUserIds (view-only) for callers that don't send permissions.
-  let permissions: { userId: string; canEdit: boolean }[];
+  const byUser = new Map<string, boolean>();
   if (sharePermissionsStr) {
     try {
       const parsed = JSON.parse(sharePermissionsStr);
       if (!Array.isArray(parsed)) return { message: "Invalid share permissions" };
-      permissions = parsed
-        .filter((p) => p && typeof p.userId === "string" && p.userId)
-        .map((p) => ({ userId: p.userId as string, canEdit: p.canEdit === true }));
+      for (const p of parsed) {
+        if (p && typeof p.userId === "string" && p.userId) byUser.set(p.userId, p.canEdit === true);
+      }
     } catch {
       return { message: "Invalid share permissions" };
     }
   } else {
-    permissions = shareUserIdsStr
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((userId) => ({ userId, canEdit: false }));
+    for (const id of shareUserIdsStr.split(",").map((s) => s.trim()).filter(Boolean)) byUser.set(id, false);
   }
-
+  const permissions = Array.from(byUser, ([userId, canEdit]) => ({ userId, canEdit }));
   const shareUserIds = permissions.map((p) => p.userId);
 
-  const existingShares = await d.threadShare.findMany({ where: { threadId } });
-  const removedUserIds = existingShares
-    .map((s: { userId: string }) => s.userId)
-    .filter((userId: string) => !shareUserIds.includes(userId));
+  const existingShares: { userId: string }[] = await d.threadShare.findMany({
+    where: { threadId },
+    select: { userId: true },
+  });
+  const check = await checkShareRecipients(shareUserIds, existingShares.map((s) => s.userId));
+  if (!check.ok) return { message: check.message };
 
+  const removedUserIds = existingShares.map((s) => s.userId).filter((id) => !byUser.has(id));
   if (removedUserIds.length > 0) {
     await d.threadShare.deleteMany({ where: { threadId, userId: { in: removedUserIds } } });
-    // Also drop the card shares that were cascaded to them, or they would keep seeing every card.
-    await d.boardNoteShare.deleteMany({ where: { userId: { in: removedUserIds }, note: { threadId } } });
+    // Drop the old copies of this list's share on its cards; cards shared with them directly stay.
+    await dropInheritedCardShares(removedUserIds, { threadId });
   }
 
   for (const { userId, canEdit } of permissions) {
@@ -76,20 +79,6 @@ export async function shareThread(
       update: { canEdit },
       create: { threadId, userId, canEdit },
     });
-  }
-
-  if (shareUserIds.length > 0) {
-    // Also share all notes currently in the thread with these users so they can see the full thread cards
-    const notes = await d.boardNote.findMany({ where: { threadId }, select: { id: true } });
-    for (const note of notes) {
-      await d.boardNoteShare.createMany({
-        data: shareUserIds.map((userId) => ({
-          noteId: note.id,
-          userId,
-        })),
-        skipDuplicates: true,
-      });
-    }
   }
 
   revalidatePath("/notes");

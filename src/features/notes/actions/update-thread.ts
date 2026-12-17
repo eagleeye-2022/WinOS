@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { getStr, validateText } from "@/lib/action-utils";
-import { canManageThread } from "./_utils";
+import { canManageThread, manageThreadSelect } from "./_utils";
 
 export type UpdateThreadState = { errors?: { title?: string[] }; message?: string };
 
@@ -28,7 +28,7 @@ export async function updateThread(
 
   const thread = await d.thread.findUnique({
     where: { id: threadId },
-    select: { authorId: true, board: { select: { ownerId: true } } },
+    select: manageThreadSelect(session.user.id),
   });
   if (!thread) return { message: "List not found" };
 

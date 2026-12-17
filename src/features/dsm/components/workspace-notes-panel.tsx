@@ -200,7 +200,6 @@ function extractFirstHeading(title?: string | null, content?: string | null): st
 
 function SharedNoteCard({
   note,
-  userRole,
 }: {
   note: {
     id: string;
@@ -211,21 +210,23 @@ function SharedNoteCard({
     createdAt: Date;
     authorName?: string;
     authorRole?: string;
+    /** Computed server-side with the same rule toggleBoardNoteItem enforces. */
+    canEdit?: boolean;
     checklistItems: { id: string; text: string; checked: boolean }[];
   };
-  userRole?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const isReadOnly = userRole === "TEAM_MEMBER" && note.authorRole === "MANAGER";
+  const isReadOnly = note.canEdit !== true;
 
   const handleToggle = async (itemId: string) => {
     if (isReadOnly || itemId.startsWith("extracted-")) return;
     const formData = new FormData();
     formData.append("itemId", itemId);
     startTransition(async () => {
-      await toggleBoardNoteItem({}, formData);
+      const res = await toggleBoardNoteItem({}, formData);
+      if (res.message !== "toggled") alert(res.message || "Couldn't update the checklist item.");
       router.refresh();
     });
   };
@@ -335,12 +336,12 @@ function SharedNoteCard({
 
 type WorkspaceNotesPanelProps = {
   sharedNotes?: SharedNoteData[];
+  /** No longer used: edit rights come with each note (`canEdit`). Kept so callers still compile. */
   userRole?: string;
 };
 
 export function WorkspaceNotesPanel({
   sharedNotes = [],
-  userRole,
 }: WorkspaceNotesPanelProps) {
   const router = useRouter();
   const [editingNote, setEditingNote] = usePageViewState<SharedNoteData | null>("WorkspaceNotesPanel:editingNote", null);
@@ -452,7 +453,7 @@ export function WorkspaceNotesPanel({
                       </button>
                     </div>
                   </div>
-                  <SharedNoteCard note={note} userRole={userRole} />
+                  <SharedNoteCard note={note} />
                 </div>
               );
             })}
