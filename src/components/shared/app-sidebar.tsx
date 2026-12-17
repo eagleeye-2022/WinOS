@@ -30,7 +30,10 @@ import {
   BookOpen,
   Wallet,
   Banknote,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
 import { SupportNeededIcon } from "@/components/icons/support-needed-icon";
@@ -170,6 +173,50 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   return pathname === href;
 }
 
+/** Collapsed (icons-only) sidebar, remembered in this browser across pages and reloads. */
+const SIDEBAR_COLLAPSED_KEY = "winos:sidebar-collapsed";
+
+/**
+ * Collapsed sidebar on desktop: icons only, names in hover tooltips. Phones always get the full
+ * drawer, so this is only true at the `md` breakpoint and up.
+ */
+function useSidebarCollapsed(): [boolean, () => void] {
+  const [collapsed, setCollapsed] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const sync = () => setIsDesktop(mq.matches);
+    const timer = setTimeout(() => {
+      sync();
+      try {
+        setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+      } catch {
+        // Storage unavailable — start expanded.
+      }
+    }, 0);
+    mq.addEventListener("change", sync);
+    return () => {
+      clearTimeout(timer);
+      mq.removeEventListener("change", sync);
+    };
+  }, []);
+
+  const toggle = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Storage unavailable — the choice lasts until the page reloads.
+      }
+      return next;
+    });
+  };
+
+  return [collapsed && isDesktop, toggle];
+}
+
 /** Srijan → My Tasks, pinned to the Standup sidebar (resolveNavModule reads `?module=`). */
 const MY_TASKS_IN_STANDUP = "/projects/my-tasks?module=standup";
 
@@ -202,6 +249,7 @@ export function AppSidebar({
   // Drop-downs the user opened/closed by hand (label → open); otherwise open while a child page is active.
   // Expanded / collapsed sidebar groups, remembered per module (and across a refresh).
   const [openGroups, setOpenGroups] = useModuleViewState<Record<string, boolean>>("sidebar:open-groups", NO_OPEN_GROUPS);
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
 
   useEffect(() => {
     setTimeout(() => {
@@ -331,20 +379,53 @@ export function AppSidebar({
   return (
     // The sidebar itself doesn't scroll: the top part takes the space left above the footer,
     // and inside it only the Recent Projects list scrolls (the menu scrolls only if it alone overflows).
-    <aside className="flex justify-between w-56 shrink-0 flex-col border-r bg-card select-none h-full overflow-hidden">
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {/* Top Header matching exact screenshot design */}
-        <div className="shrink-0 px-5 pt-6 pb-4">
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">
-            {activeModuleTitle}
-          </h2>
-          <p className="text-sm font-medium text-muted-foreground/80">
-            Workspace
-          </p>
-        </div>
+    <aside
+      className={cn(
+        "flex justify-between shrink-0 flex-col border-r bg-card select-none h-full overflow-hidden transition-[width] duration-200 ease-out",
+        collapsed ? "w-[72px]" : "w-56"
+      )}
+    >
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+        {/* Header: module title + collapse button (top right); collapsed, only the expand button. */}
+        {collapsed ? (
+          <div className="flex shrink-0 justify-center pt-5 pb-3">
+            <HoverTooltip label="Expand sidebar">
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Expand sidebar"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border/70 text-muted-foreground transition-all hover:border-border hover:bg-accent hover:text-foreground active:scale-95"
+              >
+                <PanelLeftOpen size={18} strokeWidth={2} />
+              </button>
+            </HoverTooltip>
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-start justify-between gap-2 pl-5 pr-3 pt-6 pb-4">
+            <div className="min-w-0">
+              <h2 className="truncate text-xl font-semibold tracking-tight text-foreground">
+                {activeModuleTitle}
+              </h2>
+              <p className="text-sm font-medium text-muted-foreground/80">
+                Workspace
+              </p>
+            </div>
+            <HoverTooltip label="Collapse sidebar">
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Collapse sidebar"
+                // Phones use the drawer instead, so the button is desktop-only.
+                className="-mt-1 hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-all hover:bg-accent hover:text-foreground active:scale-95 md:flex"
+              >
+                <PanelLeftClose size={17} strokeWidth={2} />
+              </button>
+            </HoverTooltip>
+          </div>
+        )}
 
         {/* Navigation links */}
-        <nav className="flex shrink-0 flex-col gap-1.5 px-3 py-2 text-sm">
+        <nav className={cn("flex shrink-0 flex-col gap-1.5 py-2 text-sm", collapsed ? "px-2.5" : "px-3")}>
           {(() => {
             const firstSectionIdx = navItems.findIndex((i) => Boolean(i.section));
             return navItems.map((item, idx) => {
@@ -356,6 +437,53 @@ export function AppSidebar({
             const children = item.children ?? [];
             const childActive = children.some((c) => isSubItemActive(pathname, c.href, c.label));
             const isOpen = children.length > 0 && (openGroups[item.label] ?? (Boolean(item.defaultOpen) || active || childActive));
+            const iconSize = item.label.startsWith("Support Needed") ? 20 : 18;
+            const label = item.label.trim();
+
+            // Collapsed: one icon per page, name in a tooltip. Drop-down pages follow their parent
+            // as smaller icons, so they stay reachable without expanding the sidebar.
+            if (collapsed) {
+              return (
+                <div key={item.label} className="contents">
+                  {showSectionHeader && idx !== firstSectionIdx && <div className="mx-2 my-1.5 h-px bg-border" />}
+                  <HoverTooltip label={label}>
+                    <Link
+                      href={item.href}
+                      onClick={idx === 0 ? () => resetModule(activeModuleId) : undefined}
+                      aria-label={label}
+                      className={cn(
+                        "flex h-10 items-center justify-center rounded-xl transition-all",
+                        active || childActive
+                          ? SIDEBAR_ACTIVE
+                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                      )}
+                    >
+                      <Icon size={iconSize} strokeWidth={2} className="shrink-0" />
+                    </Link>
+                  </HoverTooltip>
+                  {children.map((child) => {
+                    const ChildIcon = child.icon;
+                    const childIsActive = isSubItemActive(pathname, child.href, child.label);
+                    return (
+                      <HoverTooltip key={child.href} label={`${label} · ${child.label}`}>
+                        <Link
+                          href={child.href}
+                          aria-label={`${label} · ${child.label}`}
+                          className={cn(
+                            "mx-auto flex h-8 w-8 items-center justify-center rounded-lg transition-all",
+                            childIsActive
+                              ? SIDEBAR_ACTIVE
+                              : "text-muted-foreground/80 hover:bg-accent/60 hover:text-foreground"
+                          )}
+                        >
+                          <ChildIcon size={15} strokeWidth={2} className="shrink-0" />
+                        </Link>
+                      </HoverTooltip>
+                    );
+                  })}
+                </div>
+              );
+            }
 
             return (
               <div key={item.label} className="contents">
@@ -379,7 +507,7 @@ export function AppSidebar({
                         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                     )}
                   >
-                    <Icon size={item.label.startsWith("Support Needed") ? 20 : 18} strokeWidth={2} className="shrink-0" />
+                    <Icon size={iconSize} strokeWidth={2} className="shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </Link>
                   {children.length > 0 && (
@@ -425,7 +553,7 @@ export function AppSidebar({
         </nav>
 
         {/* Recent Projects shortcuts (Srijan module only) */}
-        {(activeModuleTitle === "Srijan" || activeModuleTitle === "Projects") && recentProjects.length > 0 && (
+        {!collapsed && (activeModuleTitle === "Srijan" || activeModuleTitle === "Projects") && recentProjects.length > 0 && (
           <div className="flex min-h-28 flex-1 flex-col px-3 py-2">
             <p className="shrink-0 px-3 pb-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground/60">
               Recent Projects
@@ -450,10 +578,38 @@ export function AppSidebar({
 
       <div className="shrink-0">
         {/* Check-in / check-out switch (same flow as the top-bar button). */}
-        <div className="border-t px-3 py-2">
-          <CheckInChip variant="switch" />
+        <div className={cn("border-t py-2", collapsed ? "px-2.5" : "px-3")}>
+          <CheckInChip variant="switch" compact={collapsed} />
         </div>
-        {/* Footer / Secondary navigation */}
+        {/* Footer / Secondary navigation — icons with tooltips when collapsed. */}
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-1 border-t p-2">
+            <HoverTooltip label="Archive · Coming soon">
+              <span
+                aria-label="Archive (coming soon)"
+                className="flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg text-muted-foreground/40"
+              >
+                <Archive size={16} strokeWidth={1.75} />
+              </span>
+            </HoverTooltip>
+            {isManager && (
+              <HoverTooltip label="Settings">
+                <Link
+                  href={ROUTES.settingsUsers}
+                  aria-label="Settings"
+                  className={cn(
+                    "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+                    pathname.startsWith("/settings")
+                      ? "text-primary"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                  )}
+                >
+                  <Settings size={16} strokeWidth={1.75} />
+                </Link>
+              </HoverTooltip>
+            )}
+          </div>
+        ) : (
         <div className="border-t p-2 flex gap-1">
           <span
             title="Coming soon"
@@ -477,6 +633,7 @@ export function AppSidebar({
             </Link>
           )}
         </div>
+        )}
       </div>
     </aside>
   );

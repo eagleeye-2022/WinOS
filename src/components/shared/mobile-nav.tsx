@@ -80,9 +80,10 @@ export function MobileNavDrawer({ children }: { children: ReactNode }) {
           // Phones: off-canvas panel under the top bar.
           "fixed bottom-0 left-0 top-14 z-40 w-64 max-w-[85vw] shadow-xl transition-transform duration-200",
           open ? "translate-x-0" : "-translate-x-full",
-          // md+: the usual sidebar column.
-          "md:static md:z-auto md:h-full md:w-56 md:max-w-none md:shrink-0 md:translate-x-0 md:shadow-none md:transition-none",
-          "[&>aside]:w-full"
+          // md+: the usual sidebar column. Its width comes from the sidebar itself (full or
+          // collapsed to icons — see AppSidebar).
+          "md:static md:z-auto md:h-full md:w-auto md:max-w-none md:shrink-0 md:translate-x-0 md:shadow-none md:transition-none",
+          "max-md:[&>aside]:w-full"
         )}
       >
         {children}
