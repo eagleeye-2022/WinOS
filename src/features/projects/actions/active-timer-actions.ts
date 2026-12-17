@@ -135,7 +135,11 @@ export async function createActiveTimerAction(params: StartActiveTimerParams | a
       : task.owner && task.owner !== "Unassigned"
       ? [task.owner]
       : [];
+  // Every internal user may run the timer on any task in any project, project user or not.
+  // External CLIENT users keep the narrower rule: their own tasks and their projects' tasks.
+  const isClientUser = String(sessionUser.profileRole || "").toUpperCase() === "CLIENT";
   const isAuthorized =
+    !isClientUser ||
     isPrivilegedViewer(sessionUser) ||
     canUserActOnTask(
       {

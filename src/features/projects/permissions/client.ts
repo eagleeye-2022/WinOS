@@ -30,6 +30,8 @@ export interface SrijanAccess {
   projectIds: string[];
   /** Ids and codes of projects the user owns. */
   ownedProjectIds: string[];
+  /** External CLIENT user (profileRole CLIENT). */
+  isClient?: boolean;
 }
 
 export interface UiTarget {
@@ -40,8 +42,9 @@ export interface UiTarget {
 }
 
 /**
- * Starting a timer isn't a matrix row (Standup's shared tasks use the same timer): managers, the
- * task's owners and users of its project, as the server's createActiveTimerAction checks.
+ * Starting a timer isn't a matrix row (Standup's shared tasks use the same timer). Every internal
+ * user may run it on any task in any project; CLIENT users only on their own tasks or their
+ * projects' tasks — as the server's createActiveTimerAction checks.
  */
 export function canRunTimerOn(
   access: SrijanAccess | null | undefined,
@@ -49,7 +52,7 @@ export function canRunTimerOn(
   isOwn: boolean
 ): boolean {
   if (!access) return false;
-  if (access.tier !== "MEMBER" || isOwn) return true;
+  if (!access.isClient || access.tier !== "MEMBER" || isOwn) return true;
   return Boolean(projectId && access.projectIds.includes(projectId));
 }
 

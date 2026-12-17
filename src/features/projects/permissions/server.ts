@@ -185,6 +185,7 @@ export async function buildSrijanAccess(userId: string): Promise<SrijanAccess | 
     matrix,
     projectIds: projects.flatMap(keys),
     ownedProjectIds: projects.filter((p) => p.ownerId === userId).flatMap(keys),
+    isClient: actor.isClient,
   };
 }
 
