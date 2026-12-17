@@ -53,6 +53,7 @@ import {
   type PulseTone,
 } from "@/components/pulse/pulse-ui";
 import { usePulseCrumbs } from "@/components/pulse/pulse-breadcrumbs";
+import { BulkActionBar, runBulkDecision } from "@/components/pulse/bulk-action-bar";
 
 const STATUS_LOOK: Record<string, { label: string; tone: PulseTone }> = {
   APPROVED: { label: "Approved", tone: "green" },
@@ -281,11 +282,11 @@ export function TeamLeaveWorkspace({
     document.title = `${titles[activeTab]} | WinOS`;
   }, [activeTab]);
 
+  const [compFilterByPeriod, setCompFilterByPeriod] = useState(false);
+
   React.useEffect(() => {
     setSelectedRowIds([]);
-  }, [searchEmployee, selectedStatus, selectedType, selectedDept, period]);
-
-  const [compFilterByPeriod, setCompFilterByPeriod] = useState(false);
+  }, [searchEmployee, selectedStatus, selectedType, selectedDept, period, compFilterByPeriod]);
 
   const inPeriodRequests = useMemo(
     () => teamRequests.filter((r) => overlapsPeriod(r.fromKey, r.toKey, period)),
@@ -324,20 +325,26 @@ export function TeamLeaveWorkspace({
     }
   };
 
-  /** Approve / reject every selected pending request; reports the ones that failed. */
+  /**
+   * Approve / reject every selected pending request on the open tab (leave or comp-off — the
+   * selection is cleared on every tab switch); reports the ones that failed.
+   */
   const handleBulk = async (decision: "approve" | "reject") => {
-    const ids = selectedRowIds.filter((id) => teamRequests.find((r) => r.id === id)?.status === "PENDING");
+    const isComp = activeTab === "compensatory-requests";
+    const rows: { id: string; status: LeaveStatus; employeeName: string }[] = isComp ? teamCompRequests : teamRequests;
+    const ids = selectedRowIds.filter((id) => rows.find((r) => r.id === id)?.status === "PENDING");
     if (!ids.length) return;
-    if (!confirm(`${decision === "approve" ? "Approve" : "Reject"} ${ids.length} pending request(s)?`)) return;
+    const noun = isComp ? "compensatory request(s)" : "leave request(s)";
+    if (!confirm(`${decision === "approve" ? "Approve" : "Reject"} ${ids.length} pending ${noun}?`)) return;
     setIsBulkProcessing(true);
-    const failures: string[] = [];
-    for (const id of ids) {
-      const res = decision === "approve" ? await approveLeaveRequestAction(id) : await rejectLeaveRequestAction(id);
-      if (!res.success) {
-        const name = teamRequests.find((r) => r.id === id)?.employeeName ?? "A request";
-        failures.push(`${name}: ${res.message}`);
-      }
-    }
+    const act = isComp
+      ? decision === "approve"
+        ? (id: string) => approveCompensatoryAction(id)
+        : (id: string) => rejectCompensatoryAction(id)
+      : decision === "approve"
+        ? (id: string) => approveLeaveRequestAction(id)
+        : (id: string) => rejectLeaveRequestAction(id);
+    const failures = await runBulkDecision(ids, act, (id) => rows.find((r) => r.id === id)?.employeeName ?? "A request");
     setIsBulkProcessing(false);
     setSelectedRowIds([]);
     loadData();
@@ -417,6 +424,14 @@ export function TeamLeaveWorkspace({
       return true;
     });
   }, [inPeriodComp, searchEmployee, selectedStatus, selectedDept]);
+
+  // Same rule for comp-off: other people's pending requests (your own can't be rejected).
+  const selectableCompIdsInView = canReviewComp
+    ? filteredTeamCompRequests.filter((r) => r.status === "PENDING" && !r.isOwn).map((r) => r.id)
+    : [];
+  const allCompInViewSelected =
+    selectableCompIdsInView.length > 0 && selectableCompIdsInView.every((id) => selectedRowIds.includes(id));
+  const toggleSelectAllComp = () => setSelectedRowIds(allCompInViewSelected ? [] : selectableCompIdsInView);
 
   const getStatusBadge = (status: LeaveStatus) => {
     const look = STATUS_LOOK[status];
@@ -556,42 +571,13 @@ export function TeamLeaveWorkspace({
             </div>
 
             {/* Bulk actions for the selected pending requests */}
-            {selectedRowIds.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs dark:border-blue-500/30 dark:bg-blue-500/10">
-                <span className="font-semibold text-foreground">{selectedRowIds.length} pending request(s) selected</span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isBulkProcessing}
-                    onClick={() => setSelectedRowIds([])}
-                    className="h-8 text-xs"
-                  >
-                    Clear
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isBulkProcessing}
-                    onClick={() => handleBulk("reject")}
-                    className="h-8 text-xs border-red-200 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 dark:border-red-900 dark:text-red-300"
-                  >
-                    Reject
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isBulkProcessing}
-                    onClick={() => handleBulk("approve")}
-                    className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                  >
-                    {isBulkProcessing ? "Working…" : "Approve"}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <BulkActionBar
+              count={selectedRowIds.length}
+              busy={isBulkProcessing}
+              onClear={() => setSelectedRowIds([])}
+              onApprove={() => handleBulk("approve")}
+              onReject={() => handleBulk("reject")}
+            />
 
             {/* Table — scrolls sideways on narrow screens; the action column stays pinned */}
             <div className="overflow-x-auto rounded-md border border-border/70 bg-background">
@@ -797,11 +783,30 @@ export function TeamLeaveWorkspace({
               </div>
             </div>
 
+            {/* Bulk actions for the selected pending comp-off requests */}
+            <BulkActionBar
+              count={selectedRowIds.length}
+              busy={isBulkProcessing}
+              onClear={() => setSelectedRowIds([])}
+              onApprove={() => handleBulk("approve")}
+              onReject={() => handleBulk("reject")}
+            />
+
             {/* Table */}
             <div className="overflow-x-auto rounded-md border border-border/70 bg-background">
               <table className="w-full min-w-[900px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <th className="py-3 px-3 w-8">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all pending compensatory requests"
+                        disabled={selectableCompIdsInView.length === 0}
+                        checked={allCompInViewSelected}
+                        onChange={toggleSelectAllComp}
+                        className="rounded"
+                      />
+                    </th>
                     <th className="py-3 px-4 font-semibold">TEAM MEMBER</th>
                     <th className="py-3 px-4 font-semibold">WORK DATE</th>
                     <th className="py-3 px-4 font-semibold">HOURS WORKED</th>
@@ -815,13 +820,24 @@ export function TeamLeaveWorkspace({
                 <tbody className="divide-y divide-border/70">
                   {filteredTeamCompRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-xs text-muted-foreground">
+                      <td colSpan={9} className="py-10 text-center text-xs text-muted-foreground">
                         No compensatory requests found matching the filter criteria.
                       </td>
                     </tr>
                   ) : (
                     filteredTeamCompRequests.map((comp) => (
                       <tr key={comp.id} className="transition-colors hover:bg-muted/40">
+                        <td className="py-3 px-3">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${comp.employeeName}'s compensatory request`}
+                            disabled={!canReviewComp || comp.status !== "PENDING" || comp.isOwn}
+                            title={comp.isOwn ? "Your own request — use the ✓ button to approve it" : undefined}
+                            checked={selectedRowIds.includes(comp.id)}
+                            onChange={() => toggleSelectRow(comp.id)}
+                            className="rounded disabled:opacity-30"
+                          />
+                        </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2.5">
                             <UserAvatar

@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { PersonAvatar } from "./person-avatar";
 import { UserName } from "@/components/shared/user-card";
 import { StatusPill, TONE_DOT, type PulseTone } from "@/components/pulse/pulse-ui";
+import { BulkActionBar, runBulkDecision } from "@/components/pulse/bulk-action-bar";
+import { reviewRegularizationAction } from "../actions/attendance-actions";
 
 interface RegularizationRequestsListProps {
   /** No handler → no "New Request" button (Team Attendance lists only the team's requests). */
@@ -23,12 +25,15 @@ interface RegularizationRequestsListProps {
   onViewRequest?: (request: RegularizationRequest) => void;
   /** Whose requests: "mine" (My Attendance), "team" (Team Attendance), "all" (both). */
   scope?: RegularizationScope;
+  /** Shows row checkboxes to approve / reject several pending requests at once. */
+  canBulkReview?: boolean;
 }
 
 export function RegularizationRequestsList({
   onNewRequest,
   onViewRequest,
   scope = "all",
+  canBulkReview = false,
 }: RegularizationRequestsListProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -64,6 +69,34 @@ export function RegularizationRequestsList({
 
   const visibleRequests =
     issueFilter === "All" ? requests : requests.filter((r) => (r.issueType ?? "OTHER") === issueFilter);
+
+  // Bulk review: only pending rows are selectable; filters or a reload start a fresh selection.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkProcessing, setIsBulkProcessing] = useState(false);
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [statusFilter, searchTerm, issueFilter, scope, requests]);
+  const selectableIds = canBulkReview ? visibleRequests.filter((r) => r.status === "Pending").map((r) => r.id) : [];
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
+  const toggleRow = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const handleBulk = async (decision: "approve" | "reject") => {
+    const ids = selectedIds.filter((id) => requests.find((r) => r.id === id)?.status === "Pending");
+    if (!ids.length) return;
+    if (!confirm(`${decision === "approve" ? "Approve" : "Reject"} ${ids.length} pending regularization request(s)?`)) return;
+    setIsBulkProcessing(true);
+    const failures = await runBulkDecision(
+      ids,
+      (id) => reviewRegularizationAction({ requestId: id, status: decision === "approve" ? "APPROVED" : "REJECTED" }),
+      (id) => requests.find((r) => r.id === id)?.employee.name ?? "A request"
+    );
+    setIsBulkProcessing(false);
+    setSelectedIds([]);
+    loadData();
+    if (failures.length) alert(`Some requests weren't updated:\n${failures.join("\n")}`);
+  };
+  const colCount = canBulkReview ? 8 : 7;
 
   const handleReset = () => {
     setSearchTerm("");
@@ -162,11 +195,35 @@ export function RegularizationRequestsList({
           </div>
         </div>
 
+        {selectedIds.length > 0 && (
+          <div className="border-b border-border/70 px-4 py-3">
+            <BulkActionBar
+              count={selectedIds.length}
+              busy={isBulkProcessing}
+              onClear={() => setSelectedIds([])}
+              onApprove={() => handleBulk("approve")}
+              onReject={() => handleBulk("reject")}
+            />
+          </div>
+        )}
+
         {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {canBulkReview && (
+                  <th className="w-8 py-2.5 pl-4 pr-1">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all pending regularization requests"
+                      disabled={selectableIds.length === 0}
+                      checked={allSelected}
+                      onChange={() => setSelectedIds(allSelected ? [] : selectableIds)}
+                      className="rounded"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-2.5">Team Member</th>
                 <th className="px-4 py-2.5">Attendance Date</th>
                 <th className="px-4 py-2.5">Existing Timing</th>
@@ -179,14 +236,14 @@ export function RegularizationRequestsList({
             <tbody className="divide-y divide-border/70 text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={colCount} className="py-12 text-center text-muted-foreground">
                     <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-blue-600 dark:text-blue-400" />
                     Loading regularization requests...
                   </td>
                 </tr>
               ) : visibleRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-14 text-center text-muted-foreground">
+                  <td colSpan={colCount} className="py-14 text-center text-muted-foreground">
                     <FileText className="mx-auto mb-2 h-8 w-8 text-muted-foreground/40" />
                     No regularization requests found
                   </td>
@@ -196,6 +253,19 @@ export function RegularizationRequestsList({
                   const tone = STATUS_TONE[req.status];
                   return (
                     <tr key={req.id} onClick={() => onViewRequest?.(req)} className="cursor-pointer transition-colors hover:bg-muted/40">
+                      {/* Checkbox — selecting a row doesn't open it */}
+                      {canBulkReview && (
+                        <td className="py-3 pl-4 pr-1" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${req.employee.name}'s request`}
+                            disabled={req.status !== "Pending"}
+                            checked={selectedIds.includes(req.id)}
+                            onChange={() => toggleRow(req.id)}
+                            className="rounded disabled:opacity-30"
+                          />
+                        </td>
+                      )}
                       {/* Team member */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
