@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/shared/toast";
 
 /**
- * A tab row that scrolls the page to a section instead of switching views.
+ * A row of section buttons that scroll the page to a section, with a progress path under them.
  *
  * Sections mark themselves with `data-jump-section="<key>"`. A tab lists one or more keys; the first
- * one found on screen wins (e.g. the report's Dependencies tab falls back to its Blockers & Support
+ * one found on screen wins (e.g. the report's Blockers tab falls back to its Blockers & Support
  * card when no resolved blockers are listed). When several day cards are open, the topmost one is used.
  *
- * The active tab changes only on click (not while scrolling). It sits raised on the tinted track with
- * a dashed ring drawn around it (`.section-tab-ring` in globals.css), paused while the row is hovered.
+ * The path: a line from the first button's centre to the last, with a station under each button. As
+ * you scroll, a dot slides along it in real time — it reaches a station the moment that section comes
+ * up into the screen from the bottom, and moves between stations in proportion to the scroll in
+ * between. Scrolling back moves it back. No tab is shown "active"; every button stays clickable.
+ * Position is written straight to the DOM each frame (no re-render per scroll event).
  */
 /** Any lucide icon or an app icon with the same props (e.g. SupportNeededIcon). */
 type TabIcon = ComponentType<{ size?: number | string; strokeWidth?: number | string; className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -31,94 +34,115 @@ function findTarget(root: HTMLElement | null, targets: string[]): HTMLElement | 
   return null;
 }
 
-/** Shape of a tab in the bar — shared with `trailing` controls so they look like the tabs. */
-export const SECTION_TAB_BUTTON = cn(
-  "relative flex h-9 flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] px-4 text-[14px] font-medium transition-colors duration-100 ease-out",
-  "focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none",
+const TAB_BUTTON = cn(
+  "flex h-9 flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-medium cursor-pointer",
+  "text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
   "max-md:px-2.5 max-md:text-[13px]"
 );
 
-/** Ring stroke: the text colour blended 35% into the page, so it reads in light and dark mode. */
-const RING_STROKE = "color-mix(in oklab, var(--foreground) 35%, var(--background))";
-
-/**
- * Dashed ring traced around the tab (sized to it with a ResizeObserver): two half-outlines that both
- * start at the top centre and meet at the bottom centre.
- */
-function ActiveTabRing() {
-  const ref = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-
-  useEffect(() => {
-    const svg = ref.current;
-    const host = svg?.parentElement;
-    if (!host) return;
-    const measure = () => setSize({ w: host.offsetWidth, h: host.offsetHeight });
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(host);
-    return () => ro.disconnect();
-  }, []);
-
-  let right = "";
-  let left = "";
-  if (size && size.w > 24 && size.h > 24) {
-    const { w, h } = size;
-    const r = 9; // tab radius 10px, stroke centred 1px inside
-    const mid = w / 2;
-    right = `M${mid} 1H${w - 1 - r}A${r} ${r} 0 0 1 ${w - 1} ${1 + r}V${h - 1 - r}A${r} ${r} 0 0 1 ${w - 1 - r} ${h - 1}H${mid}`;
-    left = `M${mid} 1H${1 + r}A${r} ${r} 0 0 0 1 ${1 + r}V${h - 1 - r}A${r} ${r} 0 0 0 ${1 + r} ${h - 1}H${mid}`;
-  }
-
-  const pathClass =
-    "section-tab-ring group-hover/tabs:[animation-play-state:paused] group-has-[:focus-visible]/tabs:[animation-play-state:paused]";
-
-  return (
-    <svg ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] size-full overflow-visible">
-      {right && (
-        <>
-          <path
-            d={right}
-            className={pathClass}
-            fill="none"
-            pathLength={1}
-            stroke={RING_STROKE}
-            strokeDasharray="1 2"
-            strokeLinecap="round"
-            strokeWidth={2}
-          />
-          <path
-            d={left}
-            className={pathClass}
-            fill="none"
-            pathLength={1}
-            stroke={RING_STROKE}
-            strokeDasharray="1 2"
-            strokeLinecap="round"
-            strokeWidth={2}
-          />
-        </>
-      )}
-    </svg>
-  );
-}
+/** Station state per tab: reached (dot has passed it), ahead, or missing (no such section on screen). */
+type Station = "reached" | "ahead" | "missing";
 
 export function SectionJumpTabs({
   tabs,
   scrollRootRef,
   emptyMessage = "Open a day to jump to this section.",
   className,
-  trailing,
 }: {
   tabs: SectionJumpTab[];
   /** The scroll container holding the sections. */
   scrollRootRef: RefObject<HTMLElement | null>;
   emptyMessage?: string;
   className?: string;
-  /** Extra control at the end of the bar, styled with `SECTION_TAB_BUTTON` (e.g. the Review button). */
-  trailing?: ReactNode;
 }) {
-  const [active, setActive] = useState<string>(tabs[0]?.label ?? "");
+  const rowRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const fillRef = useRef<HTMLDivElement>(null);
+  const dotRef = useRef<HTMLDivElement>(null);
+  // Station states + x positions (button centres). Changes only when a station is passed or on resize.
+  const [path, setPath] = useState<{ stations: Station[]; centers: number[] }>(() => ({
+    stations: tabs.map(() => "ahead"),
+    centers: [],
+  }));
+
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    const row = rowRef.current;
+    if (!root || !row) return;
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      const centers = tabs.map((_, i) => {
+        const b = btnRefs.current[i];
+        return b ? b.offsetLeft + b.offsetWidth / 2 : 0;
+      });
+      const start = centers[0] ?? 0;
+      const end = centers[centers.length - 1] ?? 0;
+
+      // A section is "reached" once this much of it has come up from the bottom edge.
+      const rootBottom = root.getBoundingClientRect().top + root.clientHeight;
+      const line = rootBottom - Math.min(80, root.clientHeight * 0.15);
+      const tops = tabs.map((t) => findTarget(root, t.targets)?.getBoundingClientRect().top ?? null);
+      const present = tops.flatMap((top, i) => (top === null ? [] : [i]));
+
+      // Last present section that has reached the line, and the next present one after it.
+      let k = -1;
+      for (const i of present) if ((tops[i] as number) < line) k = i;
+      let x = present.length ? centers[present[0]] : start;
+      if (k >= 0) {
+        x = centers[k];
+        const next = present.find((i) => i > k);
+        if (next !== undefined) {
+          const span = (tops[next] as number) - (tops[k] as number);
+          const frac = span > 0 ? Math.min(1, Math.max(0, (line - (tops[k] as number)) / span)) : 0;
+          x = centers[k] + frac * (centers[next] - centers[k]);
+        }
+      }
+
+      if (trackRef.current) {
+        trackRef.current.style.left = `${start}px`;
+        trackRef.current.style.width = `${Math.max(0, end - start)}px`;
+      }
+      if (fillRef.current) {
+        fillRef.current.style.left = `${start}px`;
+        fillRef.current.style.width = `${Math.max(0, x - start)}px`;
+      }
+      if (dotRef.current) {
+        dotRef.current.style.transform = `translateX(${x}px) translateX(-50%)`;
+        dotRef.current.style.opacity = present.length ? "1" : "0";
+      }
+
+      const nextStations: Station[] = tops.map((top, i) => (top === null ? "missing" : i <= k ? "reached" : "ahead"));
+      setPath((cur) =>
+        cur.centers.length === centers.length &&
+        cur.centers.every((c, i) => c === centers[i]) &&
+        cur.stations.every((s, i) => s === nextStations[i])
+          ? cur
+          : { stations: nextStations, centers }
+      );
+    };
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    schedule();
+    root.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    // Opening / closing a day card moves sections without a scroll; the row resizes on narrow screens.
+    const ro = new ResizeObserver(schedule);
+    ro.observe(row);
+    Array.from(root.children).forEach((c) => ro.observe(c));
+    return () => {
+      root.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      ro.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [scrollRootRef, tabs]);
 
   const jump = (tab: SectionJumpTab) => {
     const el = findTarget(scrollRootRef.current, tab.targets);
@@ -126,60 +150,54 @@ export function SectionJumpTabs({
       toast.info(emptyMessage);
       return;
     }
-    setActive(tab.label);
     el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (
-    <div
-      role="tablist"
+    <nav
       aria-label="Jump to section"
-      className={cn(
-        "group/tabs flex w-full min-w-0 gap-1 overflow-x-auto rounded-[14px] bg-foreground/[0.05] p-1",
-        className
-      )}
+      className={cn("w-full min-w-0 overflow-x-auto rounded-xl border bg-card p-1 shadow-sm", className)}
     >
-      {tabs.map((tab) => {
-        const selected = active === tab.label;
-        return (
+      <div ref={rowRef} className="relative flex w-full min-w-max gap-1 pb-3">
+        {tabs.map((tab, i) => (
           <button
             key={tab.label}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => jump(tab)}
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-              e.preventDefault();
-              const buttons = Array.from(
-                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']") ?? []
-              );
-              const i = buttons.indexOf(e.currentTarget);
-              const next = buttons[(i + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length];
-              next?.focus();
+            ref={(el) => {
+              btnRefs.current[i] = el;
             }}
-            className={cn(
-              SECTION_TAB_BUTTON,
-              selected
-                ? "bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_1px_color-mix(in_oklab,var(--foreground)_8%,transparent)]"
-                : "text-muted-foreground hover:text-foreground"
-            )}
+            type="button"
+            onClick={() => jump(tab)}
+            className={TAB_BUTTON}
           >
-            {selected && <ActiveTabRing key={tab.label} />}
-            {tab.icon && (
-              <tab.icon
-                size={15}
-                strokeWidth={1.9}
-                aria-hidden="true"
-                className={cn("shrink-0", selected ? "text-primary" : "text-current")}
-              />
-            )}
+            {tab.icon && <tab.icon size={15} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />}
             {tab.label}
           </button>
-        );
-      })}
-      {trailing}
-    </div>
+        ))}
+
+        {/* Progress path */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-1 h-2">
+          <div ref={trackRef} className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-border" />
+          <div ref={fillRef} className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-primary" />
+          {tabs.map((tab, i) => {
+            const s = path.stations[i];
+            const c = path.centers[i];
+            return (
+              <span
+                key={tab.label}
+                className={cn(
+                  "absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-200",
+                  s === "reached" ? "bg-primary" : s === "missing" ? "bg-border opacity-50" : "bg-muted-foreground/40"
+                )}
+                style={{ left: c ?? `${((i + 0.5) / tabs.length) * 100}%` }}
+              />
+            );
+          })}
+          <div
+            ref={dotRef}
+            className="absolute left-0 top-1/2 -mt-[5px] size-2.5 rounded-full bg-primary opacity-0 ring-4 ring-primary/20"
+          />
+        </div>
+      </div>
+    </nav>
   );
 }

@@ -67,7 +67,7 @@ import { useFormDraft } from "@/hooks/use-form-draft";
 import { fetchUserProjectsWithTasksAction, fetchDailyTimeSummaryAction } from "@/features/dsm/actions/get-user-project-tasks";
 import type { CascadingProjectOption } from "@/features/dsm/queries";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
-import { SectionJumpTabs, SECTION_TAB_BUTTON, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
+import { SectionJumpTabs, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
 import { PreviousReportSentiment } from "./previous-report-sentiment";
 
 /** Resolves the selected project-task's code/project-name by walking the cascading tree. */
@@ -1166,74 +1166,14 @@ function ReviewButton({ entryId, tasksWithoutProject = 0 }: { entryId: string; t
   );
 }
 
-/**
- * Compact Review button in the member card, so the manager can review without scrolling to the end.
- * Only rendered while the entry can be reviewed (see `pickReviewTarget`).
- */
-function HeaderReviewButton({ entry }: { entry: MemberReviewEntry }) {
-  const [state, action, pending] = useActionState<ReviewStandupState, FormData>(reviewStandup, {});
-  const missing = countTasksWithoutProject(entry.tasks.filter((t) => t.kind === "TODAY"));
-  const blocked = missing > 0;
-  const dayLabel = relativeDayLabel(entry.date) === "Today" ? "" : ` ${formatShortDate(entry.date)}`;
-
-  useEffect(() => {
-    if (state.message === "reviewed") toast.success("DSM reviewed");
-    else if (state.message) toast.error(state.message);
-  }, [state]);
-
-  if (state.message === "reviewed") return null;
-
-  return (
-    <form action={action} className="flex flex-1">
-      <input type="hidden" name="entryId" value={entry.id} />
-      <button
-        type="submit"
-        disabled={pending || blocked}
-        title={
-          blocked
-            ? `Select a project for every task before reviewing (${missing} task${missing === 1 ? "" : "s"} missing a project).`
-            : dayLabel
-              ? `Mark the${dayLabel} DSM as reviewed`
-              : "Mark today's DSM as reviewed"
-        }
-        // Same shape as the section tabs it sits with, tinted primary so it reads as the action.
-        className={cn(
-          SECTION_TAB_BUTTON,
-          "bg-primary/10 text-primary hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
-        )}
-      >
-        {pending ? <Loader2 size={15} className="animate-spin" /> : <CheckCheck size={15} strokeWidth={1.9} />}
-        {pending ? "Reviewing…" : `Review${dayLabel}`}
-      </button>
-    </form>
-  );
-}
-
-const REVIEWABLE_DSM = new Set(["SUBMITTED", "PENDING_REVIEW"]);
-
-/**
- * The entry the header Review button acts on: the picked date's (or today's) entry when it is still
- * awaiting review; with no entry for that day, the latest one awaiting review this week. None once
- * the day is reviewed, missed or still a draft.
- */
-function pickReviewTarget(
-  entries: MemberReviewEntry[],
-  preferred: MemberReviewEntry | undefined
-): MemberReviewEntry | undefined {
-  if (preferred) return REVIEWABLE_DSM.has(preferred.status) ? preferred : undefined;
-  return [...entries]
-    .filter((e) => REVIEWABLE_DSM.has(e.status))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
-}
-
 /** Section tabs under the member card — each scrolls to that part of the open DSM. */
 const DSM_SECTION_TABS: SectionJumpTab[] = [
   // Same icons as the section headers below.
-  { label: "Did Yst'd", targets: ["yesterday"], icon: CheckCircle2 },
+  { label: "Did Yesterday", targets: ["yesterday"], icon: CheckCircle2 },
   { label: "Do Today", targets: ["today"], icon: Calendar },
   { label: "Parking", targets: ["parking"], icon: Archive },
   { label: "Learning", targets: ["learning"], icon: GraduationCap },
-  { label: "Dependencies", targets: ["dependencies"], icon: AlertCircle },
+  { label: "Blockers", targets: ["dependencies"], icon: AlertCircle },
   { label: "Meetings", targets: ["meetings"], icon: SupportNeededIcon },
 ];
 
@@ -4174,19 +4114,14 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
   const todayEntry = displayedEntries.find((e) => relativeDayLabel(e.date) === "Today");
   const otherEntries = displayedEntries.filter((e) => relativeDayLabel(e.date) !== "Today");
 
-  // Header Review button: the picked date's entry, else today's (falls back inside pickReviewTarget).
-  const preferredEntry = selectedDateStr
-    ? displayedEntries.find((e) => toIsoDateStr(toUtcDate(e.date)) === selectedDateStr) ?? todayEntry
-    : todayEntry;
-  const reviewTarget = pickReviewTarget(displayedEntries, preferredEntry);
   // Scroll container of the day cards — the section tabs scroll it.
   const scrollRef = useRef<HTMLDivElement>(null);
 
   return (
     // One scroll area: the back button and the section tabs stay pinned (sticky), the member card and
-    // the day cards scroll under them — more room for the DSM itself. scroll-pt-32 = height of the two
-    // sticky bars (56px back + 76px tabs), so a tab jump lands the section just below them.
-    <div ref={scrollRef} data-scroll-key="dsm-member-review" className="h-full min-h-0 scroll-pt-32 overflow-y-auto px-6 pb-6">
+    // the day cards scroll under them — more room for the DSM itself. scroll-pt-[146px] = height of the
+    // two sticky bars (56px back + 90px tabs with progress path), so a tab jump lands the section just below them.
+    <div ref={scrollRef} data-scroll-key="dsm-member-review" className="h-full min-h-0 scroll-pt-[146px] overflow-y-auto px-6 pb-6">
         {/* Back Button — sticky */}
         <div className="sticky top-0 z-20 -mx-6 flex h-14 items-center justify-between gap-3 bg-background px-6">
           <Link
@@ -4293,7 +4228,6 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
             tabs={DSM_SECTION_TABS}
             scrollRootRef={scrollRef}
             emptyMessage="Open a day's DSM to jump to this section."
-            trailing={reviewTarget && <HeaderReviewButton key={reviewTarget.id} entry={reviewTarget} />}
           />
         </div>
 

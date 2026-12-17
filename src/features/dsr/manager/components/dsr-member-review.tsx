@@ -40,8 +40,7 @@ import type { CascadingProjectOption, ParkedTask } from "@/features/dsm/queries"
 import { ParkingLotSection } from "@/features/dsm/manager/components/member-review-detail";
 import { AdditionalWorkTable } from "@/features/dsm/components/yesterday-additional-work";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
-import { SectionJumpTabs, SECTION_TAB_BUTTON, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
-import { toast } from "@/components/shared/toast";
+import { SectionJumpTabs, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
 import { PreviousReportSentiment, reportSummaryFromEntry } from "@/features/dsm/manager/components/previous-report-sentiment";
 
 /** Resolves the selected project-task's code/project-name by walking the cascading tree. */
@@ -1042,55 +1041,6 @@ function ReviewerActionsCard({
   );
 }
 
-// ── Header review button ──────────────────────────────────────────────────────
-
-const REVIEWABLE_REPORT = new Set(["SUBMITTED", "PENDING_REVIEW"]);
-
-/**
- * The report the header Review button acts on: the open report when it's still awaiting review;
- * with no report open (week list), the latest one awaiting review that week. None otherwise.
- */
-function pickReportReviewTarget(
-  activeEntry: DsrEntryData | null | undefined,
-  weekEntries: DsrEntryData[]
-): DsrEntryData | undefined {
-  if (activeEntry) return REVIEWABLE_REPORT.has(activeEntry.status) ? activeEntry : undefined;
-  return [...weekEntries]
-    .filter((e) => REVIEWABLE_REPORT.has(e.status))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
-}
-
-/** Compact Review button in the member card (reviewDsr, no comment), shown only while reviewable. */
-function HeaderReportReviewButton({ entry, userId }: { entry: DsrEntryData; userId: string }) {
-  const [state, action, pending] = useActionState<ReviewDsrState, FormData>(reviewDsr, {});
-  const dayLabel = relativeDayLabel(entry.date) === "Today" ? "" : ` ${formatShortDate(entry.date)}`;
-
-  // Errors as a toast — the button sits inside the tab bar, with no room for a message line.
-  useEffect(() => {
-    if (state.message) toast.error(state.message);
-  }, [state]);
-
-  return (
-    <form action={action} className="flex flex-1">
-      <input type="hidden" name="entryId" value={entry.id} />
-      <input type="hidden" name="userId" value={userId} />
-      <button
-        type="submit"
-        disabled={pending}
-        title={dayLabel ? `Mark the${dayLabel} report as reviewed` : "Mark today's report as reviewed"}
-        // Same shape as the section tabs it sits with, tinted primary so it reads as the action.
-        className={cn(
-          SECTION_TAB_BUTTON,
-          "bg-primary/10 text-primary hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
-        )}
-      >
-        {pending ? <Loader2 size={15} className="animate-spin" /> : <CheckCheck size={15} strokeWidth={1.9} />}
-        {pending ? "Reviewing…" : `Review${dayLabel}`}
-      </button>
-    </form>
-  );
-}
-
 /** Section tabs under the member card — each scrolls to that part of the open report. */
 const REPORT_SECTION_TABS: SectionJumpTab[] = [
   // Same icons as the cards below (Meetings: the DSM's Support Needed icon — the report's card
@@ -1099,7 +1049,7 @@ const REPORT_SECTION_TABS: SectionJumpTab[] = [
   { label: "Tasks", targets: ["tasks"], icon: CheckCircle2 },
   { label: "Parking", targets: ["parking"], icon: Archive },
   { label: "Learning", targets: ["learning"], icon: Star },
-  { label: "Dependencies", targets: ["dependencies", "blockers-support"], icon: AlertCircle },
+  { label: "Blockers", targets: ["dependencies", "blockers-support"], icon: AlertCircle },
   { label: "Meetings", targets: ["meetings", "blockers-support"], icon: SupportNeededIcon },
 ];
 
@@ -1146,15 +1096,14 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
   const isReviewed = activeEntry?.status === "REVIEWED";
 
   const shouldShowHistory = showHistory || !activeEntry;
-  const reviewTarget = pickReportReviewTarget(shouldShowHistory ? null : activeEntry, weekEntries);
   // Scroll container of the report — the section tabs scroll it.
   const scrollRef = useRef<HTMLDivElement>(null);
 
   return (
     // One scroll area: the back button and the section tabs stay pinned (sticky), the member card and
-    // the report scroll under them. scroll-pt-32 = height of the two sticky bars (56px + 76px), so a
-    // tab jump lands the section just below them.
-    <div ref={scrollRef} data-scroll-key="report-member-review" className="h-full min-h-0 scroll-pt-32 overflow-y-auto px-6 pb-6">
+    // the report scroll under them. scroll-pt-[146px] = height of the two sticky bars (56px + 90px tabs
+    // with progress path), so a tab jump lands the section just below them.
+    <div ref={scrollRef} data-scroll-key="report-member-review" className="h-full min-h-0 scroll-pt-[146px] overflow-y-auto px-6 pb-6">
         {/* Back Button — sticky */}
         <div className="sticky top-0 z-20 -mx-6 flex h-14 items-center justify-between gap-3 bg-background px-6">
           <Link
@@ -1216,7 +1165,6 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
             tabs={REPORT_SECTION_TABS}
             scrollRootRef={scrollRef}
             emptyMessage="Nothing under that section in the open report."
-            trailing={reviewTarget && <HeaderReportReviewButton key={reviewTarget.id} entry={reviewTarget} userId={user.id} />}
           />
         </div>
 
