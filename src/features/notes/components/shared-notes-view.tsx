@@ -43,6 +43,9 @@ export type SharedNoteItem = {
       id: string;
       name: string;
       type?: string;
+      shares?: Array<{
+        user: { id: string; name?: string | null; email: string };
+      }>;
     } | null;
     shares?: Array<{
       user: { id: string; name?: string | null; email: string };
@@ -185,6 +188,7 @@ export function SharedNotesView({ title, description, notes, type }: Props) {
                 new Set([
                   ...((note.shares || []).map((s) => s.user?.name || s.user?.email?.split("@")[0])),
                   ...((note.thread?.shares || []).map((s) => s.user?.name || s.user?.email?.split("@")[0])),
+                  ...((note.thread?.board?.shares || []).map((s) => s.user?.name || s.user?.email?.split("@")[0])),
                 ])
               ).filter(Boolean);
 

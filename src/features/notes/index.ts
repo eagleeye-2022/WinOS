@@ -3,7 +3,7 @@ export { NewNoteForm } from "./components/new-note-form";
 export { NotesList } from "./components/notes-list";
 export { NotesWorkspace } from "./components/notes-workspace";
 export { NotesTopNav } from "./components/notes-top-nav";
-export { getNotes, getNotebooks, getBoards, getHistory, getSharedWithMeNotes, getSharedByMeNotes, getWorkspaceUsers, getShareableProjects } from "./queries";
+export { getNotes, getNotebooks, getBoards, getHistory, getSharedWithMeNotes, getSharedByMeNotes, getWorkspaceUsers, getShareRecipients, getShareableProjects } from "./queries";
 export { createNote } from "./actions/create-note";
 export { updateNote } from "./actions/update-note";
 export { deleteNote } from "./actions/delete-note";

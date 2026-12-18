@@ -264,15 +264,29 @@ describe("card actions record timeline events", () => {
 
 // ── Managing lists ──────────────────────────────────────────────────────────
 describe("renaming a list", () => {
-  it("the board owner and managers may rename someone else's list; others may not", async () => {
-    d.thread.findUnique.mockResolvedValue({ authorId: "outsider", board: { ownerId: "member" } });
+  it("the board owner may rename someone else's list; others may not", async () => {
+    d.thread.findUnique.mockResolvedValue({ authorId: "outsider", shares: [], board: { ownerId: "member", shares: [] } });
     loginAs("member");
     expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("updated");
-    loginAs("manager");
-    expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("updated");
-    d.thread.findUnique.mockResolvedValue({ authorId: "member", board: { ownerId: "member" } });
+    d.thread.findUnique.mockResolvedValue({ authorId: "member", shares: [], board: { ownerId: "member", shares: [] } });
     loginAs("outsider");
     expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("Unauthorized");
+  });
+
+  it("a manager may manage a list on a DSM board or one they can edit, but not one they only view", async () => {
+    loginAs("manager");
+    d.thread.findUnique.mockResolvedValue({
+      authorId: "member", shares: [{ canEdit: false }], board: { ownerId: "member", type: "NORMAL", shares: [] },
+    });
+    expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("Unauthorized");
+    d.thread.findUnique.mockResolvedValue({
+      authorId: "member", shares: [{ canEdit: true }], board: { ownerId: "member", type: "NORMAL", shares: [] },
+    });
+    expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("updated");
+    d.thread.findUnique.mockResolvedValue({
+      authorId: "member", shares: [], board: { ownerId: "member", type: "DSM", shares: [] },
+    });
+    expect((await updateThread({}, fd({ threadId: "t1", title: "Renamed" }))).message).toBe("updated");
   });
 });
 

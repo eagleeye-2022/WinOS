@@ -100,14 +100,84 @@ export function canDeleteBoardNote(
 }
 
 /**
- * Who may rename, share or delete a list: its author, the board's owner, or a manager (the
- * workspace's list-header buttons use the same rule). `thread` needs `authorId` and `board.ownerId`.
+ * Who may rename, share or delete a list: its author, the board's owner, or a manager who may
+ * edit it (DSM board, or a list/board collaborator with edit rights). A manager who was only given
+ * view access can't delete or re-share someone else's list. The workspace's list-header buttons
+ * use the same rule. Load the thread with `manageThreadSelect(userId)`.
  */
 export function canManageThread(
-  thread: { authorId: string; board?: { ownerId: string } | null },
+  thread: {
+    authorId: string;
+    shares?: { canEdit: boolean }[];
+    board?: { ownerId: string; type?: string | null; shares?: { canEdit: boolean }[] } | null;
+  },
   user: { id: string; role?: string | null }
 ): boolean {
-  return thread.authorId === user.id || thread.board?.ownerId === user.id || user.role === "MANAGER";
+  if (thread.authorId === user.id || thread.board?.ownerId === user.id) return true;
+  if (user.role !== "MANAGER") return false;
+  return (
+    thread.board?.type === "DSM" ||
+    thread.shares?.[0]?.canEdit === true ||
+    thread.board?.shares?.[0]?.canEdit === true
+  );
+}
+
+/** Prisma `select` that loads what `canManageThread` needs. */
+export function manageThreadSelect(userId: string) {
+  return {
+    authorId: true,
+    shares: { where: { userId }, select: { canEdit: true } },
+    board: { select: { ownerId: true, type: true, shares: { where: { userId }, select: { canEdit: true } } } },
+  };
+}
+
+/**
+ * Card shares (BoardNoteShare) only record people a card was shared with directly. People on the
+ * card's list (ThreadShare) or board (BoardShare) see it through those shares, so nothing is copied
+ * down to the cards any more. Older code did copy them, and those copies can't be told apart from
+ * direct shares by their data — except that direct shares are now written with `canEdit: true`
+ * (the column was never read for cards). So `canEdit: false` rows are old inherited copies, and
+ * they are what gets dropped when someone leaves a list or board, or a card moves away from them.
+ */
+export const DIRECT_CARD_SHARE = { canEdit: true } as const;
+
+/** Deletes the old inherited (non-direct) card-share rows of these users on the matching cards. */
+export async function dropInheritedCardShares(
+  userIds: string[],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  noteWhere: Record<string, any>
+): Promise<void> {
+  if (userIds.length === 0) return;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (db as any).boardNoteShare.deleteMany({
+    where: { userId: { in: userIds }, canEdit: false, note: noteWhere },
+  });
+}
+
+/**
+ * Checks the people picked in a share dialog. Unknown ids are refused. People newly added must be
+ * active internal users (not deactivated, not CLIENT accounts); people already shared with are
+ * kept as they are, so a share list that still holds a since-deactivated user can be saved.
+ */
+export async function checkShareRecipients(
+  userIds: string[],
+  alreadySharedIds: Iterable<string>
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (userIds.length === 0) return { ok: true };
+  const kept = new Set(alreadySharedIds);
+  const users: { id: string; isActive: boolean; profileRole: string | null }[] = await db.user.findMany({
+    where: { id: { in: userIds } },
+    select: { id: true, isActive: true, profileRole: true },
+  });
+  const byId = new Map(users.map((u) => [u.id, u]));
+  for (const id of userIds) {
+    const u = byId.get(id);
+    if (!u) return { ok: false, message: "One of the selected people no longer exists. Reload and try again." };
+    if (!kept.has(id) && (u.isActive === false || u.profileRole === "CLIENT")) {
+      return { ok: false, message: "Notes can only be shared with active team members." };
+    }
+  }
+  return { ok: true };
 }
 
 /**

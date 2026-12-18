@@ -365,11 +365,15 @@ export function NotesWorkspace({
     activeBoardIdRef.current = activeBoardId;
   }, [activeBoardId]);
 
+  // On a manager's member-notes page, read the board's lists as that member sees them.
+  const threadsQuery = pageOwnerId && pageOwnerId !== userId ? `?as=${encodeURIComponent(pageOwnerId)}` : "";
+  const threadsUrl = (boardId: string) => `/api/boards/${boardId}/threads${threadsQuery}`;
+
   const refreshThreads = async () => {
     const boardId = activeBoardId;
     if (!boardId) return;
     try {
-      const res = await fetch(`/api/boards/${boardId}/threads`);
+      const res = await fetch(threadsUrl(boardId));
       if (res.ok) {
         const data = await res.json();
         if (activeBoardIdRef.current === boardId) setThreads(data as ThreadData[]);
@@ -394,7 +398,7 @@ export function NotesWorkspace({
   useEffect(() => {
     if (!activeBoardId) return;
     let cancelled = false;
-    fetch(`/api/boards/${activeBoardId}/threads`)
+    fetch(`/api/boards/${activeBoardId}/threads${threadsQuery}`)
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (!cancelled) setThreads(data as ThreadData[]);
@@ -408,7 +412,7 @@ export function NotesWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [activeBoardId]);
+  }, [activeBoardId, threadsQuery]);
 
   // ── Drag and Drop Handlers ──────────────────────────────────────────────────
 
@@ -493,7 +497,7 @@ export function NotesWorkspace({
 
       if (!isUserActive && !isPending) {
         const boardId = activeBoardId;
-        fetch(`/api/boards/${boardId}/threads`)
+        fetch(`/api/boards/${boardId}/threads${threadsQuery}`)
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
             if (data && activeBoardIdRef.current === boardId) setThreads(data as ThreadData[]);
@@ -503,7 +507,7 @@ export function NotesWorkspace({
     }, 10000);
 
     return () => clearInterval(interval);
-  }, [activeBoardId, showAddBoard, showNewThread, editingNote, sharingItem, projectSharing, activeThreadForNote, isPending]);
+  }, [activeBoardId, showAddBoard, showNewThread, editingNote, sharingItem, projectSharing, activeThreadForNote, isPending, threadsQuery]);
 
   // Project iNotes: open the "Share to project" dialog for a card.
   const openProjectSharing = (note: BoardNoteData) => {
@@ -854,7 +858,22 @@ export function NotesWorkspace({
 
   // Whether the current user can rename/share/delete a list (same rule as canManageThread)
   const canManageList = (thread: ThreadData): boolean =>
-    thread.authorId === userId || activeBoard?.ownerId === userId || isManager;
+    thread.authorId === userId ||
+    activeBoard?.ownerId === userId ||
+    (isManager &&
+      (activeBoard?.type === "DSM" ||
+        canEditActiveBoard ||
+        thread.shares.some((s) => s.userId === userId && s.canEdit)));
+
+  // People who see a card through its board or list share. Share Note shows them ticked and locked
+  // ("via board" / "via list"): unticking them there couldn't take the card away from them.
+  const inheritedCardAccess = (noteId: string): Map<string, "board" | "list"> => {
+    const access = new Map<string, "board" | "list">();
+    for (const s of activeBoard?.shares || []) access.set(s.userId, "board");
+    const thread = threads.find((t) => t.notes.some((n) => n.id === noteId));
+    for (const s of thread?.shares || []) if (!access.has(s.userId)) access.set(s.userId, "list");
+    return access;
+  };
 
   // Whether the current user can add/edit notes in a given thread
   const canEditThread = (thread: ThreadData): boolean =>
@@ -1410,7 +1429,7 @@ export function NotesWorkspace({
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
-                    {/* List author, board owner or manager: edit/share/delete list */}
+                    {/* List author, board owner or a manager who may edit it: edit/share/delete list */}
                     {canManageList(thread) && (
                       <>
                         <button
@@ -1526,10 +1545,15 @@ export function NotesWorkspace({
                                   title="Share Note"
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    // People on the list / board are shown locked ("via list"),
+                                    // not as removable card shares — see inheritedCardAccess.
+                                    const inherited = inheritedCardAccess(note.id);
                                     setSharingItem({
                                       type: "note",
                                       id: note.id,
-                                      existingShares: note.shares.map((s) => ({ userId: s.userId, canEdit: false })),
+                                      existingShares: note.shares
+                                        .filter((s) => !inherited.has(s.userId))
+                                        .map((s) => ({ userId: s.userId, canEdit: false })),
                                     });
                                   }}
                                   className="rounded p-0.5 hover:bg-slate-900/10 dark:hover:bg-slate-100/20 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
@@ -1703,7 +1727,11 @@ export function NotesWorkspace({
                   <p className="text-xs text-muted-foreground/60 italic text-center py-4">No collaborators yet. Add people below.</p>
                 ) : (
                   shareSelection.map((s) => {
-                    const u = allUsers.find((u) => u.id === s.userId);
+                    // The picker only lists active team members; someone deactivated since being
+                    // added still shows here (from the board's own share list) so they can be removed.
+                    const u =
+                      allUsers.find((u) => u.id === s.userId) ??
+                      boards.find((b) => b.id === sharingItem.id)?.shares?.find((bs) => bs.userId === s.userId)?.user;
                     if (!u) return null;
                     const displayName = u.name || formatFallbackName(u.email);
                     const initials = displayName.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase();
@@ -1896,6 +1924,28 @@ export function NotesWorkspace({
                       <p className="py-2 text-center text-xs italic text-muted-foreground/60">No members found.</p>
                     ) : null;
                   })()}
+                  {/* Still shared with someone who is no longer an active team member: let it be removed. */}
+                  {shareSelection
+                    .filter((s) => !allUsers.some((u) => u.id === s.userId))
+                    .map((s) => (
+                      <div
+                        key={s.userId}
+                        className="flex items-center justify-between gap-2 py-1 px-1.5 rounded text-xs font-medium"
+                      >
+                        <span className="flex items-center gap-2 italic text-muted-foreground">
+                          <CheckSquare size={13} className="shrink-0" />
+                          Inactive user
+                        </span>
+                        <button
+                          type="button"
+                          title="Stop sharing with this user"
+                          onClick={() => setShareSelection(shareSelection.filter((sel) => sel.userId !== s.userId))}
+                          className="rounded p-0.5 text-muted-foreground hover:text-destructive"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
                   {allUsers
                     .filter((u) => {
                       if (u.id === userId) return false;
@@ -1904,6 +1954,23 @@ export function NotesWorkspace({
                     })
                     .map((u) => {
                       const entry = shareSelection.find((s) => s.userId === u.id);
+                      // Share Note: list / board collaborators already see the card — locked.
+                      const via = sharingItem?.type === "note" ? inheritedCardAccess(sharingItem.id).get(u.id) : undefined;
+                      if (via) {
+                        return (
+                          <div
+                            key={u.id}
+                            title={`Sees this card through the ${via} share. Change it from the ${via}'s share settings.`}
+                            className="flex items-center justify-between gap-2 py-1 px-1.5 rounded text-xs font-medium opacity-70"
+                          >
+                            <div className="flex items-center gap-2 text-left flex-1 min-w-0">
+                              <CheckSquare size={13} className="text-muted-foreground shrink-0" />
+                              <span className="truncate">{u.name || formatFallbackName(u.email)}</span>
+                            </div>
+                            <span className="shrink-0 text-xs text-muted-foreground">via {via}</span>
+                          </div>
+                        );
+                      }
                       const isChecked = !!entry;
                       return (
                         <div

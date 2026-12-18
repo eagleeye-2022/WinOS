@@ -1187,31 +1187,51 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
           ],
         },
       ],
+      // Shared on the card, its list or its board (board shares are no longer copied onto lists
+      // and cards — see DIRECT_CARD_SHARE in notes/actions/_utils).
       OR: [
         { shares: { some: { userId: activeUserId } } },
         { thread: { shares: { some: { userId: activeUserId } } } },
+        { thread: { board: { shares: { some: { userId: activeUserId } } } } },
         {
           authorId: activeUserId,
-          OR: [{ shares: { some: {} } }, { thread: { shares: { some: {} } } }],
+          OR: [
+            { shares: { some: {} } },
+            { thread: { shares: { some: {} } } },
+            { thread: { board: { shares: { some: {} } } } },
+          ],
         },
         {
           thread: { board: { ownerId: activeUserId } },
-          OR: [{ shares: { some: {} } }, { thread: { shares: { some: {} } } }],
+          OR: [
+            { shares: { some: {} } },
+            { thread: { shares: { some: {} } } },
+            { thread: { board: { shares: { some: {} } } } },
+          ],
         },
       ],
     },
     include: {
-      // Select the *viewer's* (session.user.id) share row for canEdit, not the
+      // Select the *viewer's* (session.user.id) share rows for canEdit, not the
       // target member's — the person looking at the screen is who needs edit
       // rights, which may differ from activeUserId when a manager is reviewing
       // another member's workspace.
       thread: {
         select: {
           title: true,
-          board: { select: { name: true } },
+          authorId: true,
+          board: {
+            select: {
+              name: true,
+              type: true,
+              ownerId: true,
+              shares: { where: { userId: viewerId }, select: { canEdit: true } },
+            },
+          },
           shares: { where: { userId: viewerId }, select: { canEdit: true } },
         },
       },
+      projectShares: { select: { projectId: true } },
       author: { select: { name: true, email: true, role: true } },
       checklistItems: { orderBy: { position: "asc" } },
     },
@@ -1230,13 +1250,15 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
     authorId: n.authorId,
     authorName: n.author.name || n.author.email.split("@")[0],
     authorRole: n.author.role,
-    // Managers retain their existing blanket edit access over team members' DSM
-    // notes (matches the pre-existing checklist-toggle permission model); everyone
-    // else needs to be the author or hold an explicit edit-share grant.
+    // Same rule as the server's canEditBoardNote (notes/actions/_utils): author, list author,
+    // board owner, list/board editors, and managers on DSM boards or project-shared cards.
     canEdit:
-      viewerRole === "MANAGER" ||
       n.authorId === viewerId ||
-      n.thread?.shares?.[0]?.canEdit === true,
+      n.thread?.authorId === viewerId ||
+      n.thread?.board?.ownerId === viewerId ||
+      n.thread?.shares?.[0]?.canEdit === true ||
+      n.thread?.board?.shares?.[0]?.canEdit === true ||
+      (viewerRole === "MANAGER" && (n.thread?.board?.type === "DSM" || (n.projectShares?.length ?? 0) > 0)),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     checklistItems: n.checklistItems.map((c: any) => ({
       id: c.id,
@@ -1248,8 +1270,10 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
   // 2. Fetch Threads shared with the user — DSM boards, plus lists with a card shared to a project
   const sharedThreadsRaw = await d.thread.findMany({
     where: {
-      OR: [{ board: { type: "DSM" } }, { notes: { some: { projectShares: { some: {} } } } }],
-      shares: { some: { userId: activeUserId } }
+      AND: [
+        { OR: [{ board: { type: "DSM" } }, { notes: { some: { projectShares: { some: {} } } } }] },
+        { OR: [{ shares: { some: { userId: activeUserId } } }, { board: { shares: { some: { userId: activeUserId } } } }] },
+      ],
     },
     include: {
       author: { select: { name: true, email: true } },

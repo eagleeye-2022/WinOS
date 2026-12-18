@@ -544,6 +544,8 @@ export function AttendanceWorkspace({
             {regularizationSubView === "list" && (
               <RegularizationRequestsList
                 scope={REGULARIZATION_SCOPE[view]}
+                // Bulk approve / reject on Team Attendance only (the server re-checks each request).
+                canBulkReview={view === "team" && canReview}
                 // Team Attendance lists the team's requests only — your own are filed from My Attendance.
                 onNewRequest={
                   view === "team"

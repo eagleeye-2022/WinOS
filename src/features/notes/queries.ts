@@ -116,13 +116,19 @@ export async function getBoards(targetUserId?: string) {
   });
 }
 
-export async function getThreads(boardId: string) {
+/**
+ * The lists and cards of a board that a user can see. `targetUserId` (managers only, from the
+ * member notes page) reads the board as that member sees it, so a member's own boards don't open
+ * empty for the manager reviewing them.
+ */
+export async function getThreads(boardId: string, targetUserId?: string) {
   const session = await auth();
   if (!session?.user?.id) return [];
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = db as any;
-  const userId = session.user.id;
+  const userId = await resolveTargetUserId(session.user.id, targetUserId);
+  if (!userId) return [];
 
   // The board's owner and its collaborators (BoardShare) see every list and card on it — including
   // lists made after the board was shared and cards other collaborators add. Managers see whole
@@ -214,7 +220,8 @@ export async function getHistory(targetUserId?: string) {
       authorId: userId,
       OR: [
         { shares: { some: { userId: session.user.id } } },
-        { thread: { shares: { some: { userId: session.user.id } } } }
+        { thread: { shares: { some: { userId: session.user.id } } } },
+        { thread: { board: { shares: { some: { userId: session.user.id } } } } }
       ]
     };
   }
@@ -245,9 +252,12 @@ export async function getSharedWithMeNotes(targetUserId?: string) {
     where: {
       authorId: { not: userId },
       thread: { board: { type: { not: "DSM" } } },
+      // Shared on the card, on its list, or on its board (lists and cards aren't given copies of
+      // board shares any more — see DIRECT_CARD_SHARE in actions/_utils).
       OR: [
         { shares: { some: { userId } } },
-        { thread: { shares: { some: { userId } } } }
+        { thread: { shares: { some: { userId } } } },
+        { thread: { board: { shares: { some: { userId } } } } }
       ]
     },
     include: {
@@ -282,7 +292,8 @@ export async function getSharedByMeNotes(targetUserId?: string) {
       thread: { board: { type: { not: "DSM" } } },
       OR: [
         { shares: { some: {} } },
-        { thread: { shares: { some: {} } } }
+        { thread: { shares: { some: {} } } },
+        { thread: { board: { shares: { some: {} } } } }
       ]
     },
     include: {
@@ -291,7 +302,14 @@ export async function getSharedByMeNotes(targetUserId?: string) {
           id: true,
           title: true,
           boardId: true,
-          board: { select: { id: true, name: true, type: true } },
+          board: {
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              shares: { include: { user: { select: { id: true, name: true, email: true } } } },
+            },
+          },
           shares: {
             include: {
               user: { select: { id: true, name: true, email: true } }
@@ -308,6 +326,23 @@ export async function getSharedByMeNotes(targetUserId?: string) {
       checklistItems: { orderBy: { position: "asc" } },
     },
     orderBy: { updatedAt: "desc" },
+  });
+}
+
+/**
+ * People a note, list or board can be shared with: active internal users only (no deactivated
+ * accounts, no external CLIENT users). The share actions enforce the same rule.
+ */
+export async function getShareRecipients() {
+  const session = await auth();
+  if (!session?.user?.id) return [];
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = db as any;
+  return await d.user.findMany({
+    where: { isActive: true, OR: [{ profileRole: null }, { profileRole: { not: "CLIENT" } }] },
+    select: { id: true, name: true, email: true, image: true, title: true },
+    orderBy: { name: "asc" },
   });
 }
 

@@ -23,7 +23,7 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { canUserActOnTask } from "../../utils/task-authorization";
-import { srijanAllows } from "../../permissions/client";
+import { canRunTimerOn, srijanAllows } from "../../permissions/client";
 import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { removeTaskFromList } from "../../utils/remove-task-from-list";
 import {
@@ -418,6 +418,8 @@ export function SingleTaskWorkspaceView({
   const taskProjectKey = activeTask.projectId || project?.id || projectId;
   // Srijan permissions (matrix). WhyFi School lists aren't governed by it: they keep the rule above.
   const srijanAccess = useSrijanAccess();
+  // Timer: every internal user, on any task (canRunTimerOn); CLIENT users keep the rule above.
+  const canRunTimer = canStartTimer || canRunTimerOn(srijanAccess, taskProjectKey, isOwnTask);
   const canEditTask = isLearningList
     ? Boolean(currentUser && (canStartTimer || isUnownedAuthor))
     : Boolean(currentUser) &&
@@ -1416,7 +1418,7 @@ export function SingleTaskWorkspaceView({
 
   const handleStartTimer = async () => {
     // Ownership check first, before anything starts.
-    if (!canStartTimer) {
+    if (!canRunTimer) {
       showTimerNotice("You're not the owner of this task", notOwnerMessage);
       return;
     }
@@ -1866,7 +1868,7 @@ export function SingleTaskWorkspaceView({
                 taskId={activeTask.id}
                 projectId={activeTask.projectId || projectId}
                 onSaveLog={handleTimerWidgetLogSaved}
-                canStart={canStartTimer && !isTaskLocked}
+                canStart={canRunTimer && !isTaskLocked}
                 disabledReason={isTaskLocked ? "This task is done — reopen it to start a timer." : notOwnerMessage}
                 defaultExpanded
               />

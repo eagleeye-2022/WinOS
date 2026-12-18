@@ -14,6 +14,7 @@ import { CheckInCaptureModal } from "./check-in-capture-modal";
 import { useCheckInReportGate } from "./check-in-report-gate";
 import { cn } from "@/lib/utils";
 import { DailyQuote } from "@/components/shared/daily-quote";
+import { HoverTooltip } from "@/components/ui/hover-tooltip";
 
 /** How often the "you haven't checked in" reminder comes back. */
 const REMINDER_INTERVAL_MS = 5 * 60_000;
@@ -45,7 +46,14 @@ function writeLastShown(at: number) {
  * selfie capture and actions as Pulse Home, so all attendance views stay in sync. On a working day,
  * until the person has checked in, a reminder pops up every 5 minutes.
  */
-export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" } = {}) {
+export function CheckInChip({
+  variant = "chip",
+  compact = false,
+}: {
+  variant?: "chip" | "switch";
+  /** Switch only: just the toggle (collapsed sidebar), its state in a hover tooltip. */
+  compact?: boolean;
+} = {}) {
   const router = useRouter();
   /** Only the top-bar chip shows the 5-minute reminder, so it doesn't pop up twice. */
   const remind = variant === "chip";
@@ -158,7 +166,37 @@ export function CheckInChip({ variant = "chip" }: { variant?: "chip" | "switch" 
 
   return (
     <>
-      {variant === "switch" ? (
+      {variant === "switch" && compact ? (
+        // Collapsed sidebar: only the toggle, its state and action in the tooltip.
+        <HoverTooltip
+          label={`${live ? "Checked in" : status.checkedOut ? "Checked out" : "Not checked in"} · ${
+            live ? "Check out" : status.checkedOut ? "Check in again" : "Check in"
+          }`}
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-checked={live}
+            aria-label={live ? "Check out" : status.checkedOut ? "Check in again" : "Check in"}
+            onClick={live ? openCheckOut : openCheckIn}
+            className="flex w-full items-center justify-center rounded-xl py-2 transition-colors hover:bg-accent/60"
+          >
+            <span
+              className={cn(
+                "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+                live ? "bg-emerald-500" : "bg-muted-foreground/30"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform dark:bg-neutral-900",
+                  live ? "translate-x-[18px]" : "translate-x-0.5"
+                )}
+              />
+            </span>
+          </button>
+        </HoverTooltip>
+      ) : variant === "switch" ? (
         // Sidebar: "Checked in" row with a toggle — on = checked in. Flipping it opens the selfie step.
         <button
           type="button"
