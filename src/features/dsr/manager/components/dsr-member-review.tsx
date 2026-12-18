@@ -4,10 +4,11 @@ import { useActionState, useState, useRef, useTransition, useEffect } from "reac
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ChevronLeft, ChevronRight, ChevronDown, CheckCircle2, CheckCheck,
+  CheckCircle2, CheckCheck,
   Star, Clock3, AlertCircle, Zap, TrendingDown, ArrowLeft, Loader2, Plus, Check, X,
-  Archive,
+  Archive, Video, VideoOff, ExternalLink,
 } from "lucide-react";
+import { DayPickerChip } from "@/components/shared/day-picker-chip";
 import { SupportNeededIcon } from "@/components/icons/support-needed-icon";
 import { cn, toTitleCase } from "@/lib/utils";
 import { SearchableSelect } from "@/components/shared/searchable-select";
@@ -19,9 +20,9 @@ import { toggleDsrTask, type ToggleDsrTaskState } from "../actions/toggle-dsr-ta
 import { toggleDsrLearning, type ToggleDsrLearningState } from "../actions/toggle-dsr-learning";
 import { toggleDsrAdditionalWork, type ToggleDsrAdditionalWorkState } from "../actions/toggle-dsr-additional-work";
 import { addDsrTask, type AddDsrTaskState } from "../actions/add-dsr-task";
-import { formatEventTime, dsrReviewStatus } from "@/features/dsr/utils";
-import { relativeDayLabel, getWeekRange, formatShortDate, formatWeekRange, subtaskOptionLabel } from "@/features/dsm/utils";
-import { DsrHistoryCard, ReportRecordingBlock } from "@/features/dsr/components/dsr-history-card";
+import { formatEventTime } from "@/features/dsr/utils";
+import { relativeDayLabel, formatShortDate, subtaskOptionLabel } from "@/features/dsm/utils";
+import { formatMinutes, usableRecordingUrl } from "@/features/dsr/reporting";
 import { DoneTick, PlannedTasksSection, ReportTimeSection } from "@/features/dsr/components/dsr-form";
 import type { ReportTimeSummary } from "@/features/dsr/queries";
 import type { DsrEntryData } from "@/features/dsr/queries";
@@ -55,103 +56,69 @@ function findSelectedTaskMeta(
   return null;
 }
 
-// ── Date entry header — static strip matching Figma image 2 ──────────────────
+// ── Day picker — opens one day's report (`?date=`), future days can't be picked ─
 
-function DateEntryHeader({ entry }: { entry: DsrEntryData }) {
-  const review = dsrReviewStatus({
-    status: entry.status,
-    date: entry.date,
-    reviewedAt: entry.reviewedAt,
-    reviewedBy: entry.reviewedBy,
-  });
-  const dateStr = formatShortDate(entry.date);
-  const dayLabel = relativeDayLabel(entry.date);
-  const reportSummary = reportSummaryFromEntry(entry);
-
+function ReportDayPicker({ memberId, selected, today }: { memberId: string; selected: string; today: string }) {
+  const router = useRouter();
   return (
-    <div className="flex items-center justify-between rounded-xl border bg-card px-5 py-3">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{dateStr}</span>
-          {dayLabel && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              {dayLabel}
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {(entry.status === "SUBMITTED" ||
-            entry.status === "PENDING_REVIEW" ||
-            entry.status === "REVIEWED") && (
-              <span className="w-fit rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-                Submitted
-              </span>
-            )}
-          {/* Report sentiment — click for its Outcome of the Day (same chip as on the DSM page). */}
-          {reportSummary && <PreviousReportSentiment report={reportSummary} date={entry.date} />}
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <span className={cn(
-          "flex items-center gap-1.5 text-xs",
-          review.kind === "reviewed" ? "text-success"
-            : review.kind === "none" ? "text-muted-foreground"
-              : review.kind === "missed-deadline" ? "text-destructive"
-                : "text-warning"
-        )}>
-          <span className={cn(
-            "h-2 w-2 rounded-full",
-            review.kind === "reviewed" ? "bg-success"
-              : review.kind === "none" ? "bg-muted-foreground/40"
-                : review.kind === "missed-deadline" ? "bg-destructive"
-                  : "bg-warning"
-          )} />
-          {review.label}
-        </span>
-        <ChevronDown size={14} className="text-muted-foreground" />
-      </div>
-    </div>
+    <DayPickerChip
+      selected={selected}
+      today={today}
+      onPick={(date) => router.push(`/report/member/${memberId}?date=${date}`)}
+    />
   );
 }
 
-// ── Outcome of the Day card ───────────────────────────────────────────────────
+// ── Date entry header — one line: date, status, sentiment (opens the Outcome), recording, time ─
 
-function ResultCard({ entry }: { entry: DsrEntryData }) {
-  if (!entry.resultOfDay) return null;
-
-  const isBreakthrough = entry.sentiment === "BREAKTHROUGH";
+function DateEntryHeader({ entry }: { entry: DsrEntryData }) {
+  const dateStr = formatShortDate(entry.date);
+  const dayLabel = relativeDayLabel(entry.date);
+  const reportSummary = reportSummaryFromEntry(entry);
+  const recordingUrl = usableRecordingUrl(entry.recordingUrl);
+  const isSubmitted = entry.status === "SUBMITTED" || entry.status === "PENDING_REVIEW" || entry.status === "REVIEWED";
 
   return (
-    <div data-jump-section="outcome" className="min-w-0 scroll-mt-3 rounded-xl border bg-card p-4">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary">
-            <Star size={11} className="fill-primary-foreground text-primary-foreground" />
-          </span>
-          <h3 className="text-sm font-semibold">Outcome of the Day</h3>
-        </div>
+    // data-jump-section="outcome": the Outcome tab lands here — the sentiment chip opens the Outcome of the Day.
+    <div data-jump-section="outcome" className="flex scroll-mt-3 flex-wrap items-center gap-2 rounded-xl border bg-card px-5 py-3">
+      <span className="text-sm font-semibold">{dateStr}</span>
+      {dayLabel && (
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+          {dayLabel}
+        </span>
+      )}
+      {isSubmitted ? (
+        <span className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+          Submitted
+        </span>
+      ) : (
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Draft</span>
+      )}
+      {/* Report sentiment — click for its Outcome of the Day (same chip as on the DSM page). */}
+      {reportSummary && <PreviousReportSentiment report={reportSummary} date={entry.date} />}
 
-        {entry.sentiment && (
-          <span
-            className={cn(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide border",
-              isBreakthrough
-                ? "border-success/30 bg-success/10 text-success"
-                : "border-destructive/30 bg-destructive/10 text-destructive"
-            )}
+      <div className="ml-auto flex flex-wrap items-center gap-3">
+        <span className="text-xs text-muted-foreground">
+          Time logged: <span className="font-semibold text-foreground">{formatMinutes(entry.totalLoggedMinutes ?? 0)}</span>
+        </span>
+        {recordingUrl ? (
+          // The Zoho Cliq link opens in a new tab.
+          <a
+            href={recordingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
           >
-            {isBreakthrough ? (
-              <Zap size={12} className="fill-current text-success" />
-            ) : (
-              <TrendingDown size={12} className="text-destructive" />
-            )}
-            <span>{isBreakthrough ? "Breakthrough" : "Breakdown"}</span>
-          </span>
+            <Video size={13} /> Watch recording <ExternalLink size={11} />
+          </a>
+        ) : (
+          isSubmitted && (
+            <span className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium text-muted-foreground">
+              <VideoOff size={13} /> No recording
+            </span>
+          )
         )}
       </div>
-      <p className="text-sm leading-relaxed text-muted-foreground break-all">
-        &ldquo;{entry.resultOfDay}&rdquo;
-      </p>
     </div>
   );
 }
@@ -847,16 +814,17 @@ const REPORT_SECTION_TABS: SectionJumpTab[] = [
 
 type Props = {
   review: MemberDsrReview;
-  weekOffset: number;
-  showHistory?: boolean;
-  selectedDateStr?: string;
+  /** The day shown ("YYYY-MM-DD") — the picked one, else the open report's. */
+  selectedDateStr: string;
+  /** Today in IST ("YYYY-MM-DD") — the latest day the picker allows. */
+  todayStr: string;
   parkedTasks?: ParkedTask[];
   timeSummary?: ReportTimeSummary;
 };
 
-export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateStr, parkedTasks = [], timeSummary }: Props) {
+export function DsrMemberReview({ review, selectedDateStr, todayStr, parkedTasks = [], timeSummary }: Props) {
   const router = useRouter();
-  const { user, todayEntry, focusedEntry, weekEntries } = review;
+  const { user, focusedEntry } = review;
 
   const [cascadingProjects, setCascadingProjects] = useState<CascadingProjectOption[]>([]);
 
@@ -876,16 +844,12 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
     };
   }, [router]);
 
-  const { start, end } = getWeekRange(weekOffset);
-  const weekLabel = formatWeekRange(start, end);
-  const canGoForward = weekOffset < 0;
-
-  const activeEntry = focusedEntry ?? todayEntry;
+  // The picked day's report (null when there's none).
+  const activeEntry = focusedEntry;
 
   const memberFirstName = user.name?.split(" ")[0] ?? "Member";
   const isReviewed = activeEntry?.status === "REVIEWED";
 
-  const shouldShowHistory = showHistory || !activeEntry;
   // Scroll container of the report — the section tabs scroll it.
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -926,27 +890,8 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
               <p className="text-sm text-muted-foreground">{user.title ?? "Team Member"}</p>
             </div>
           </div>
-          {/* Week navigation */}
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-          <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
-            <Link
-              href={`/report/member/${user.id}?w=${weekOffset - 1}${selectedDateStr ? `&date=${selectedDateStr}` : ""}`}
-              className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent"
-            >
-              <ChevronLeft size={16} />
-            </Link>
-            <span className="min-w-16 text-center text-sm font-medium">{weekLabel}</span>
-            <Link
-              href={canGoForward ? `/report/member/${user.id}?w=${weekOffset + 1}${selectedDateStr ? `&date=${selectedDateStr}` : ""}` : `/report/member/${user.id}`}
-              className={cn(
-                "rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent",
-                !canGoForward && "pointer-events-none opacity-30"
-              )}
-            >
-              <ChevronRight size={16} />
-            </Link>
-          </div>
-          </div>
+          {/* Day picker — the report below is that day's */}
+          <ReportDayPicker memberId={user.id} selected={selectedDateStr} today={todayStr} />
         </div>
 
         {/* Section tabs (full width) — sticky right under the back button */}
@@ -960,14 +905,12 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
 
       {/* Report body */}
       <div>
-        {!shouldShowHistory && activeEntry ? (
+        {activeEntry ? (
           <div className="flex flex-col gap-5">
-            {/* Date entry header strip — matches image 2 */}
+            {/* One line: date, status, sentiment (opens the Outcome of the Day), time logged, recording.
+                The separate Outcome of the Day and recording blocks were removed — this line covers both. */}
             <DateEntryHeader entry={activeEntry} />
 
-            {/* Review detail — all cards stacked in flex-col for full table width */}
-            <ResultCard entry={activeEntry} />
-            <ReportRecordingBlock entry={activeEntry} showCliqStatus />
             {/* Reports no longer wait for the DSM review, so nothing here is locked on DSM status. */}
             <TaskProgressCard entry={activeEntry} memberId={user.id} />
             <div data-jump-section="parking" className="scroll-mt-3">
@@ -997,28 +940,9 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
             <TimelineCard events={activeEntry.timelineEvents} />
           </div>
         ) : (
-          /* Weekly history view */
-          <div className="flex flex-col gap-2">
-            <div className="mb-2">
-              <h2 className="text-lg font-semibold">This Week&apos;s Reports</h2>
-              <p className="text-sm text-muted-foreground">
-                Review Daily Status Updates for {toTitleCase(user.name ?? user.email.split("@")[0])}.
-              </p>
-            </div>
-            {weekEntries.length === 0 ? (
-              <div className="flex h-24 items-center justify-center rounded-xl border border-dashed text-sm text-muted-foreground">
-                No Reports for This Week.
-              </div>
-            ) : (
-              weekEntries.map((entry) => (
-                <DsrHistoryCard
-                  key={entry.id}
-                  entry={entry}
-                  memberId={user.id}
-                  defaultOpen={selectedDateStr ? relativeDayLabel(entry.date) === "Yesterday" || relativeDayLabel(entry.date) === "Today" : relativeDayLabel(entry.date) === "Today"}
-                />
-              ))
-            )}
+          <div className="flex h-24 items-center justify-center rounded-xl border border-dashed text-sm text-muted-foreground">
+            No report from {toTitleCase(user.name?.split(" ")[0] ?? user.email.split("@")[0])} for{" "}
+            {formatShortDate(new Date(`${selectedDateStr}T00:00:00.000Z`))}.
           </div>
         )}
       </div>

@@ -11,6 +11,7 @@ import { StandupTimeline } from "@/features/dsm/components/standup-timeline";
 import { InsightsPanel } from "@/features/dsr/components/insights-panel";
 import { getDsrInsights, getReportTimeSummary } from "@/features/dsr/queries";
 import { relativeDayLabel, toIsoDateStr, toUtcDate } from "@/features/dsm/utils";
+import { istDateKey } from "@/features/attendance/utils";
 
 type Props = {
   params: Promise<{ userId: string }>;
@@ -25,9 +26,9 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
 
   const { userId } = await params;
   const sp = await searchParams;
-  const weekOffset = parseInt(sp.w ?? "0") || 0;
-  const justReviewed = sp.reviewed === "1";
-  const dateParam = sp.date;
+  const todayStr = istDateKey();
+  // Only a valid, non-future YYYY-MM-DD picks a day; anything else opens the latest report.
+  const dateParam = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) && sp.date <= todayStr ? sp.date : undefined;
 
   let targetDate: Date | undefined = undefined;
   if (dateParam) {
@@ -37,7 +38,7 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
 
   const reportDateStr = toIsoDateStr(toUtcDate(targetDate ?? new Date()));
   const [review, workspaceNote, sharedItems, dsmReview, parkedTasks, timeSummary, coreDailyTasks] = await Promise.all([
-    getMemberDsrReview(userId, weekOffset, targetDate),
+    getMemberDsrReview(userId, 0, targetDate),
     getMemberWorkspaceNote(userId),
     getSharedWorkspaceNotes(userId),
     getMemberReview(userId, 0),
@@ -49,18 +50,19 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
 
   if (!review) redirect(ROUTES.dsrManage);
 
-  const activeEntry = review.focusedEntry ?? review.todayEntry;
+  // The report of the picked day (null when there's none); with no day picked, today's or the latest.
+  const activeEntry = review.focusedEntry;
   const insights = await getDsrInsights(activeEntry ?? null, userId);
   const dsmTodayEntry = dsmReview?.entries.find((e) => relativeDayLabel(e.date) === "Today");
+  const selectedDateStr = dateParam ?? (activeEntry ? toIsoDateStr(toUtcDate(activeEntry.date)) : todayStr);
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <DsrMemberReview
           review={review}
-          weekOffset={weekOffset}
-          showHistory={justReviewed}
-          selectedDateStr={dateParam}
+          selectedDateStr={selectedDateStr}
+          todayStr={todayStr}
           parkedTasks={parkedTasks}
           timeSummary={timeSummary}
         />
