@@ -19,6 +19,8 @@ type CoreDailyTasksPanelProps = {
   /** Manager review mode: show this member's live timer / logged effort read-only instead of
    *  a start/stop timer for the viewer. */
   memberView?: { memberId: string; dateStr: string };
+  /** Report page: refresh when a routine's last SOP step is ticked, so the submit blockers update. */
+  refreshWhenAllTicked?: boolean;
 };
 
 /**
@@ -26,7 +28,7 @@ type CoreDailyTasksPanelProps = {
  * person's own DSMB, DSM and DSMA come first, in that order, each as its own block (timer, SOP
  * checklist, Close — see DsmbBlock).
  */
-export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTasksPanelProps) {
+export function CoreDailyTasksPanel({ tasks: allTasks, memberView, refreshWhenAllTicked }: CoreDailyTasksPanelProps) {
   const [expandedId, setExpandedId] = usePageViewState<string | null>("CoreDailyTasksPanel:expandedId", null);
   // allTasks arrive sorted (sortCoreDailyTasks): DSMB, DSM, DSMA, then the rest.
   const routines = allTasks.filter((t) => isPersonalRoutineTitle(t.title));
@@ -42,7 +44,7 @@ export function CoreDailyTasksPanel({ tasks: allTasks, memberView }: CoreDailyTa
       </div>
 
       {routines.map((t) => (
-        <DsmbBlock key={t.id} task={t} memberView={memberView} />
+        <DsmbBlock key={t.id} task={t} memberView={memberView} refreshWhenAllTicked={refreshWhenAllTicked} />
       ))}
 
       {/* One-off tasks, above Internal Meetings and the other shared tasks. */}

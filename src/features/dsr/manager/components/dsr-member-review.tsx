@@ -22,24 +22,17 @@ import { addDsrTask, type AddDsrTaskState } from "../actions/add-dsr-task";
 import { formatEventTime, dsrReviewStatus } from "@/features/dsr/utils";
 import { relativeDayLabel, getWeekRange, formatShortDate, formatWeekRange, subtaskOptionLabel } from "@/features/dsm/utils";
 import { DsrHistoryCard, ReportRecordingBlock } from "@/features/dsr/components/dsr-history-card";
-import { ReportTimeSection } from "@/features/dsr/components/dsr-form";
+import { DoneTick, PlannedTasksSection, ReportTimeSection } from "@/features/dsr/components/dsr-form";
 import type { ReportTimeSummary } from "@/features/dsr/queries";
 import type { DsrEntryData } from "@/features/dsr/queries";
 import type { MemberDsrReview } from "../queries";
-import { fetchDsrProjectTaskLinksAction } from "@/features/dsr/actions/get-project-task-links";
-import { projectLinkKeys } from "@/features/dsr/reporting";
-import type { ProjectLinkSummary } from "@/features/dsr/queries";
-import { TaskIdChip, TaskInfoLink, ProjectPill, DueDateCell, TimeTrackedBadge, TaskTableHead, PriorityBadge, WrappedTaskText, SortFilterButton, TaskCreatedAtLabel, STICKY_PROJECT_COL_3, TASK_TABLE_SCROLL } from "@/components/shared/task-table-parts";
-import { TaskDetailRow, TaskDetailToggle, toggleDetailOnRowClick } from "@/features/dsm/manager/components/task-detail-panel";
-import { ReportLearningTable } from "@/features/dsr/components/report-learning-table";
+import { TaskInfoLink } from "@/components/shared/task-table-parts";
 import { projectTaskHref } from "@/lib/project-task-href";
-import { MemberTaskTimerBadge } from "@/features/dsm/manager/components/member-task-timer-badge";
 import { fetchUserProjectsWithTasksAction } from "@/features/dsm/actions/get-user-project-tasks";
 import { projectSelectOptions } from "@/features/dsm/components/project-task-selectors";
 import type { CascadingProjectOption, ParkedTask } from "@/features/dsm/queries";
 import { ParkingLotSection } from "@/features/dsm/manager/components/member-review-detail";
 import { AdditionalWorkTable } from "@/features/dsm/components/yesterday-additional-work";
-import { usePageViewState } from "@/lib/navigation/use-url-state";
 import { SectionJumpTabs, type SectionJumpTab } from "@/features/dsm/components/section-jump-tabs";
 import { PreviousReportSentiment, reportSummaryFromEntry } from "@/features/dsm/manager/components/previous-report-sentiment";
 
@@ -165,118 +158,23 @@ function ResultCard({ entry }: { entry: DsrEntryData }) {
 
 // ── Task progress card ────────────────────────────────────────────────────────
 
-function TaskItemRow({
-  index,
-  task,
-  locked,
-  projectLink,
-  memberId,
-  dateStr,
-}: {
-  index: number;
-  task: DsrEntryData["plannedTasks"][number];
-  locked?: boolean;
-  projectLink?: ProjectLinkSummary;
-  memberId?: string;
-  dateStr?: string;
-}) {
+/** Done cell of a report task: the manager's saved done / not done toggle (same tick as the form). */
+function TaskDoneToggle({ taskId, done, locked }: { taskId?: string; done: boolean; locked?: boolean }) {
   const [, action, pending] = useActionState<ToggleDsrTaskState, FormData>(toggleDsrTask, {});
   const [, startTransition] = useTransition();
-  const [detailOpen, setDetailOpen] = usePageViewState(`TaskItemRow:${memberId ?? "me"}:${dateStr}:${index}:detailOpen`, false);
-  const linkedTaskId = projectLink?.projectTask ? projectLink.projectTaskId || projectLink.projectTask.id : null;
-  const infoHref = projectLink?.projectTask
-    ? projectTaskHref(projectLink.projectTask.project?.id, projectLink.projectTask.code)
-    : null;
-
   return (
-    <>
-    <tr
-      className={cn("border-b last:border-b-0 hover:bg-muted/40 transition-colors", linkedTaskId && "cursor-pointer")}
-      onClick={linkedTaskId ? (e) => toggleDetailOnRowClick(e, () => setDetailOpen((v) => !v)) : undefined}
-    >
-      <td className="py-2 pr-2 align-top">
-        <form
-          action={(fd) => {
-            startTransition(() => action(fd));
-          }}
-        >
-          <input type="hidden" name="taskId" value={task.id} />
-          <button
-            type="submit"
-            disabled={pending || locked}
-            title={locked ? "Waiting on DSM review" : task.completed ? "Mark as uncompleted" : "Mark as completed"}
-            className={cn(
-              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-50",
-              task.completed ? "bg-success text-success-foreground hover:bg-success/90" : "bg-muted border border-border hover:border-success"
-            )}
-          >
-            {pending ? (
-              <Loader2 size={10} className="animate-spin" />
-            ) : task.completed ? (
-              <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="2" className="h-2.5 w-2.5">
-                <polyline points="1,4 3,6 7,2" />
-              </svg>
-            ) : null}
-          </button>
-        </form>
-      </td>
-      <td className="py-2 pr-2 align-top text-xs font-semibold text-muted-foreground">T{index + 1}</td>
-      <td className="py-2 pr-3 align-top">
-        {projectLink?.projectTask?.project ? <ProjectPill name={projectLink.projectTask.project.name} /> : <span className="text-xs text-muted-foreground/60">—</span>}
-      </td>
-      <td className="py-2 pr-3 align-top">
-        {projectLink?.projectTask ? (
-          <div className="flex items-start gap-0.5">
-            {linkedTaskId && <TaskDetailToggle open={detailOpen} onToggle={() => setDetailOpen((v) => !v)} />}
-            {/* No ⓘ beside the ID — it's in the Action column. */}
-            <TaskIdChip code={projectLink.projectTask.code} title={projectLink.projectTask.title || task.text} />
-          </div>
-        ) : <span className="text-xs text-muted-foreground/60">—</span>}
-      </td>
-      <td className="py-2 pr-3 align-top">
-        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className={cn("select-none", task.completed ? "line-through text-muted-foreground" : "text-foreground")}>
-            {/* With a dropdown, a click on the text opens the row like anywhere else (and shows it in full). */}
-            <WrappedTaskText text={task.text} expanded={linkedTaskId ? detailOpen : undefined} />
-          </span>
-          {task.addedAfterReview && (
-            <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-primary" title="Added After Review">
-              NT
-            </span>
-          )}
-        </div>
-        {/* "Created <date>" hidden by request. <TaskCreatedAtLabel date={task.createdAt} /> */}
-      </td>
-      <td className="w-20 py-2 pr-3 align-top whitespace-nowrap">
-        <PriorityBadge priority={task.priority} />
-      </td>
-      <td className="py-2 pr-3 align-top whitespace-nowrap">
-        <DueDateCell dueDate={projectLink?.dueDate} />
-      </td>
-      <td className="py-2 pr-3 align-top">
-        {projectLink?.projectTask && memberId && dateStr ? (
-          <MemberTaskTimerBadge
-            taskId={projectLink.projectTask.id}
-            taskCode={projectLink.projectTask.code}
-            memberId={memberId}
-            dateStr={dateStr}
-          />
-        ) : (
-          <TimeTrackedBadge totalMinutes={projectLink?.timeSummary.totalMinutes ?? 0} />
-        )}
-      </td>
-      <td className="py-2 pr-2 align-top text-center">
-        {/* ⓘ open the task (the ▸ task details toggle sits before the Task ID). */}
-        <div className="flex items-center justify-center gap-0.5">
-          {infoHref && projectLink?.projectTask && (
-            <TaskInfoLink href={infoHref} code={projectLink.projectTask.code} className="h-7 w-7 rounded-lg hover:bg-muted" />
-          )}
-          {!linkedTaskId && <span className="text-xs text-muted-foreground/60">—</span>}
-        </div>
-      </td>
-    </tr>
-    {detailOpen && linkedTaskId && <TaskDetailRow taskId={linkedTaskId} colSpan={9} />}
-    </>
+    <DoneTick
+      done={done}
+      disabled={locked || !taskId}
+      busy={pending}
+      title={locked ? "Waiting on DSM review" : done ? "Mark as uncompleted" : "Mark as completed"}
+      onClick={() => {
+        if (!taskId) return;
+        const fd = new FormData();
+        fd.set("taskId", taskId);
+        startTransition(() => action(fd));
+      }}
+    />
   );
 }
 
@@ -495,98 +393,28 @@ function AddDsrTaskRow({ entryId, memberId }: { entryId: string; memberId?: stri
   );
 }
 
+/**
+ * "Today's Completed Planned Tasks with Learning" — the same section (and columns) as the member's own
+ * Report form: the day's DSM tasks, the WhyFi School learning items and other tasks time was logged
+ * on. The manager's ticks save straight away (toggleDsrTask / toggleDsrLearning); "Add Task" below.
+ */
 function TaskProgressCard({ entry, locked, memberId }: { entry: DsrEntryData; locked?: boolean; memberId?: string }) {
-  const { completedTaskCount, plannedTaskCount, plannedTasks } = entry;
-  const percent = plannedTaskCount > 0
-    ? Math.round((completedTaskCount / plannedTaskCount) * 100)
-    : 0;
-
-  const [projectLinks, setProjectLinks] = useState<Record<string, ProjectLinkSummary>>({});
-  const [sortMode, setSortMode] = useState("order");
   const dateStr = new Date(entry.date).toISOString().slice(0, 10);
-
-  useEffect(() => {
-    const texts = plannedTasks.map((t) => t.text).filter(Boolean);
-    if (texts.length === 0) return;
-    fetchDsrProjectTaskLinksAction(texts, dateStr, memberId).then((res) => {
-      if (res) setProjectLinks(res.links);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry.id]);
-
-  // Link per task id — tasks sharing a text each get their own (see projectLinkKey).
-  const keys = projectLinkKeys(plannedTasks.map((t) => t.text));
-  const linkById = Object.fromEntries(plannedTasks.map((t, i) => [t.id, projectLinks[keys[i]]]));
-
-  const cmpDeadline = (a: DsrEntryData["plannedTasks"][number], b: DsrEntryData["plannedTasks"][number]) => {
-    const ad = linkById[a.id]?.dueDate ? new Date(linkById[a.id]!.dueDate!).getTime() : null;
-    const bd = linkById[b.id]?.dueDate ? new Date(linkById[b.id]!.dueDate!).getTime() : null;
-    if (ad === null && bd === null) return 0;
-    if (ad === null) return 1;
-    if (bd === null) return -1;
-    return ad - bd;
-  };
-
-  const sortedTasks = (() => {
-    if (sortMode === "text-asc") return [...plannedTasks].sort((a, b) => a.text.localeCompare(b.text));
-    if (sortMode === "text-desc") return [...plannedTasks].sort((a, b) => b.text.localeCompare(a.text));
-    if (sortMode === "deadline") return [...plannedTasks].sort(cmpDeadline);
-    if (sortMode === "recent") return [...plannedTasks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return [...plannedTasks].sort((a, b) => a.order - b.order); // default: manual order
-  })();
+  const learningItems = entry.learningItems ?? [];
 
   return (
-    <div data-jump-section="tasks" className="scroll-mt-3 rounded-xl border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <CheckCircle2 size={14} className="text-success" />
-          Task Progress
-        </h3>
-        <div className="flex items-center gap-3">
-          {plannedTasks.length > 1 && (
-            <SortFilterButton
-              options={[
-                { value: "text-asc", label: "A → Z" },
-                { value: "text-desc", label: "Z → A" },
-                { value: "recent", label: "Recent" },
-                { value: "deadline", label: "Deadline" },
-              ]}
-              activeValue={sortMode}
-              onSelect={setSortMode}
-            />
-          )}
-          <span className="text-sm font-bold text-primary">
-            {completedTaskCount}/{plannedTaskCount}
-          </span>
-        </div>
-      </div>
-      <div className="mb-3 h-2 overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full bg-success transition-all"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      {/* Same look as the DSM task tables: DSM scrollbar, Project column pinned while scrolling. */}
-      <div className={TASK_TABLE_SCROLL}>
-        <table className={cn("w-full min-w-[900px] border-collapse", STICKY_PROJECT_COL_3)}>
-          <TaskTableHead withCheckbox withAction />
-          <tbody>
-            {sortedTasks.map((task, i) => (
-              <TaskItemRow
-                key={task.id}
-                index={i}
-                task={task}
-                locked={locked}
-                projectLink={linkById[task.id]}
-                memberId={memberId}
-                dateStr={dateStr}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <AddDsrTaskRow entryId={entry.id} memberId={memberId} />
-    </div>
+    <PlannedTasksSection
+      tasks={entry.plannedTasks}
+      learningItems={learningItems}
+      readOnly
+      memberId={memberId}
+      dateStr={dateStr}
+      withDetails
+      jumpSection="tasks"
+      renderTaskDone={(task) => <TaskDoneToggle taskId={task.id} done={task.completed} locked={locked} />}
+      renderLearningDone={(item) => <LearningDoneToggle itemId={item.id} done={item.completed} locked={locked} />}
+      footer={<AddDsrTaskRow entryId={entry.id} memberId={memberId} />}
+    />
   );
 }
 
@@ -732,64 +560,25 @@ function BlockersSupportCard({ entry }: { entry: DsrEntryData }) {
   );
 }
 
-// ── Learning card ──────────────────────────────────────────────────────────────
+// ── Learning (rows of the tasks section) ───────────────────────────────────────
 
-/** The Done cell of a learning row: the manager's learned / not-learned toggle (unchanged behaviour). */
-function LearningDoneToggle({ item, locked }: { item: DsrEntryData["learningItems"][number]; locked?: boolean }) {
+/** The Done cell of a learning row: the manager's learned / not-learned toggle (same tick as the form). */
+function LearningDoneToggle({ itemId, done, locked }: { itemId?: string; done: boolean; locked?: boolean }) {
   const [, action, pending] = useActionState<ToggleDsrLearningState, FormData>(toggleDsrLearning, {});
   const [, startTransition] = useTransition();
-
   return (
-    <form
-      action={(fd) => {
+    <DoneTick
+      done={done}
+      disabled={locked || !itemId}
+      busy={pending}
+      title={locked ? "Waiting on DSM review" : done ? "Mark as not learned" : "Mark as learned"}
+      onClick={() => {
+        if (!itemId) return;
+        const fd = new FormData();
+        fd.set("itemId", itemId);
         startTransition(() => action(fd));
       }}
-      className="flex items-center"
-    >
-      <input type="hidden" name="itemId" value={item.id} />
-      <button
-        type="submit"
-        disabled={pending || locked}
-        title={locked ? "Waiting on DSM review" : item.completed ? "Mark as uncompleted" : "Mark as completed"}
-        className={cn(
-          "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-50",
-          item.completed ? "bg-success text-success-foreground hover:bg-success/90" : "bg-muted border border-border hover:border-success"
-        )}
-      >
-        {pending ? (
-          <Loader2 size={10} className="animate-spin" />
-        ) : item.completed ? (
-          <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="2" className="h-2.5 w-2.5">
-            <polyline points="1,4 3,6 7,2" />
-          </svg>
-        ) : null}
-      </button>
-    </form>
-  );
-}
-
-function LearningCard({ entry, locked, memberId }: { entry: DsrEntryData; locked?: boolean; memberId?: string }) {
-  const learningItems = entry.learningItems ?? [];
-  if (learningItems.length === 0) return null;
-
-  return (
-    <div data-jump-section="learning" className="scroll-mt-3 rounded-xl border bg-card p-4">
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary">
-          <Star size={11} className="fill-white text-white" />
-        </span>
-        What Will You Learn Today (WhyFi School)?
-        <span className="ml-auto text-xs font-normal text-muted-foreground">
-          {learningItems.filter((l) => l.completed).length}/{learningItems.length} Learned
-        </span>
-      </h3>
-      <ReportLearningTable
-        items={learningItems}
-        memberId={memberId || entry.userId}
-        dateStr={new Date(entry.date).toISOString().slice(0, 10)}
-        renderDone={(l) => <LearningDoneToggle item={learningItems.find((x) => x.id === l.id)!} locked={locked} />}
-      />
-    </div>
+    />
   );
 }
 
@@ -1048,7 +837,8 @@ const REPORT_SECTION_TABS: SectionJumpTab[] = [
   { label: "Outcome", targets: ["outcome"], icon: Star },
   { label: "Tasks", targets: ["tasks"], icon: CheckCircle2 },
   { label: "Parking", targets: ["parking"], icon: Archive },
-  { label: "Learning", targets: ["learning"], icon: Star },
+  // Learning rows sit in the tasks section ("Today's Completed Planned Tasks with Learning").
+  { label: "Learning", targets: ["tasks"], icon: Star },
   { label: "Blockers", targets: ["dependencies", "blockers-support"], icon: AlertCircle },
   { label: "Meetings", targets: ["meetings", "blockers-support"], icon: SupportNeededIcon },
 ];
@@ -1193,8 +983,7 @@ export function DsrMemberReview({ review, weekOffset, showHistory, selectedDateS
             {timeSummary && <ReportTimeSection summary={timeSummary} />} */}
             {/* "Additional Work Done Today" hidden by request.
             <AdditionalWorkCard entry={activeEntry} /> */}
-            {/* Learning sits above Support Needed / meetings. */}
-            <LearningCard entry={activeEntry} memberId={user.id} />
+            {/* Learning is part of the tasks section above (same as the member's own report). */}
             <BlockersSupportCard entry={activeEntry} />
             {/* "Reviewer Actions" (Manager Comments + Reviewed button) hidden by request — restore to
                 mark reports reviewed from here again.

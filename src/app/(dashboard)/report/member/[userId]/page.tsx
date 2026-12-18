@@ -3,7 +3,8 @@ import { auth } from "@/lib/auth";
 import { ROUTES } from "@/constants/routes";
 import { getMemberDsrReview } from "@/features/dsr/manager/queries";
 import { getMemberReview } from "@/features/dsm/manager/queries";
-import { getMemberWorkspaceNote, getSharedWorkspaceNotes, getParkedTasks } from "@/features/dsm/queries";
+import { getMemberWorkspaceNote, getSharedWorkspaceNotes, getParkedTasks, getCoreDailyTasks } from "@/features/dsm/queries";
+import { CoreDailyTasksPanel } from "@/features/dsm/components/core-daily-tasks-panel";
 import { DsrMemberReview } from "@/features/dsr/manager/components/dsr-member-review";
 import { WorkspaceNotesPanel } from "@/features/dsm/components/workspace-notes-panel";
 import { StandupTimeline } from "@/features/dsm/components/standup-timeline";
@@ -35,13 +36,15 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
   }
 
   const reportDateStr = toIsoDateStr(toUtcDate(targetDate ?? new Date()));
-  const [review, workspaceNote, sharedItems, dsmReview, parkedTasks, timeSummary] = await Promise.all([
+  const [review, workspaceNote, sharedItems, dsmReview, parkedTasks, timeSummary, coreDailyTasks] = await Promise.all([
     getMemberDsrReview(userId, weekOffset, targetDate),
     getMemberWorkspaceNote(userId),
     getSharedWorkspaceNotes(userId),
     getMemberReview(userId, 0),
     getParkedTasks(userId),
     getReportTimeSummary(userId, reportDateStr),
+    // The member's Daily Core Tasks (read-only for a manager), as on their DSM page.
+    getCoreDailyTasks(userId),
   ]);
 
   if (!review) redirect(ROUTES.dsrManage);
@@ -69,6 +72,19 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
             userRole={session?.user?.role}
           />
         </div>
+        {/* Daily Core Tasks: the member's DSMB / DSM / DSMA, Short Tasks and Internal Meetings, with
+            their effort on the open report's day (read-only, same panel as the DSM member page). */}
+        {coreDailyTasks.length > 0 && (
+          <div className="shrink-0 border-b p-4">
+            <CoreDailyTasksPanel
+              tasks={coreDailyTasks}
+              memberView={{
+                memberId: userId,
+                dateStr: activeEntry ? toIsoDateStr(toUtcDate(activeEntry.date)) : reportDateStr,
+              }}
+            />
+          </div>
+        )}
         {dsmTodayEntry && (
           <div className="shrink-0 border-b p-4">
             <h2 className="text-lg font-bold">Standup Timeline</h2>

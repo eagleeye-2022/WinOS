@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useRef, useEffect, startTransition } from "react";
+import { Fragment, useActionState, useState, useRef, useEffect, startTransition } from "react";
 import { PlusCircle, X, Loader2, Zap, TrendingDown, Timer, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { saveDsr, type SaveDsrState } from "../actions/save-dsr";
@@ -23,6 +23,7 @@ import { useWhyfiTasks } from "@/features/whyfi/components/whyfi-due-date";
 import { WhyfiLearningAddRow } from "@/features/whyfi/components/whyfi-learning-add-row";
 import { projectTaskHref } from "@/lib/project-task-href";
 import { MemberTaskTimerBadge } from "@/features/dsm/manager/components/member-task-timer-badge";
+import { TaskDetailRow, TaskDetailToggle, toggleDetailOnRowClick } from "@/features/dsm/manager/components/task-detail-panel";
 import { TimerWidget } from "@/features/projects/components/timer-widget";
 import { ActiveTimerProvider } from "@/features/projects/context/active-timer-context";
 import { AdditionalWorkDash, AdditionalWorkDoneToggle } from "@/features/dsm/components/yesterday-additional-work";
@@ -215,8 +216,10 @@ function CheckSection({
  * - Learning items: plain text lines ("[WL-1-T3] …" when linked to a WhyFi card), saved as before
  *   (learningItemsJson); the tick means learned; timer on the card; "Add Learning Task" picks a card.
  * - Other logged tasks (own report only): the tick sets the task's own status, like yesterday's table.
+ * Shared by every report view (the form, the manager's member review, the report history cards) so
+ * they all show the same section with the same columns.
  */
-function PlannedTasksSection({
+export function PlannedTasksSection({
   tasks,
   onChange,
   learningItems,
@@ -224,21 +227,42 @@ function PlannedTasksSection({
   readOnly,
   memberId,
   dateStr = new Date().toISOString().slice(0, 10),
+  renderTaskDone,
+  renderLearningDone,
+  withDetails = false,
+  footer,
+  jumpSection,
+  className,
 }: {
   tasks: TaskItem[];
-  onChange: (t: TaskItem[]) => void;
+  onChange?: (t: TaskItem[]) => void;
   learningItems: CheckItem[];
-  onLearningChange: (items: CheckItem[]) => void;
+  onLearningChange?: (items: CheckItem[]) => void;
   readOnly?: boolean;
   /** Pass when rendering another user's DSR (manager review) — omit for the current user's own. */
   memberId?: string;
   dateStr?: string;
+  /** Replaces the Done cell of a DSM task row (e.g. the manager's saved toggle). */
+  renderTaskDone?: (task: TaskItem, index: number) => React.ReactNode;
+  /** Replaces the Done cell of a learning row. */
+  renderLearningDone?: (item: CheckItem) => React.ReactNode;
+  /** ▸ task details under linked DSM task rows (manager review). */
+  withDetails?: boolean;
+  /** Shown under the table (e.g. the manager's "Add Task"). */
+  footer?: React.ReactNode;
+  /** data-jump-section target for the section tabs. */
+  jumpSection?: string;
+  className?: string;
 }) {
+  const [openDetail, setOpenDetail] = usePageViewState<string | null>(
+    `PlannedTasksSection:${memberId ?? "me"}:${dateStr}:openDetail`,
+    null
+  );
   const linkKeys = projectLinkKeys(tasks.map((t) => t.text));
   const [projectLinks, setProjectLinks] = useState<Record<string, ProjectLinkSummary>>({});
   const [hasProjectsAccess, setHasProjectsAccess] = useState(true);
   const toggle = (i: number) => {
-    if (readOnly) return;
+    if (readOnly || !onChange) return;
     onChange(tasks.map((t, j) => (j === i ? { ...t, completed: !t.completed } : t)));
   };
 
@@ -282,16 +306,16 @@ function PlannedTasksSection({
   }, [cardIdsKey, dateStr, memberId]);
 
   const toggleLearning = (item: CheckItem) => {
-    if (readOnly) return;
+    if (readOnly || !onLearningChange) return;
     onLearningChange(learningItems.map((l) => (l === item ? { ...l, completed: !l.completed } : l)));
   };
   const removeLearning = (item: CheckItem) => {
-    if (readOnly) return;
+    if (readOnly || !onLearningChange) return;
     onLearningChange(learningItems.filter((l) => l !== item));
   };
   /** From the "New Learning Task" row: adds the line (linked to the picked card) and saves the card's due date. */
   const addLearning = async (text: string, task: WhyfiPickerTask | undefined, dueDate: string) => {
-    if (!text) return;
+    if (!text || !onLearningChange) return;
     onLearningChange([...learningItems, { text: task ? formatLearningLine(task.code, text) : text, completed: false }]);
     if (task && dueDate !== task.dueDate) {
       const res = await updateWhyfiTaskAction(task.id, { dueDate });
@@ -366,20 +390,42 @@ function PlannedTasksSection({
       const link = projectLinks[linkKeys[i]];
       const span = link ? formatEffortSpan(link.timeSummary.firstStart, link.timeSummary.lastStop) : "";
       const href = link?.projectTask ? projectTaskHref(link.projectTask.project?.id, link.projectTask.code) : null;
+      const detailId = withDetails && link?.projectTask ? link.projectTaskId || link.projectTask.id : null;
+      const rowKey = `dsm-${i}`;
+      const detailOpen = !!detailId && openDetail === rowKey;
+      const toggleDetail = () => setOpenDetail(detailOpen ? null : rowKey);
       return {
         start: effortStartMinutes(span),
         whyfi: false,
         node: (
-          <tr key={`dsm-${i}`} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
+          <Fragment key={rowKey}>
+          <tr
+            className={cn("border-b last:border-b-0 transition-colors hover:bg-muted/40", detailId && "cursor-pointer")}
+            onClick={detailId ? (e) => toggleDetailOnRowClick(e, toggleDetail) : undefined}
+          >
             <td className={td}>
-              <DoneTick done={task.completed} disabled={readOnly} onClick={() => toggle(i)} />
+              {renderTaskDone ? renderTaskDone(task, i) : <DoneTick done={task.completed} disabled={readOnly} onClick={() => toggle(i)} />}
             </td>
             {P && <td className={td}>{link?.projectTask?.project ? <ProjectPill name={link.projectTask.project.name} /> : dash}</td>}
-            {/* No ⓘ beside the ID — it's in the Action column. */}
-            {P && <td className={td}>{link?.projectTask ? <TaskIdChip code={link.projectTask.code} title={link.projectTask.title || task.text} /> : dash}</td>}
+            {/* No ⓘ beside the ID — it's in the Action column. ▸ details (manager review) before the ID. */}
+            {P && (
+              <td className={td}>
+                {link?.projectTask ? (
+                  <div className="flex items-center gap-0.5">
+                    {detailId && <TaskDetailToggle open={detailOpen} onToggle={toggleDetail} />}
+                    <TaskIdChip code={link.projectTask.code} title={link.projectTask.title || task.text} />
+                  </div>
+                ) : dash}
+              </td>
+            )}
             <td className={td}>
-              <span className={cn("text-sm", !task.completed && "text-muted-foreground")}>
+              <span className={cn("inline-flex items-center gap-1.5 text-sm", !task.completed && "text-muted-foreground")}>
                 <ExpandableTaskText text={task.text} maxLength={45} />
+                {task.addedAfterReview && (
+                  <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-primary" title="Added After Review">
+                    NT
+                  </span>
+                )}
               </span>
             </td>
             <td className={td}><PriorityBadge priority={task.priority} /></td>
@@ -387,7 +433,7 @@ function PlannedTasksSection({
             {P && <td className={td}><EffortSpanCell span={span || undefined} /></td>}
             {P && (
               <td className={td}>
-                {link?.projectTask && !memberId ? (
+                {link?.projectTask && !memberId && !readOnly ? (
                   // Own report: one time chip (today's logged time, or the live time while running) + Start/Stop.
                   <TimerWidget
                     instanceId={`report-task-${i}`}
@@ -402,7 +448,7 @@ function PlannedTasksSection({
                   <MemberTaskTimerBadge
                     taskId={link.projectTaskId || link.projectTask.id}
                     taskCode={link.projectTask.code}
-                    memberId={memberId || ""}
+                    memberId={memberId}
                     dateStr={dateStr}
                   />
                 ) : (
@@ -413,6 +459,8 @@ function PlannedTasksSection({
             {P && <td className={td}><TaskNotesCell notes={link?.timeSummary.notes} singleLine /></td>}
             {P && <td className={cn(td, "pr-2 text-center")}><div className="flex items-center justify-center">{infoLink(href, link?.projectTask?.code) ?? dash}</div></td>}
           </tr>
+          {detailOpen && detailId && <TaskDetailRow taskId={detailId} colSpan={colCount} />}
+          </Fragment>
         ),
       };
     }),
@@ -431,12 +479,16 @@ function PlannedTasksSection({
         node: (
           <tr key={`learning-${item.id ?? i}-${item.text}`} className="border-b last:border-b-0 transition-colors hover:bg-muted/40">
             <td className={td}>
-              <DoneTick
-                done={item.completed}
-                disabled={readOnly}
-                title={item.completed ? "Mark as not learned" : "Mark as learned"}
-                onClick={() => toggleLearning(item)}
-              />
+              {renderLearningDone ? (
+                renderLearningDone(item)
+              ) : (
+                <DoneTick
+                  done={item.completed}
+                  disabled={readOnly}
+                  title={item.completed ? "Mark as not learned" : "Mark as learned"}
+                  onClick={() => toggleLearning(item)}
+                />
+              )}
             </td>
             {P && <td className={td}><ProjectPill name={WHYFI_PROJECT_LABEL} whyfi /></td>}
             {P && <td className={td}>{code ? <TaskIdChip code={code} title={card?.title || text} /> : dash}</td>}
@@ -551,12 +603,16 @@ function PlannedTasksSection({
   // sort). WhyFi School rows go after all the others, in the same order among themselves.
   const ordered = rows.sort((a, b) => Number(a.whyfi) - Number(b.whyfi) || a.start - b.start).map((r) => r.node);
 
-  return (
-    // One shared active-timer poll for every row's timer (see TimerWidget).
-    <ActiveTimerProvider>
-    <div className="rounded-xl border bg-card p-5">
+  const section = (
+    <div
+      data-jump-section={jumpSection}
+      className={cn("rounded-xl border bg-card p-5", jumpSection && "scroll-mt-3", className)}
+    >
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">Today&apos;s Completed Planned Tasks with Learning</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <CheckCircle2 size={14} className="text-success" />
+          Today&apos;s Completed Planned Tasks with Learning
+        </h3>
         <span className="shrink-0 text-xs text-muted-foreground">{doneCount}/{totalCount} DONE</span>
       </div>
       {/* Same columns as "What Did You Do Yesterday?"; Project column pinned while scrolling sideways. */}
@@ -581,7 +637,9 @@ function PlannedTasksSection({
             {totalCount === 0 && (
               <tr>
                 <td colSpan={colCount} className="py-3 text-sm text-muted-foreground/60">
-                  No Planned Tasks from Today&apos;s DSM. Add Tasks in the Blockers Section or Submit Anyway.
+                  {readOnly
+                    ? "No Planned Tasks or Learning Recorded."
+                    : "No Planned Tasks from Today's DSM. Add Tasks in the Blockers Section or Submit Anyway."}
                 </td>
               </tr>
             )}
@@ -591,9 +649,14 @@ function PlannedTasksSection({
 
       {/* Pick a WhyFi School card to learn today — it joins the table with its own timer. */}
       {!readOnly && <ReportLearningAddRow dateStr={dateStr} onAdd={addLearning} />}
+      {footer}
     </div>
-    </ActiveTimerProvider>
   );
+
+  // Read-only views show logged-time badges, not Start/Stop, so they skip the active-timer poll.
+  if (readOnly) return section;
+  // One shared active-timer poll for every row's timer (see TimerWidget).
+  return <ActiveTimerProvider>{section}</ActiveTimerProvider>;
 }
 
 /** "Add Learning Task" with the WhyFi picker; loads the person's WhyFi cards only where it's shown. */
@@ -609,7 +672,7 @@ function ReportLearningAddRow({
 }
 
 /** Round Done tick, like "What Did You Do Yesterday?" (green check when done). */
-function DoneTick({
+export function DoneTick({
   done,
   disabled,
   busy = false,
