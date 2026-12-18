@@ -11,6 +11,8 @@ import {
   Building2,
   Wifi,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { PeriodNav } from "@/components/shared/period-nav";
 import {
@@ -26,6 +28,12 @@ import { formatShortDate, istDateKey } from "../utils";
 import { PersonAvatar } from "./person-avatar";
 import { UserName } from "@/components/shared/user-card";
 
+/** "YYYY-MM-DD" moved by `days` calendar days. */
+function shiftDateKey(key: string, days: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 interface TeamAttendanceViewProps {
   onViewEmployee?: (member: TeamMemberAttendance) => void;
 }
@@ -40,7 +48,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
   const [dateKey, setDateKey] = useState(() => istDateKey());
   const dateLabel = dateKey === istDateKey() ? `Today, ${formatShortDate(dateKey)}` : formatShortDate(dateKey);
   const [teamMembers, setTeamMembers] = useState<TeamMemberAttendance[]>([]);
-  const [counts, setCounts] = useState({ total: 0, workingNow: 0, completed: 0, onLeave: 0, absent: 0, dayOff: 0 });
+  const [counts, setCounts] = useState({ total: 0, workingNow: 0, completed: 0, onLeave: 0, absent: 0, notCheckedIn: 0, dayOff: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [isPending, startTransition] = useTransition();
 
@@ -94,8 +102,13 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
     Completed: "green",
     "On Leave": "amber",
     Absent: "red",
+    "Not Checked In": "gray",
     "Day Off": "gray",
   };
+  // Shown as "Present" (the data still calls a checked-in, checked-out day "Completed").
+  const statusLabel = (s: TeamMemberAttendance["status"]) => (s === "Completed" ? "Present" : s);
+  // The "Not Checked In" tile shows only when someone hasn't checked in yet today (or it's the active filter).
+  const showNotCheckedIn = counts.notCheckedIn > 0 || statusFilter === "Not Checked In";
 
   // Click a tile to filter the table to that status and jump to it (again, or Total Members, to clear).
   const pickStatus = (status: string) => () => {
@@ -113,9 +126,13 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
       active: statusFilter === "All",
     },
     { label: "Working Now", value: counts.workingNow, tone: "blue", icon: <Clock className="h-4 w-4" />, onClick: pickStatus("Working Now"), active: statusFilter === "Working Now" },
-    { label: "Completed", value: counts.completed, tone: "green", icon: <CheckCircle2 className="h-4 w-4" />, onClick: pickStatus("Completed"), active: statusFilter === "Completed" },
+    { label: "Present", value: counts.completed, tone: "green", icon: <CheckCircle2 className="h-4 w-4" />, onClick: pickStatus("Completed"), active: statusFilter === "Completed" },
     { label: "On Leave", value: counts.onLeave, tone: "amber", icon: <CalendarCheck className="h-4 w-4" />, onClick: pickStatus("On Leave"), active: statusFilter === "On Leave" },
     { label: "Absent", value: counts.absent, tone: "red", icon: <UserX className="h-4 w-4" />, onClick: pickStatus("Absent"), active: statusFilter === "Absent" },
+    // Today only: no check-in yet, day not over (not counted as absent).
+    ...(showNotCheckedIn
+      ? [{ label: "Not Checked In", value: counts.notCheckedIn, tone: "gray" as PulseTone, icon: <Clock className="h-4 w-4" />, onClick: pickStatus("Not Checked In"), active: statusFilter === "Not Checked In" }]
+      : []),
   ];
 
   const selectCls =
@@ -128,11 +145,33 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
         <div>
           <h1 className="text-lg font-semibold text-foreground">Team Attendance</h1>
         </div>
-        <PeriodNav modes={["day"]} value={dateKey} label={dateLabel} onChange={setDateKey} />
+        {/* ‹ date › — step a day back / forward (not past today); the date opens the picker. */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDateKey((k) => shiftDateKey(k, -1))}
+            title="Previous day"
+            aria-label="Previous day"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <PeriodNav modes={["day"]} value={dateKey} label={dateLabel} onChange={setDateKey} />
+          <button
+            type="button"
+            onClick={() => setDateKey((k) => shiftDateKey(k, 1))}
+            disabled={dateKey >= istDateKey()}
+            title="Next day"
+            aria-label="Next day"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Summary tiles — clickable filters */}
-      <PulseStatTiles items={stats} />
+      <PulseStatTiles items={stats} className={showNotCheckedIn ? "lg:grid-cols-6" : undefined} />
 
       {/* Table card with its filter bar (tiles scroll here; scroll-mt clears the sticky tabs) */}
       <div ref={tableRef} className="scroll-mt-24 overflow-hidden rounded-xl border border-border/60 bg-card">
@@ -141,9 +180,10 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
               <option value="All">All Status</option>
               <option value="Working Now">Working Now</option>
-              <option value="Completed">Completed</option>
+              <option value="Completed">Present</option>
               <option value="On Leave">On Leave</option>
               <option value="Absent">Absent</option>
+              <option value="Not Checked In">Not Checked In (today)</option>
               <option value="Day Off">Day Off (weekend / holiday)</option>
             </select>
             <select value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)} className={selectCls}>
@@ -181,8 +221,6 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
               <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-2.5">Team Member</th>
                 <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Check-in</th>
-                <th className="px-4 py-2.5">Check-out</th>
                 <th className="px-4 py-2.5">Effort Hours</th>
                 <th className="px-4 py-2.5">Work Mode</th>
                 <th className="px-4 py-2.5 text-right">Action</th>
@@ -191,21 +229,20 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
             <tbody className="divide-y divide-border/70 text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={5} className="py-12 text-center text-muted-foreground">
                     <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-blue-600 dark:text-blue-400" />
                     Loading team attendance...
                   </td>
                 </tr>
               ) : shownMembers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={5} className="py-12 text-center text-muted-foreground">
                     No team members found for this date.
                   </td>
                 </tr>
               ) : (
                 shownMembers.map((member) => {
                   const tone = STATUS_TONE[member.status];
-                  const live = member.status === "Working Now";
                   return (
                     <tr
                       key={member.id}
@@ -228,21 +265,11 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
                       {/* Status */}
                       <td className="px-4 py-3">
                         <StatusPill tone={tone}>
-                          {member.status === "On Leave" ? member.leaveType || "On Leave" : member.status}
+                          {member.status === "On Leave" ? member.leaveType || "On Leave" : statusLabel(member.status)}
                         </StatusPill>
                       </td>
 
-                      {/* Check-in / Check-out / Hours (already loaded with the row) */}
-                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">
-                        {member.checkInTime || <span className="text-muted-foreground">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">
-                        {live ? (
-                          <span className="text-blue-600 dark:text-blue-400">Now</span>
-                        ) : (
-                          member.checkOutTime || <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
+                      {/* Effort hours (check-in / check-out times hidden by request) */}
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums" title={member.workedHoursSubtext}>
                         {member.workedHours ? (
                           <span className="font-semibold text-foreground">{member.workedHours}</span>

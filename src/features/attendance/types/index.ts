@@ -122,7 +122,8 @@ export interface TeamMemberAttendance {
   designation: string;
   department: string;
   email?: string;
-  status: "Working Now" | "Completed" | "On Leave" | "Absent" | "Day Off";
+  /** "Not Checked In": today, no check-in yet — the day isn't over, so not absent (yet). */
+  status: "Working Now" | "Completed" | "On Leave" | "Absent" | "Not Checked In" | "Day Off";
   leaveType?: string; // "Casual Leave", "Sick Leave"
   checkInTime?: string;
   checkInSource?: AttendanceSource;
