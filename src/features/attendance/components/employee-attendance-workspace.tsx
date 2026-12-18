@@ -48,7 +48,8 @@ export function EmployeeAttendanceWorkspace({ userId, embedded = false }: { user
         embedded
           ? null
           : [
-              { label: name, onClick: () => setRegularizing(false) },
+              // Only a step back while "Regularize on Behalf" is open; else Back goes to Team Attendance.
+              regularizing ? { label: name, onClick: () => setRegularizing(false) } : { label: name },
               ...(regularizing ? [{ label: "Regularize on Behalf" }] : [{ label: "Attendance Log" }]),
             ],
       [name, regularizing, embedded]
