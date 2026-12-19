@@ -67,7 +67,8 @@ const PLACEHOLDER: Partial<Record<ProfileField, string>> = {
 };
 
 const MB = 1024 * 1024;
-const ADD_MEMBER_CRUMBS: PulseCrumb[] = [{ label: "Add Member" }];
+// The route already ends "Pulse › Users › Add Member"; registering (even with no extra step) shows the bar + Back.
+const ADD_MEMBER_CRUMBS: PulseCrumb[] = [];
 const ALL_FIELDS = Object.keys(PROFILE_FIELDS) as ProfileField[];
 
 export type MemberFormValues = Record<ProfileField, string>;

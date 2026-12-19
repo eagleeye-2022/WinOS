@@ -318,6 +318,9 @@ export async function getTeamAttendanceData(
     else if (approvedLeave) status = "On Leave";
     // Weekends and holidays aren't absences (anyone who worked one is counted above).
     else if (!day.resolved.isWorkingDay) status = "Day Off";
+    // Today without a check-in yet: the day isn't over, so they aren't absent (the engine counts
+    // 0 absent days for it). A manager's absent mark (absent > 0) still shows as Absent.
+    else if (key === istDateKey() && day.resolved.absent === 0) status = "Not Checked In";
 
     const minutes = effortMinutes.get(u.id) ?? 0;
 
@@ -366,6 +369,7 @@ export async function getTeamAttendanceData(
     completed: teamMembers.filter((m) => m.status === "Completed").length,
     onLeave: teamMembers.filter((m) => m.status === "On Leave").length,
     absent: teamMembers.filter((m) => m.status === "Absent").length,
+    notCheckedIn: teamMembers.filter((m) => m.status === "Not Checked In").length,
     dayOff: teamMembers.filter((m) => m.status === "Day Off").length,
   };
 

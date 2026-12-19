@@ -4,7 +4,7 @@ import { useActionState, useState, useRef, useTransition, useEffect, startTransi
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, ChevronDown,
+  ArrowLeft, ChevronDown,
   CheckCircle2, CheckCheck, AlertCircle, Calendar, Handshake,
   Pencil, Trash2, X, Check, Plus,
   PenIcon, GraduationCap, Loader2, Info, Archive, ArrowUpRight, Repeat,
@@ -39,7 +39,8 @@ import { deleteSupport, type DeleteSupportState } from "@/features/support-neede
 import { addSupport, type AddSupportState } from "@/features/support-needed/actions/add-support";
 import { parkNewTask, updateParkedTask, removeParkedTask, moveParkedTaskToToday } from "@/features/dsm/actions/parking-lot";
 import { nextFreePriority } from "@/features/dsm/next-priority";
-import { reviewStatus, relativeDayLabel, previousDsmDayLabel, previousDsmHeading, formatShortDate, formatFullDate, formatFullDateTime, getWeekRange, formatWeekRange, toIsoDateStr, toUtcDate, countTasksWithoutProject, isNotAlignedTaskLink, formatEffortMinutes, formatEffortSpan, subtaskOptionLabel, openTaskOptions, effortStartMinutes } from "@/features/dsm/utils";
+import { DayPickerChip } from "@/components/shared/day-picker-chip";
+import { reviewStatus, relativeDayLabel, previousDsmDayLabel, previousDsmHeading, formatShortDate, formatFullDate, formatFullDateTime, getWeekRange, toIsoDateStr, toUtcDate, countTasksWithoutProject, isNotAlignedTaskLink, formatEffortMinutes, formatEffortSpan, subtaskOptionLabel, openTaskOptions, effortStartMinutes } from "@/features/dsm/utils";
 import type { MemberReview, MemberReviewEntry } from "../queries";
 import type { TeamMember, ParkedTask, RecurringTaskItem } from "@/features/dsm/queries";
 import { RecurringTasksManager } from "@/features/dsm/components/recurring-tasks-manager";
@@ -4085,8 +4086,8 @@ type Props = {
 export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selectedDateStr, currentUserId, parkedTasks = [], userRecurringTasks = [] }: Props) {
   const router = useRouter();
   const { user, entries } = review;
-  // Hidden date input behind the week label — its calendar jumps to a date.
-  const datePickerRef = useRef<HTMLInputElement>(null);
+  // Latest day the date chip allows (and the one it shows when no date is picked).
+  const todayDateStr = toIsoDateStr(toUtcDate());
 
   const [cascadingProjects, setCascadingProjects] = useState<CascadingProjectOption[]>([]);
 
@@ -4106,9 +4107,7 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
     };
   }, [router]);
 
-  const { start, end } = getWeekRange(weekOffset);
-  const weekLabel = formatWeekRange(start, end);
-  const canGoForward = weekOffset < 0;
+  const { start } = getWeekRange(weekOffset);
 
   const displayedEntries = entries.filter((e) => new Date(e.date).getTime() >= start.getTime());
   const todayEntry = displayedEntries.find((e) => relativeDayLabel(e.date) === "Today");
@@ -4164,61 +4163,17 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
               targetUserId={user.id}
             /> */}
 
-          {/* Week navigation + date picker in one chip: ‹ week › ; clicking the week opens a calendar
-              to jump to a date (its week, with that day's DSM open). */}
-          <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
-            <Link
-              href={`/dsm/member/${user.id}?w=${weekOffset - 1}${selectedDateStr ? `&date=${selectedDateStr}` : ""}`}
-              className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent"
-            >
-              <ChevronLeft size={16} />
-            </Link>
-            <span className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  const input = datePickerRef.current;
-                  if (!input) return;
-                  try {
-                    input.showPicker();
-                  } catch {
-                    input.focus();
-                  }
-                }}
-                title="Pick a date to view"
-                className="flex min-w-16 items-center justify-center gap-1.5 rounded-full px-2 py-0.5 text-sm font-medium transition-colors hover:bg-accent"
-              >
-                <Calendar size={14} className="text-muted-foreground" />
-                {weekLabel}
-              </button>
-              {/* Invisible date input under the label — only its calendar popup is used. */}
-              <input
-                ref={datePickerRef}
-                type="date"
-                tabIndex={-1}
-                aria-hidden="true"
-                value={selectedDateStr ?? ""}
-                max={toIsoDateStr(toUtcDate())}
-                onChange={(e) => {
-                  const picked = e.target.value;
-                  if (!picked) return;
-                  const mondayOf = (d: Date) => getWeekRange(0, d).start.getTime();
-                  const offset = Math.round((mondayOf(new Date(`${picked}T00:00:00`)) - mondayOf(new Date())) / (7 * 86_400_000));
-                  router.push(`/dsm/member/${user.id}?w=${offset}&date=${picked}`);
-                }}
-                className="pointer-events-none absolute bottom-0 left-1/2 h-0 w-0 opacity-0 [color-scheme:light] dark:[color-scheme:dark]"
-              />
-            </span>
-            <Link
-              href={canGoForward ? `/dsm/member/${user.id}?w=${weekOffset + 1}${selectedDateStr ? `&date=${selectedDateStr}` : ""}` : `/dsm/member/${user.id}`}
-              className={cn(
-                "rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent",
-                !canGoForward && "pointer-events-none opacity-30"
-              )}
-            >
-              <ChevronRight size={16} />
-            </Link>
-          </div>
+          {/* Day picker — same chip as the member Report page: ‹ date ›. Opens that day's week with
+              its DSM expanded (`?w=` week offset + `?date=`). */}
+          <DayPickerChip
+            selected={selectedDateStr ?? todayDateStr}
+            today={todayDateStr}
+            onPick={(picked) => {
+              const mondayOf = (d: Date) => getWeekRange(0, d).start.getTime();
+              const offset = Math.round((mondayOf(new Date(`${picked}T00:00:00`)) - mondayOf(new Date())) / (7 * 86_400_000));
+              router.push(`/dsm/member/${user.id}?w=${offset}&date=${picked}`);
+            }}
+          />
           </div>
         </div>
 

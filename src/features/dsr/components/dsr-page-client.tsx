@@ -10,7 +10,8 @@ import { DsrHistory } from "./dsr-history";
 import { DsrHistoryCard } from "./dsr-history-card";
 import { WorkspaceNotesPanel } from "@/features/dsm/components/workspace-notes-panel";
 import type { SharedNoteData, CascadingProjectOption, ParkedTask, CoreDailyTask } from "@/features/dsm/queries";
-import { DailyRoutinesCard } from "@/features/dsm/components/daily-routines-card";
+import { CoreDailyTasksPanel } from "@/features/dsm/components/core-daily-tasks-panel";
+import { ActiveTimerProvider } from "@/features/projects/context/active-timer-context";
 import { formatDayHeader, formatFullDate, formatShortDate, isoToUtcDate } from "@/features/dsm/utils";
 import { fetchUserProjectsWithTasksAction } from "@/features/dsm/actions/get-user-project-tasks";
 import { ParkingLotSection } from "@/features/dsm/manager/components/member-review-detail";
@@ -35,8 +36,8 @@ type Props = {
   /** Unmet submit rules (DSM, half-day hours, learning time) — see getReportSubmitBlockers. */
   submitBlockers?: string[];
   memberName?: string | null;
-  /** The person's own DSMA / DSMB / DSM — only when the report being filled is today's (their rule applies to it). */
-  routineTasks?: CoreDailyTask[];
+  /** The person's Daily Core Tasks (DSMB / DSM / DSMA, Short Tasks, Internal Meetings…) — same panel as the DSM page. */
+  coreDailyTasks?: CoreDailyTask[];
   /** Today in IST ("YYYY-MM-DD") — shows the Today / Yesterday / date buttons (own report pages). */
   istTodayStr?: string;
 };
@@ -108,7 +109,7 @@ export function DsrPageClient({
   timeSummary,
   submitBlockers = [],
   memberName,
-  routineTasks = [],
+  coreDailyTasks = [],
   istTodayStr,
 }: Props) {
   const [cascadingProjects, setCascadingProjects] = useState<CascadingProjectOption[]>([]);
@@ -339,8 +340,16 @@ export function DsrPageClient({
             <InsightsPanel
               insights={insights}
               entry={entry ?? (weeklyEntries[0] ?? null)}
-              // Their DSMA / DSMB / DSM, to tick off before the first submit — above the insights.
-              top={editable && canSubmit && routineTasks.length > 0 ? <DailyRoutinesCard tasks={routineTasks} /> : undefined}
+              // Daily Core Tasks (DSMB / DSM / DSMA, Short Tasks, Internal Meetings…) as on the DSM page,
+              // above the insights. Ticking a routine's last step refreshes the submit blockers.
+              top={
+                coreDailyTasks.length > 0 ? (
+                  // One shared active-timer poll for the panel's timers (the DSM pages get it from their layout).
+                  <ActiveTimerProvider>
+                    <CoreDailyTasksPanel tasks={coreDailyTasks} refreshWhenAllTicked />
+                  </ActiveTimerProvider>
+                ) : undefined
+              }
             />
           ) : (
             <WorkspaceNotesPanel

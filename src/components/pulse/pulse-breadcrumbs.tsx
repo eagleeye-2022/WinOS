@@ -7,7 +7,10 @@
 //   1. the route (pathname), mapped below — e.g. /pulse/team/leaves/requests → Pulse › Team Leave
 //   2. extra steps a page adds for state that isn't in the URL path (its tab, an open request,
 //      a selected team member…) via `usePulseCrumbs([...])`.
-// Back goes to the step before the current one, so it always lands one level up the trail.
+// Back goes to the nearest earlier step that actually leads somewhere (a step whose href is this
+// page, or that has nothing to do, is skipped), so it always lands one level up the trail. Pages
+// give a step `onClick` only when it changes something (e.g. closes an open sub-view), and can pass
+// their own Back action for state kept in the URL query (see usePulseCrumbs).
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -24,26 +27,28 @@ export interface PulseCrumb {
   onClick?: () => void;
 }
 
-type Registration = { token: object; crumbs: PulseCrumb[] } | null;
+type Registration = { token: object; crumbs: PulseCrumb[]; back?: () => void } | null;
 
 const PulseCrumbsContext = createContext<{
-  register: (token: object, crumbs: PulseCrumb[]) => void;
+  register: (token: object, crumbs: PulseCrumb[], back?: () => void) => void;
   unregister: (token: object) => void;
 } | null>(null);
 
 /**
  * Adds page-level steps (tab, sub-view…) after the route's own steps. Called on every render of
  * the page, so the trail always shows the latest labels and click handlers.
+ * `back`: what Back does, when the trail can't tell (e.g. a section kept in `?section=` on the same
+ * path as the route's step). Omit it to go one step up the trail.
  */
-export function usePulseCrumbs(crumbs: PulseCrumb[] | null) {
+export function usePulseCrumbs(crumbs: PulseCrumb[] | null, back?: () => void) {
   const ctx = useContext(PulseCrumbsContext);
   useEffect(() => {
     // null: a workspace embedded in another page (e.g. a profile tab) leaves the trail to its host.
     if (!ctx || !crumbs) return;
     const token = {};
-    ctx.register(token, crumbs);
+    ctx.register(token, crumbs, back);
     return () => ctx.unregister(token);
-  }, [ctx, crumbs]);
+  }, [ctx, crumbs, back]);
 }
 
 // ── Route → steps ────────────────────────────────────────────────────────────
@@ -95,7 +100,10 @@ function routeCrumbs(pathname: string): PulseCrumb[] {
 /** Wraps a Pulse page: renders the trail bar on top and the page below it. */
 export function PulseNavShell({ children }: { children: ReactNode }) {
   const [entry, setEntry] = useState<Registration>(null);
-  const register = useCallback((token: object, crumbs: PulseCrumb[]) => setEntry({ token, crumbs }), []);
+  const register = useCallback(
+    (token: object, crumbs: PulseCrumb[], back?: () => void) => setEntry({ token, crumbs, back }),
+    []
+  );
   // A page unmounting only clears its own steps, never a newer registration's.
   const unregister = useCallback((token: object) => setEntry((prev) => (prev?.token === token ? null : prev)), []);
   const ctx = useMemo(() => ({ register, unregister }), [register, unregister]);
@@ -117,7 +125,10 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
 
   const base = routeCrumbs(pathname);
   const trail = [...base, ...(extra?.crumbs ?? [])];
-  const parent = trail.length > 1 ? trail[trail.length - 2] : null;
+
+  /** A step that leads somewhere: it runs something, or links to another page than this one. */
+  const leadsSomewhere = (crumb: PulseCrumb | undefined) =>
+    Boolean(crumb && (crumb.onClick || (crumb.href && crumb.href !== pathname)));
 
   const activate = (index: number) => {
     const crumb = trail[index];
@@ -126,8 +137,21 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
     else if (crumb.href) router.push(crumb.href);
   };
 
-  // Back goes one step up the trail; only Pulse Home (whose parent is itself) has nowhere to go.
-  const canGoBack = Boolean(parent && (parent.onClick || (parent.href && parent.href !== pathname)));
+  // Back: the page's own action if it gave one, else the nearest earlier step that leads somewhere
+  // (skipping steps for this same page). Only Pulse Home has nowhere to go.
+  let backIndex = -1;
+  for (let i = trail.length - 2; i >= 0; i--) {
+    if (leadsSomewhere(trail[i])) {
+      backIndex = i;
+      break;
+    }
+  }
+  const parent = backIndex >= 0 ? trail[backIndex] : null;
+  const canGoBack = Boolean(extra?.back) || backIndex >= 0;
+  const goBack = () => {
+    if (extra?.back) extra.back();
+    else if (backIndex >= 0) activate(backIndex);
+  };
 
   // /pulse/profile/<id> (not /pulse/profile/new) — another member's profile.
   const profileMatch = /^\/pulse\/profile\/([^/]+)\/?$/.exec(pathname);
@@ -142,9 +166,9 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
     >
       <button
         type="button"
-        onClick={() => activate(trail.length - 2)}
+        onClick={goBack}
         disabled={!canGoBack}
-        title={parent ? `Back to ${parent.label}` : "Back"}
+        title={!extra?.back && parent ? `Back to ${parent.label}` : "Back"}
         className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/80 px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -156,7 +180,8 @@ function PulseBreadcrumbBar({ extra }: { extra: Registration }) {
       <ol className="flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap text-xs">
         {trail.map((crumb, i) => {
           const isLast = i === trail.length - 1;
-          const clickable = !isLast && Boolean(crumb.onClick || crumb.href);
+          // A step for this same page (or with nothing to do) is plain text, not a dead link.
+          const clickable = !isLast && leadsSomewhere(crumb);
           return (
             <li key={`${i}-${crumb.label}`} className="flex items-center gap-1">
               {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}

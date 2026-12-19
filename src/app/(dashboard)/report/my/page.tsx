@@ -9,7 +9,7 @@ import {
   getReportTimeSummary,
 } from "@/features/dsr/queries";
 import { getOpenReportDateStr, getReportConfig } from "@/features/dsr/reporting";
-import { getSharedWorkspaceNotes, getParkedTasks, getMyRoutineTasks } from "@/features/dsm/queries";
+import { getSharedWorkspaceNotes, getParkedTasks, getCoreDailyTasks } from "@/features/dsm/queries";
 import { istDateKey } from "@/features/attendance/utils";
 import { DsrPageClient } from "@/features/dsr/components/dsr-page-client";
 import { getReportSubmitBlockers } from "@/features/dsr/submit-requirements";
@@ -40,15 +40,14 @@ export default async function MyReportPage({ searchParams }: Props) {
     getOpenReportDateStr(new Date(), reportConfig.cutoff, reportConfig.cutoffDayOffset)
   );
 
-  // Their DSMA / DSMB / DSM gate today's report only (set up / reset first, before the blockers are read).
-  const isTodaysReport = todayDateStr === istDateKey();
-  const [entry, prefill, weeklyEntries, sharedItems, parkedTasks, routineTasks] = await Promise.all([
+  // Daily Core Tasks for the side panel (DSMB / DSM / DSMA are set up / reset here, before the blockers are read).
+  const [entry, prefill, weeklyEntries, sharedItems, parkedTasks, coreDailyTasks] = await Promise.all([
     getCurrentDsrEntry(todayDateStr),
     getDsrStandupPrefill(todayDateStr),
     getWeeklyDsrHistory(weekOffset),
     getSharedWorkspaceNotes(),
     getParkedTasks(),
-    isTodaysReport ? getMyRoutineTasks() : Promise.resolve([]),
+    getCoreDailyTasks(),
   ]);
 
   const [insights, timeSummary, submitBlockers] = await Promise.all([
@@ -76,7 +75,7 @@ export default async function MyReportPage({ searchParams }: Props) {
       timeSummary={timeSummary}
       submitBlockers={submitBlockers}
       memberName={session.user.name}
-      routineTasks={routineTasks}
+      coreDailyTasks={coreDailyTasks}
       istTodayStr={istDateKey()}
     />
   );

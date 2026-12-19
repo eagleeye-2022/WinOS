@@ -415,6 +415,20 @@ export async function getMemberDsrReview(
         select: { status: true },
       });
     }
+  } else if (!todayEntry) {
+    // No day picked and nothing for today yet → open the member's most recent report.
+    const latest = await d.dsrEntry.findFirst({
+      where: { userId: memberId, date: { lt: today }, status: { not: "DRAFT" } },
+      include: dsrInclude,
+      orderBy: { date: "desc" },
+    });
+    if (latest) {
+      focusedEntry = latest;
+      focusedDsmStandup = await d.standupEntry.findUnique({
+        where: { userId_date: { userId: memberId, date: latest.date } },
+        select: { status: true },
+      });
+    }
   }
 
   const weekEntries = await d.dsrEntry.findMany({

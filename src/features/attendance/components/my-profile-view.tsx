@@ -570,14 +570,19 @@ export function ProfileView(props: ProfileViewProps) {
 
   const displayName = profile ? profile.name || profile.email : "Team Member";
   // Trail after the route's own steps: "Pulse › My Profile › Attendance" or "Pulse › Name › Leave".
+  // A section / Edit lives in the query (?section=, ?edit=1) on the profile's own path, so the
+  // trail can't tell Back where to go: back to the profile itself (no query).
+  const inSubView = editing || section !== "profile";
+  const backToProfile = useMemo(() => (inSubView ? () => router.push(pathname) : undefined), [inSubView, router, pathname]);
   usePulseCrumbs(
     useMemo<PulseCrumb[]>(
       () => [
-        ...(isSelf ? [] : [{ label: displayName, href: pathname }]),
+        ...(isSelf ? [] : [inSubView ? { label: displayName, onClick: () => router.push(pathname) } : { label: displayName }]),
         ...(editing ? [{ label: "Edit Profile" }] : section === "profile" ? [] : [{ label: SECTION_LABEL[section] }]),
       ],
-      [isSelf, displayName, pathname, section, editing]
-    )
+      [isSelf, displayName, pathname, section, editing, inSubView, router]
+    ),
+    backToProfile
   );
 
   if (isLoading) {

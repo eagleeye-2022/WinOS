@@ -87,7 +87,10 @@ export function EmployeeLeaveWorkspace({ userId, embedded = false }: { userId: s
         embedded
           ? null
           : [
-              { label: name, onClick: () => { setApplyFor(null); setTab("summary"); } },
+              // A step back only from another tab or "Apply Leave"; on the summary Back goes up to the member list.
+              applyFor || tab !== "summary"
+                ? { label: name, onClick: () => { setApplyFor(null); setTab("summary"); } }
+                : { label: name },
               { label: applyFor ? "Apply Leave" : TAB_LABEL[tab] },
             ],
       [name, tab, applyFor, setTab, embedded]
