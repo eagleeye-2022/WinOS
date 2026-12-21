@@ -36,6 +36,8 @@ export const ROUTES = {
   pulseLeaveRequests: "/pulse/my/leaves/requests",
   pulseLeaveCompensatory: "/pulse/my/leaves/compensatory",
   pulseLeaveHolidays: "/pulse/my/leaves/holidays",
+  /** Work From Home notices (informational; src/features/wfh). */
+  pulseLeaveWfh: "/pulse/my/leaves/wfh",
   pulseLeaveApply: "/pulse/my/leaves/apply",
   pulseCompensatoryApply: "/pulse/my/leaves/compensatory/apply",
   pulseLeaveRequest: (id: string) => `/pulse/my/leaves/requests/${id}` as const,
@@ -47,6 +49,7 @@ export const ROUTES = {
   pulseTeamLeaveEmployees: "/pulse/team/leaves/employee",
   pulseTeamLeaveCompensatory: "/pulse/team/leaves/compensatory",
   pulseTeamLeaveCalendar: "/pulse/team/leaves/calendar",
+  pulseTeamLeaveWfh: "/pulse/team/leaves/wfh",
   pulseTeamLeaveHolidays: "/pulse/team/leaves/holidays",
   pulseTeamLeavePolicy: "/pulse/team/leaves/policy",
   pulseTeamLeavePolicyNew: "/pulse/team/leaves/policy/new",

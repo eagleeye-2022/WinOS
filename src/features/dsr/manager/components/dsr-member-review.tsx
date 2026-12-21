@@ -804,8 +804,6 @@ const REPORT_SECTION_TABS: SectionJumpTab[] = [
   { label: "Outcome", targets: ["outcome"], icon: Star },
   { label: "Tasks", targets: ["tasks"], icon: CheckCircle2 },
   { label: "Parking", targets: ["parking"], icon: Archive },
-  // Learning rows sit in the tasks section ("Today's Completed Planned Tasks with Learning").
-  { label: "Learning", targets: ["tasks"], icon: Star },
   { label: "Blockers", targets: ["dependencies", "blockers-support"], icon: AlertCircle },
   { label: "Meetings", targets: ["meetings", "blockers-support"], icon: SupportNeededIcon },
 ];
@@ -895,7 +893,7 @@ export function DsrMemberReview({ review, selectedDateStr, todayStr, parkedTasks
         </div>
 
         {/* Section tabs (full width) — sticky right under the back button */}
-        <div className="sticky top-14 z-20 -mx-6 bg-background px-6 pb-4 pt-4">
+        <div className="sticky top-14 z-20 -mx-6 bg-background/70 px-6 pb-4 pt-4 backdrop-blur-xl">
           <SectionJumpTabs
             tabs={REPORT_SECTION_TABS}
             scrollRootRef={scrollRef}

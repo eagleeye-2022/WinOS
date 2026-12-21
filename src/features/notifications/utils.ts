@@ -60,6 +60,7 @@ export function notificationHref(target: NotificationTarget, resolvedKey?: strin
   }
 
   // DSM_REMINDER and anything else: tell the kinds apart by title.
+  if (t.includes("work from home")) return forApprover ? ROUTES.pulseTeamLeaveWfh : ROUTES.pulseLeaveWfh;
   if (t.includes("comp-off")) {
     if (!id) return forApprover ? ROUTES.pulseTeamLeaveCompensatory : ROUTES.pulseLeaveCompensatory;
     return forApprover ? ROUTES.pulseTeamCompensatoryRequest(id) : ROUTES.pulseCompensatoryRequest(id);

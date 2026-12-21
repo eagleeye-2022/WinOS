@@ -31,6 +31,9 @@ describe("notificationHref", () => {
     expect(notificationHref(n("DSM_REMINDER", "Regularization to review", "g1"))).toBe("/pulse/team/attendance/regularization");
     expect(notificationHref(n("DSM_REMINDER", "Attendance regularized", "g1"))).toBe("/pulse/my/attendance/regularization");
     expect(notificationHref(n("DSM_REMINDER", "Attendance times edited"))).toBe("/pulse/my/attendance");
+    expect(notificationHref(n("DSM_REMINDER", "Work from home request to review", "w1"))).toBe("/pulse/team/leaves/wfh");
+    expect(notificationHref(n("DSM_REMINDER", "Work from home request seen", "w1"))).toBe("/pulse/my/leaves/wfh");
+    expect(notificationEntity(n("DSM_REMINDER", "Work from home request to review", "w1"))).toBeNull();
   });
 
   it("opens projects and WhyFi lists", () => {

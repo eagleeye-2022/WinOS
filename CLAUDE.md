@@ -224,6 +224,15 @@ Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `co
 root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
 for Payroll.
 
+**Work From Home notices** (`src/features/wfh/`; pure rules `wfh.ts`, tests `wfh.test.ts`): **informational only** —
+a person tells their manager in advance; nothing reads it except its own tabs (not attendance, leave balances,
+payroll, sandwich, DSM or Report). Tabs: Pulse → My Leaves → Work From Home (`/pulse/my/leaves/wfh`, apply for today or
+later, ≤31 days, cancel until the last day) and Team Leave → Work From Home (`/pulse/team/leaves/wfh`, "leave.view"
+scope; "Mark as seen" + optional note per "leave.approve"). Applying notifies the reporting manager(s) through the leave
+`notify()` (title "Work from home request to review", so the fixed approver email recipients / CC apply); marking seen
+notifies the person. Own table `WfhRequest` (migration `20261221000000_wfh_request`); until it's applied the tabs show a
+"not set up" notice (P2021 caught).
+
 **Late check-in** (`src/features/attendance/utils.ts` → `applyLatePolicy`, tests `attendance-late-policy.test.ts`):
 the team works **flexible hours, so nothing is ever deducted** — no half day, no LOP ("Late Arrival Penalty" in Team
 Leave & Payroll stays 0). A first check-in after 10:05 AM IST (`LATE_CHECKIN_CUTOFF`, hardcoded) on a working day

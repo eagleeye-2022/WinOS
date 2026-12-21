@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, LogIn, LogOut, X } from "lucide-react";
 import {
@@ -282,7 +283,9 @@ export function CheckInChip({
 
       {gate.dialog}
 
-      {reminderOpen && (
+      {/* Portalled to <body>: the top bar's backdrop blur would otherwise trap this `fixed` overlay
+          inside the bar instead of centring it on the screen. */}
+      {reminderOpen && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -328,7 +331,8 @@ export function CheckInChip({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

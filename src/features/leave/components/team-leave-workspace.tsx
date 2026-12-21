@@ -36,6 +36,7 @@ import { HolidaysView } from "./holidays-view";
 import { TeamMemberLeaveList } from "./team-member-leave-list";
 import { ApproveNoteDialog } from "./approve-note-dialog";
 import { TeamCalendarView } from "./team-calendar-view";
+import { TeamWfhPanel } from "@/features/wfh/components/team-wfh-panel";
 import { LeavePolicyView } from "./leave-policy-view";
 import { CreateLeaveTypeWizard } from "./create-leave-type-wizard";
 import { cn } from "@/lib/utils";
@@ -73,6 +74,7 @@ type TeamLeaveListTab =
   | "employee-leave"
   | "compensatory-requests"
   | "team-calendar"
+  | "wfh"
   | "holidays"
   | "leave-policy";
 
@@ -82,6 +84,7 @@ const TEAM_LEAVE_TAB_PATHS: Readonly<Record<TeamLeaveListTab, string>> = {
   "employee-leave": ROUTES.pulseTeamLeaveEmployees,
   "compensatory-requests": ROUTES.pulseTeamLeaveCompensatory,
   "team-calendar": ROUTES.pulseTeamLeaveCalendar,
+  wfh: ROUTES.pulseTeamLeaveWfh,
   holidays: ROUTES.pulseTeamLeaveHolidays,
   "leave-policy": ROUTES.pulseTeamLeavePolicy,
 };
@@ -156,6 +159,7 @@ export function TeamLeaveWorkspace({
     | "employee-leave"
     | "compensatory-requests"
     | "team-calendar"
+    | "wfh"
     | "holidays"
     | "leave-policy"
     | "create-leave-type";
@@ -192,6 +196,7 @@ export function TeamLeaveWorkspace({
     "employee-leave": "Team Member Leave",
     "compensatory-requests": "Compensatory Requests",
     "team-calendar": "Team Calendar",
+    wfh: "Work From Home",
     holidays: "Holidays",
     "leave-policy": "Leave Policy",
   };
@@ -275,6 +280,7 @@ export function TeamLeaveWorkspace({
       "employee-leave": "Team Member Leave",
       "compensatory-requests": "Team Compensatory Requests",
       "team-calendar": "Team Calendar",
+      wfh: "Team Work From Home",
       holidays: "Holidays",
       "leave-policy": "Leave Policy",
       "create-leave-type": "Create Leave Type",
@@ -466,6 +472,7 @@ export function TeamLeaveWorkspace({
                 { label: "Team Member Leave", active: activeTab === "employee-leave", onClick: () => switchTab("employee-leave") },
                 { label: "Compensatory Requests", active: activeTab === "compensatory-requests", onClick: () => switchTab("compensatory-requests"), count: compMetrics.pending },
                 { label: "Team Calendar", active: activeTab === "team-calendar", onClick: () => switchTab("team-calendar") },
+                { label: "Work From Home", active: activeTab === "wfh", onClick: () => switchTab("wfh") },
               ]
             : []),
           { label: "Holidays", active: activeTab === "holidays", onClick: () => switchTab("holidays") },
@@ -943,6 +950,9 @@ export function TeamLeaveWorkspace({
 
       {/* 4. TEAM CALENDAR TAB (IMAGE 2) */}
       {activeTab === "team-calendar" && <TeamCalendarView />}
+
+      {/* WORK FROM HOME (informational notices; src/features/wfh) */}
+      {activeTab === "wfh" && canViewTeam && <TeamWfhPanel />}
 
       {/* 5. HOLIDAYS TAB */}
       {activeTab === "holidays" && <HolidaysView canManage={canManageHolidays} />}

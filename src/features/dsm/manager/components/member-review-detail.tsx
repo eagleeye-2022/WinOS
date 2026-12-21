@@ -4178,7 +4178,7 @@ export function MemberReviewDetail({ review, weekOffset, teamMembers = [], selec
         </div>
 
         {/* Section tabs (full width) — sticky right under the back button */}
-        <div className="sticky top-14 z-20 -mx-6 bg-background px-6 pb-4 pt-4">
+        <div className="sticky top-14 z-20 -mx-6 bg-background/70 px-6 pb-4 pt-4 backdrop-blur-xl">
           <SectionJumpTabs
             tabs={DSM_SECTION_TABS}
             scrollRootRef={scrollRef}

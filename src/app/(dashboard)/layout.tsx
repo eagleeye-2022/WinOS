@@ -31,6 +31,10 @@ import { dateFromKey, istDateKey } from "@/features/attendance/utils";
 import { canAccessPulseAdmin, loadPulseViewer, pulseReaches } from "@/features/pulse-permissions/server";
 import { db } from "@/lib/db";
 import { MobileNavDrawer, MobileNavProvider, MobileNavToggle } from "@/components/shared/mobile-nav";
+import { UnderHeaderOffset } from "@/components/shared/under-header-offset";
+
+/** Space the floating top bar takes: top-0 + h-14 (56) + 8 gap. Keep in step with `pt-[64px]` below. */
+const HEADER_OFFSET_PX = 64;
 
 // ── WinOS brand mark ─────────────────────────────────────────────────────────
 
@@ -145,7 +149,9 @@ export default async function DashboardLayout({
     <UserCardProvider users={cardUsers} viewerId={userId} viewerIsManager={canOpenProfiles}>
     <MobileNavProvider>
     {/* 100dvh, not 100vh: on phones the browser's address bar would otherwise hide the bottom. */}
-    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden">
+    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden">
+      {/* Moves the top-bar offset into each page's scroller so content scrolls under the glass bar. */}
+      <UnderHeaderOffset offset={HEADER_OFFSET_PX} />
       <SessionGuard />
       {/* Per-module "where you left off": last URL + scroll, restored on module re-entry. */}
       <NavigationStateTracker />
@@ -155,14 +161,24 @@ export default async function DashboardLayout({
       <PendingTimerLogRecovery userId={userId} />
       {/* "Please select / complete the checklist" popup when closing a task is refused. */}
       <ChecklistGateHost />
-      {/* ── Full-width top bar ──────────────────────────────────────────────── */}
+      {/* ── Floating glass top bar ───────────────────────────────────────────
+          Floats over the content (absolute) so the page scrolls under it and the backdrop blur
+          shows it, frosted. Its space is kept by HEADER_OFFSET_PX (sidebar padding below, and
+          UnderHeaderOffset inside each page's scroller). */}
       <RouteDarkScope match="/dsm">
-        <header className="relative flex h-14 shrink-0 items-center border-b bg-card z-50 mb-2">
+        <header
+          className={[
+            "absolute inset-x-2 top-0 z-50 flex h-14 items-center rounded-b-2xl",
+            "border border-t-0 border-black/[0.07] bg-white/55 backdrop-blur-xl backdrop-saturate-150",
+            "shadow-[0_8px_30px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.7)]",
+            "dark:border-white/10 dark:bg-neutral-900/55 dark:shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.06)]",
+          ].join(" ")}
+        >
           {/* Phones: ☰ opens the sidebar drawer */}
           <MobileNavToggle className="ml-2" />
 
           {/* Brand — same visual width as the sidebar (hidden on phones to make room) */}
-          <div className="hidden h-full w-56 shrink-0 items-center border-r px-4 md:flex">
+          <div className="hidden h-full w-56 shrink-0 items-center border-r border-black/[0.07] px-4 md:flex dark:border-white/10">
             <WinOSBrand />
           </div>
 
@@ -230,17 +246,22 @@ export default async function DashboardLayout({
 
       {/* ── Sidebar + content row ───────────────────────────────────────────── */}
       <div className="flex flex-1 justify-start w-full min-h-0">
-        <RouteDarkScope match="/dsm">
-          <MobileNavDrawer>
-            <AppSidebar
-              userRole={userRole}
-              userId={session?.user?.id}
-              pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance, payroll: pulseTeamPayroll, admin: pulseAdmin }}
-            />
-          </MobileNavDrawer>
-        </RouteDarkScope>
+        {/* md+: the sidebar column starts below the floating top bar (pt = HEADER_OFFSET_PX). */}
+        <div className="shrink-0 md:h-full md:pt-[64px]">
+          <RouteDarkScope match="/dsm">
+            <MobileNavDrawer>
+              <AppSidebar
+                userRole={userRole}
+                userId={session?.user?.id}
+                pulseTeam={{ leave: pulseTeamLeave, attendance: pulseTeamAttendance, payroll: pulseTeamPayroll, admin: pulseAdmin }}
+              />
+            </MobileNavDrawer>
+          </RouteDarkScope>
+        </div>
 
-        <main data-nav-root className="flex-1 min-w-0 h-full overflow-hidden">{children}</main>
+        {/* Starts at the top, under the glass bar. pt-[64px] (= HEADER_OFFSET_PX) keeps content clear on
+            first paint; UnderHeaderOffset then moves it into the page's scroller so content scrolls under the bar. */}
+        <main data-nav-root data-under-header className="h-full min-w-0 flex-1 overflow-hidden pt-[64px]">{children}</main>
 
       </div>
 
