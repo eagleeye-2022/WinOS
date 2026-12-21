@@ -388,18 +388,21 @@ export function AppSidebar({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
         {/* Header: module title + collapse button (top right); collapsed, only the expand button. */}
         {collapsed ? (
-          <div className="flex shrink-0 justify-center pt-5 pb-3">
-            <HoverTooltip label="Expand sidebar">
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                aria-label="Expand sidebar"
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border/70 text-muted-foreground transition-all hover:border-border hover:bg-accent hover:text-foreground active:scale-95"
-              >
-                <PanelLeftOpen size={18} strokeWidth={2} />
-              </button>
-            </HoverTooltip>
-          </div>
+          // The whole top strip is the button (padding included), so a click anywhere there — on the
+          // icon or around it — expands. The visible pill is drawn inside it and lights up on hover;
+          // the icon ignores the pointer so the button always gets the click and the hand cursor.
+          <HoverTooltip label="Expand sidebar">
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label="Expand sidebar"
+              className="group relative z-10 flex w-full shrink-0 cursor-pointer px-2.5 pt-5 pb-3 text-muted-foreground focus-visible:outline-none"
+            >
+              <span className="pointer-events-none flex h-10 w-full items-center justify-center rounded-xl transition-all group-hover:bg-accent/60 group-hover:text-foreground group-focus-visible:ring-2 group-focus-visible:ring-ring group-active:scale-95">
+                <PanelLeftOpen size={18} strokeWidth={2} aria-hidden="true" className="pointer-events-none" />
+              </span>
+            </button>
+          </HoverTooltip>
         ) : (
           <div className="flex shrink-0 items-start justify-between gap-2 pl-5 pr-3 pt-6 pb-4">
             <div className="min-w-0">

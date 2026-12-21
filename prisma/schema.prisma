@@ -138,6 +138,33 @@ model User {
   // Pulse payroll
   salaries                EmployeeSalary[]     @relation("UserSalaries")
   salariesSet             EmployeeSalary[]     @relation("SalariesSetBy")
+  // Pulse work-from-home notices (informational only)
+  wfhRequests             WfhRequest[]         @relation("WfhRequester")
+  wfhRequestsSeen         WfhRequest[]         @relation("WfhSeenBy")
+}
+
+/// Pulse → Work From Home: a person tells their manager in advance that they'll work from home.
+/// Informational only — never read by attendance, leave balances, payroll, DSM or Report. The
+/// manager can mark it "Seen". status: PENDING (not seen yet) | SEEN | CANCELLED.
+model WfhRequest {
+  id          String    @id @default(cuid())
+  userId      String
+  /// Calendar days (UTC midnight), inclusive.
+  fromDate    DateTime
+  toDate      DateTime
+  reason      String
+  status      String    @default("PENDING")
+  seenById    String?
+  seenAt      DateTime?
+  /// Optional note from the manager when marking it seen.
+  managerNote String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation("WfhRequester", fields: [userId], references: [id], onDelete: Cascade)
+  seenBy      User?     @relation("WfhSeenBy", fields: [seenById], references: [id], onDelete: SetNull)
+
+  @@index([userId, fromDate])
+  @@index([fromDate, toDate])
 }
 
 /// Pulse payroll: a person's monthly gross salary from a month onwards (Team Payroll → Set salary).

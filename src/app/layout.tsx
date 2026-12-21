@@ -1,9 +1,11 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { Toaster } from "@/components/shared/toast";
 import { SonnerToaster } from "@/components/ui/sonner";
 import { TitleCaseEnforcer } from "@/components/shared/title-case-enforcer";
+import { ServiceWorkerRegister } from "@/components/shared/service-worker-register";
+import { InstallAppToast } from "@/components/shared/install-app-toast";
 import "./globals.css";
 
 // Poppins is the only typeface in the app — both the sans and mono tokens point at it
@@ -19,11 +21,21 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "WinOS",
   description: "winos",
+  applicationName: "WinOS",
   icons: {
     icon: "/winos-favicon.png",
     shortcut: "/winos-favicon.png",
-    apple: "/winos-favicon.png",
+    apple: "/icons/apple-touch-icon.png",
   },
+  // Installed on iOS ("Add to Home Screen") it opens full screen like an app.
+  appleWebApp: { capable: true, title: "WinOS", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0f17" },
+  ],
 };
 
 export default function RootLayout({
@@ -49,6 +61,8 @@ export default function RootLayout({
           <SonnerToaster />
           {/* App-wide title case for text and inputs (small words like "and"/"of" stay lowercase). */}
           <TitleCaseEnforcer />
+          <ServiceWorkerRegister />
+          <InstallAppToast />
         </ThemeProvider>
       </body>
     </html>

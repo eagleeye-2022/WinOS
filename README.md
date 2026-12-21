@@ -27,6 +27,107 @@ Eagle Eye Digital's internal team-operations platform.
 | Tests | Vitest |
 | CI / hosting | GitHub Actions, AWS Amplify Hosting |
 
+## Feature integration matrix
+
+How the modules plug into each other: for each module, which features of **other** modules you
+can use from inside it, and how the two stay in sync.
+
+### Summary
+
+Rows use features of the columns marked ●.
+
+| Module ↓ uses → | Srijan (projects) | Calendar | Blockers / Support | iNotes | SOP checklists | WhyFi learning | DSM | Report | Attendance | Leave | Notifications | Users / Teams |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Standup (DSM)** | ● | ● | ● | ● | ● | ● | | ● | ● | | ● | |
+| **Report** | ● | | ● | ● | ● | ● | ● | | ● | | ● | |
+| **Srijan (projects)** | | ● | | ● | ● | ● | ● | ● | | | | |
+| **Ledger** | ● (UI copied) | | | | | | | | | | | |
+| **Pulse attendance** | | | | | | | ● | ● | | ● | | ● |
+| **Leave** | | | | | | | | | ● | | | |
+| **Payroll** | | | | | | | | | ● | ● | | |
+| **Pulse home** | ● | | | | | | | ● | ● | ● | | |
+| **WhyFi learning** | ● | | | | | | ● | ● | | | | |
+| **SOP checklists** | ● | | | ● | | | ● | | | | | |
+| **Settings / Users** | ● | | | | | | ● | | ● | | | |
+
+### Standup (DSM)
+
+| Inside the DSM you can… | Comes from | How it works |
+|---|---|---|
+| Pick a **project → task list → task** for each line of yesterday / today | Srijan | `ProjectTaskSelectors` reads the user's Srijan tasks (`getUserProjectTasks`); the DSM row stores the `projectTaskId` |
+| Start / stop a **timer** on any task | Srijan | Srijan's `TimerWidget` + active timer context; time is saved as Srijan `ProjectTimeLog` |
+| Change a task's **status** and close it | Srijan, SOP | Writes the Srijan task. If the task has an SOP checklist, `showChecklistGate` asks for it to be ticked first; open subtasks block closing (`subtask-gate`) |
+| Set a **due date** | Srijan | Two-way sync: the DSM row and the Srijan task share one due date (`due-date-sync.ts`) |
+| Make a task **recurring** | Srijan | `DsmRecurrencePicker`; kept the same on the DSM template and the Srijan task in both directions (`recurrence-sync.ts`) |
+| **Move** an unassigned task into a project | Srijan | Srijan's `MoveTaskToProjectDialog` |
+| Run the personal **DSMB / DSM / DSMA** routines and **Short Tasks** | Srijan, SOP | They are Srijan subtasks under EED Core's shared tasks; the "DSMB" SOP is attached to each routine |
+| Raise a **blocker** (with priority, @mentions and a linked project task) | Blockers | `add-blocker` / `edit-blocker` / `delete-blocker` actions |
+| Raise a **support need** | Support needed | `add-support` / `edit-support` / `delete-support` actions |
+| **Schedule a meeting** from a blocker or support need | Calendar | Opens the Calendar `EventDialog` pre-filled with the title and the @mentioned people. For a support need the event is linked back (`linkSupportNeedEvent`), so the card shows the meeting with edit / remove |
+| See **today's meetings** | Calendar | Events from `calendar/queries` (including recurring ones via `calendar/recurrence`) |
+| Add **learning** tasks and their due dates | WhyFi | `WhyfiTaskSelectors`, `WhyfiLearningAddRow`, `WhyfiDueDate`; a manager can assign a learning task to a member from their DSM page |
+| Tick and edit **iNotes** cards in the notes panel | iNotes | `WorkspaceNotesPanel` uses iNotes' `toggleBoardNoteItem` and `EditNoteModal` |
+| Get a reminder pop-up (and can't submit) while the previous day's **report** is missing | Report | `saveDsm` checks `previous-report.ts`; a pop-up links to `/report?date=…` |
+| (Manager) see who is **on leave / absent** on the review page | Attendance | `loadAttendanceRange` in `dsm/manager/queries.ts` |
+| (Manager) **send a reminder** to members who haven't submitted | Notifications | `sendReminderToUser` / `sendRemindersToTeam` |
+| (Manager) mark **additional work** on a member's day | Report | `toggleDsrAdditionalWork` |
+
+### Report (end-of-day)
+
+| Inside the Report you can… | Comes from | How it works |
+|---|---|---|
+| See and update the day's **DSM tasks** | DSM, Srijan | Reads the DSM entry and the user's project tasks (`getUserProjectTasks`, `ProjectTaskSelectors`); "done" goes through `setLoggedTaskDone` |
+| Run a **timer** on a task | Srijan | Srijan's `TimerWidget`; a timer started on an owed day logs its time to that day |
+| See **logged time** | Srijan | `totalLoggedMinutes` is copied from `ProjectTimeLog` on submit |
+| Tick the **Daily Core Tasks** (DSMB / DSM / DSMA) | DSM, SOP | `CoreDailyTasksPanel`; today's report can't be submitted until each routine is closed or fully ticked |
+| Close a task with an **SOP** | SOP | `showChecklistGate` |
+| Fill the **learning** rows | WhyFi | `WhyfiLearningAddRow`, `updateWhyfiTaskAction` |
+| Use the **iNotes** panel | iNotes | Same `WorkspaceNotesPanel` as the DSM |
+| See yesterday's **additional work**, blockers and support needs | DSM, Blockers, Support | DSM components (`YesterdayAdditionalWork`, member review detail) |
+| Go straight to **check-in / check-out** after submitting | Attendance | `saveDsr` checks the open session (`findOpenSession`) and offers check-out, or check-in if the report was holding it back |
+
+### Srijan (projects)
+
+| Inside Srijan you can… | Comes from | How it works |
+|---|---|---|
+| Attach and tick **SOP checklists** on projects and tasks | SOP | `TaskChecklistTab`, `ProjectChecklistsView`, `ChecklistChip`; closing needs the checklist ticked (`close-gate`) |
+| Make a task **recurring in the DSM** | DSM | `DsmRecurrencePicker` on the task page, synced with the DSM templates |
+| Change a **due date** | DSM | Updates the linked DSM rows too (`syncDueDateFromProjectTask`) |
+| See a **calendar** of meetings on My Projects | Calendar | `CalendarMonthView` with events from `calendar/queries` |
+| Keep **project notes** | iNotes | `ProjectInotesPanel` with iNotes' `EditNoteModal` and access rules (`project-notes-access`) |
+| Generate **learning** task codes | WhyFi | WhyFi tasks live in the Projects tables (`whyfi/task-code`) |
+| Pick **owners** from active users | Users | `users/actions/user-actions` |
+
+### Pulse: attendance, leave, payroll, home
+
+| Inside… | You can… | Comes from | How it works |
+|---|---|---|---|
+| Attendance | **Check in** (refused while a report is owed) | Report | `checkInAction` → `REPORT_NOT_SUBMITTED`; `useCheckInReportGate` opens `/report?date=…` |
+| Attendance | Get your **DSMB / DSM / DSMA** routines set up on check-in | DSM | `ensurePersonalDsmb` |
+| Attendance | See a day's **report** in the attendance drawer | Report | `DayReportPanel` |
+| Attendance | **Apply / approve leave**, see sandwich days | Leave | `LeaveWorkspace`, `EmployeeLeaveWorkspace`, `leave-actions`, `approval-flow`, `sandwich` |
+| Attendance | Edit **profile fields** and **Saturday-off** pattern | Users | `profile-field-actions`, `SaturdayOffPicker`, `work-week` |
+| Leave | **Regularize** attendance; leave counts follow the attendance calendar | Attendance | `RegularizeAttendanceModal`, `loadAttendanceRange`, holidays from `attendance-data` |
+| Payroll | Work out paid / LOP days | Attendance, Leave | `loadAttendanceRange` + `resolveDay`; LOP leave and sandwiched days from `leave/sandwich` |
+| Payroll | From a day: **regularize, apply leave, comp-off, edit times, mark absent** | Attendance | Attendance modals and `AttendanceDetailsDrawer`, then `router.refresh()` recalculates |
+| Pulse home | **Check in**, apply leave, see running timers | Attendance, Srijan | `CheckInChip`, `CheckInCaptureModal`, `ApplyLeaveModal`, `active-timer-actions` |
+
+### Other modules
+
+| Module | Uses | How it works |
+|---|---|---|
+| **WhyFi learning** | Srijan | Learning tasks are stored in the Projects tables, with Srijan's `TimerWidget`, assignee picker, subtask gate and parent auto-close; they show up in the DSM and the Report |
+| **SOP checklists** | Srijan, DSM, iNotes | Checklists attach to Srijan tasks; the "DSMB" SOP is attached to every personal routine (`attachDsmbSopToAll`); SOP docs keep versions like iNotes (`note-versions`) |
+| **Ledger** | Srijan (UI only) | Copies of Srijan's board, task page, timer and modals pointed at Ledger's own actions and tables. No data is shared: Ledger time never reaches DSM, Report or Srijan |
+| **Blockers / Support needed** | DSM, Calendar | Created from the DSM; a support need can carry a linked Calendar meeting |
+| **iNotes** | Srijan, DSM | Project notes appear in Srijan; DSM boards and the notes panel appear on DSM and Report pages |
+| **Notifications** | DSM, Report | Reminders for a missing DSM or report |
+| **Settings / Users** | DSM, Srijan, Pulse | Teams are created with the DSM manager's `NewTeamModal`; Srijan and Pulse permission matrices are edited here |
+| **Calendar** | — | Standalone; other modules open its `EventDialog` and read its events |
+| **Setu** | — | Standalone (own `Crm*` tables) |
+
+When you connect two modules in a new way, add a row here in the same change.
+
 ---
 
 ## Local setup (from zero to running)

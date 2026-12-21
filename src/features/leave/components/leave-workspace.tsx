@@ -20,6 +20,7 @@ import { HolidaysView } from "./holidays-view";
 import { ApplyLeaveForm } from "./apply-leave-form";
 import { LeaveRequestDetailsView } from "./leave-request-details-view";
 import { CompensatoryDetailsView } from "./compensatory-details-view";
+import { MyWfhPanel } from "@/features/wfh/components/my-wfh-panel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PULSE_PAGE_BG, PulseStickyTabs, PulseTabs } from "@/components/pulse/pulse-ui";
@@ -40,12 +41,13 @@ type ActiveTab =
   | "requests"
   | "compensatory"
   | "holidays"
+  | "wfh"
   | "apply"
   | "apply-compensatory"
   | "request-details"
   | "compensatory-details";
 
-const LIST_TABS = ["overview", "requests", "compensatory", "holidays"] as const;
+const LIST_TABS = ["overview", "requests", "compensatory", "wfh", "holidays"] as const;
 type ListTab = (typeof LIST_TABS)[number];
 
 interface LeaveWorkspaceProps {
@@ -72,6 +74,7 @@ const LIST_TAB_PATHS: Readonly<Record<ListTab, string>> = {
   overview: ROUTES.pulseLeave,
   requests: ROUTES.pulseLeaveRequests,
   compensatory: ROUTES.pulseLeaveCompensatory,
+  wfh: ROUTES.pulseLeaveWfh,
   holidays: ROUTES.pulseLeaveHolidays,
 };
 
@@ -108,6 +111,7 @@ export function LeaveWorkspace({
     overview: "Overview",
     requests: "Leave Request",
     compensatory: "Compensatory Request",
+    wfh: "Work From Home",
     holidays: "Holidays",
   };
   const SUB_VIEW: Partial<Record<ActiveTab, { parent: ListTab; label: string }>> = {
@@ -236,6 +240,7 @@ export function LeaveWorkspace({
       overview: "Leave Tracker",
       requests: "My Leave Requests",
       compensatory: "My Compensatory Requests",
+      wfh: "Work From Home",
       holidays: "Holidays",
       apply: "Apply for Leave",
       "apply-compensatory": "Compensatory Request",
@@ -367,6 +372,7 @@ export function LeaveWorkspace({
                 { label: "Overview", active: activeTab === "overview", onClick: () => setActiveTab("overview") },
                 { label: "Leave Request", active: activeTab === "requests", onClick: () => setActiveTab("requests") },
                 { label: "Compensatory Request", active: activeTab === "compensatory", onClick: () => setActiveTab("compensatory") },
+                { label: "Work From Home", active: activeTab === "wfh", onClick: () => setActiveTab("wfh") },
                 { label: "Holidays", active: activeTab === "holidays", onClick: () => setActiveTab("holidays") },
               ]}
             />
@@ -462,6 +468,9 @@ export function LeaveWorkspace({
                 onViewRequest={handleViewCompRequest}
               />
             )}
+
+            {/* WORK FROM HOME TAB (informational notices; src/features/wfh) */}
+            {activeTab === "wfh" && <MyWfhPanel />}
 
             {/* HOLIDAYS TAB */}
             {activeTab === "holidays" && <HolidaysView />}
