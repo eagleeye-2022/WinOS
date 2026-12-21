@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
+import { useEffect, useRef, type ComponentType, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/shared/toast";
 
@@ -11,11 +11,14 @@ import { toast } from "@/components/shared/toast";
  * one found on screen wins (e.g. the report's Blockers tab falls back to its Blockers & Support
  * card when no resolved blockers are listed). When several day cards are open, the topmost one is used.
  *
- * The path: a line from the first button's centre to the last, with a station under each button. As
- * you scroll, a dot slides along it in real time — it reaches a station the moment that section comes
- * up into the screen from the bottom, and moves between stations in proportion to the scroll in
- * between. Scrolling back moves it back. No tab is shown "active"; every button stays clickable.
- * Position is written straight to the DOM each frame (no re-render per scroll event).
+ * The path: a line under the row (no dots), from the start of the first button's icon/label to the end
+ * of the last button's, that fills in real time as you scroll. The fill
+ * reaches a button's centre the moment that section reaches the top, just under the sticky bars (where
+ * a tab jump lands it), and grows between buttons in proportion to the scroll in between. Empty at the
+ * top of the page, full at the bottom; near the end the reading line sweeps down so sections that can't
+ * scroll to the top still count. Scrolling back shrinks it. No tab is shown "active"; every button
+ * stays clickable. The width is written straight to the DOM each frame (no re-render per scroll event).
+ * The bar is glass: give the sticky wrapper behind it a translucent background + backdrop blur.
  */
 /** Any lucide icon or an app icon with the same props (e.g. SupportNeededIcon). */
 type TabIcon = ComponentType<{ size?: number | string; strokeWidth?: number | string; className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -41,9 +44,6 @@ const TAB_BUTTON = cn(
   "max-md:px-2.5 max-md:text-[13px]"
 );
 
-/** Station state per tab: reached (dot has passed it), ahead, or missing (no such section on screen). */
-type Station = "reached" | "ahead" | "missing";
-
 export function SectionJumpTabs({
   tabs,
   scrollRootRef,
@@ -58,14 +58,9 @@ export function SectionJumpTabs({
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
-  const dotRef = useRef<HTMLDivElement>(null);
-  // Station states + x positions (button centres). Changes only when a station is passed or on resize.
-  const [path, setPath] = useState<{ stations: Station[]; centers: number[] }>(() => ({
-    stations: tabs.map(() => "ahead"),
-    centers: [],
-  }));
 
   useEffect(() => {
     const root = scrollRootRef.current;
@@ -75,54 +70,61 @@ export function SectionJumpTabs({
 
     const update = () => {
       frame = 0;
+      const rowLeft = row.getBoundingClientRect().left;
       const centers = tabs.map((_, i) => {
         const b = btnRefs.current[i];
         return b ? b.offsetLeft + b.offsetWidth / 2 : 0;
       });
-      const start = centers[0] ?? 0;
-      const end = centers[centers.length - 1] ?? 0;
-
-      // A section is "reached" once this much of it has come up from the bottom edge.
-      const rootBottom = root.getBoundingClientRect().top + root.clientHeight;
-      const line = rootBottom - Math.min(80, root.clientHeight * 0.15);
-      const tops = tabs.map((t) => findTarget(root, t.targets)?.getBoundingClientRect().top ?? null);
-      const present = tops.flatMap((top, i) => (top === null ? [] : [i]));
-
-      // Last present section that has reached the line, and the next present one after it.
-      let k = -1;
-      for (const i of present) if ((tops[i] as number) < line) k = i;
-      let x = present.length ? centers[present[0]] : start;
-      if (k >= 0) {
-        x = centers[k];
-        const next = present.find((i) => i > k);
-        if (next !== undefined) {
-          const span = (tops[next] as number) - (tops[k] as number);
-          const frac = span > 0 ? Math.min(1, Math.max(0, (line - (tops[k] as number)) / span)) : 0;
-          x = centers[k] + frac * (centers[next] - centers[k]);
-        }
-      }
-
+      // The path runs from where the first button's icon/label starts to where the last one's ends,
+      // not from the row's edges.
+      const firstLabel = labelRefs.current[0];
+      const lastLabel = labelRefs.current[tabs.length - 1];
+      const start = firstLabel ? firstLabel.getBoundingClientRect().left - rowLeft : 0;
+      const end = lastLabel ? lastLabel.getBoundingClientRect().right - rowLeft : row.clientWidth;
       if (trackRef.current) {
         trackRef.current.style.left = `${start}px`;
         trackRef.current.style.width = `${Math.max(0, end - start)}px`;
       }
-      if (fillRef.current) {
-        fillRef.current.style.left = `${start}px`;
-        fillRef.current.style.width = `${Math.max(0, x - start)}px`;
-      }
-      if (dotRef.current) {
-        dotRef.current.style.transform = `translateX(${x}px) translateX(-50%)`;
-        dotRef.current.style.opacity = present.length ? "1" : "0";
-      }
 
-      const nextStations: Station[] = tops.map((top, i) => (top === null ? "missing" : i <= k ? "reached" : "ahead"));
-      setPath((cur) =>
-        cur.centers.length === centers.length &&
-        cur.centers.every((c, i) => c === centers[i]) &&
-        cur.stations.every((s, i) => s === nextStations[i])
-          ? cur
-          : { stations: nextStations, centers }
-      );
+      // Everything below is in the scroll content's coordinates (0 = top of the scrolled content).
+      const rootTop = root.getBoundingClientRect().top;
+      const scrollTop = root.scrollTop;
+      const viewH = root.clientHeight;
+      const remaining = Math.max(0, root.scrollHeight - viewH - scrollTop);
+      // Reading line: just under the sticky bars (the container's scroll-padding-top), so a section a
+      // tab jump lands on counts as reached. Near the end of the page it sweeps down to the bottom edge,
+      // so sections that can never scroll up to the top still get reached, and the bar ends full.
+      const padTop = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+      const topOffset = Math.min(viewH, padTop + 24);
+      const line = scrollTop + Math.max(topOffset, viewH - remaining);
+
+      const pos = tabs.map((t) => {
+        const el = findTarget(root, t.targets);
+        return el ? el.getBoundingClientRect().top - rootTop + scrollTop : null;
+      });
+      const present = pos.flatMap((p, i) => (p === null ? [] : [i]));
+
+      // Waypoints (content position → x): page top → left edge, each present section → its button,
+      // page end → right edge. The fill interpolates between the two waypoints around the line.
+      const points: [number, number][] = [[0, start]];
+      for (const i of present) {
+        const p = Math.max(pos[i] as number, points[points.length - 1][0]);
+        points.push([p, Math.min(end, Math.max(start, centers[i]))]);
+      }
+      points.push([Math.max(root.scrollHeight, points[points.length - 1][0]), end]);
+      let x = end;
+      for (let j = 1; j < points.length; j++) {
+        const [p1, x1] = points[j];
+        if (line <= p1) {
+          const [p0, x0] = points[j - 1];
+          const frac = p1 > p0 ? Math.min(1, Math.max(0, (line - p0) / (p1 - p0))) : 1;
+          x = x0 + frac * (x1 - x0);
+          break;
+        }
+      }
+      x = Math.min(end, Math.max(start, x));
+
+      if (fillRef.current) fillRef.current.style.width = `${x - start}px`;
     };
 
     const schedule = () => {
@@ -156,9 +158,15 @@ export function SectionJumpTabs({
   return (
     <nav
       aria-label="Jump to section"
-      className={cn("w-full min-w-0 overflow-x-auto rounded-xl border bg-card p-1 shadow-sm", className)}
+      className={cn(
+        // Glass: translucent fill, light edge and inner highlight; the sticky wrapper behind it blurs the page.
+        "w-full min-w-0 overflow-x-auto rounded-xl border border-white/40 bg-white/40 p-1 backdrop-blur-xl",
+        "shadow-[0_8px_24px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.6)]",
+        "dark:border-white/10 dark:bg-white/[0.06] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.08)]",
+        className
+      )}
     >
-      <div ref={rowRef} className="relative flex w-full min-w-max gap-1 pb-3">
+      <div ref={rowRef} className="relative flex w-full min-w-max gap-1 pb-2">
         {tabs.map((tab, i) => (
           <button
             key={tab.label}
@@ -169,33 +177,22 @@ export function SectionJumpTabs({
             onClick={() => jump(tab)}
             className={TAB_BUTTON}
           >
-            {tab.icon && <tab.icon size={15} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />}
-            {tab.label}
+            <span
+              ref={(el) => {
+                labelRefs.current[i] = el;
+              }}
+              className="flex items-center gap-2"
+            >
+              {tab.icon && <tab.icon size={15} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />}
+              {tab.label}
+            </span>
           </button>
         ))}
 
-        {/* Progress path */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-1 h-2">
-          <div ref={trackRef} className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-border" />
-          <div ref={fillRef} className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-primary" />
-          {tabs.map((tab, i) => {
-            const s = path.stations[i];
-            const c = path.centers[i];
-            return (
-              <span
-                key={tab.label}
-                className={cn(
-                  "absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-200",
-                  s === "reached" ? "bg-primary" : s === "missing" ? "bg-border opacity-50" : "bg-muted-foreground/40"
-                )}
-                style={{ left: c ?? `${((i + 0.5) / tabs.length) * 100}%` }}
-              />
-            );
-          })}
-          <div
-            ref={dotRef}
-            className="absolute left-0 top-1/2 -mt-[5px] size-2.5 rounded-full bg-primary opacity-0 ring-4 ring-primary/20"
-          />
+        {/* Progress path: left/width set in update() to span the first label's start → last label's end. */}
+        <div ref={trackRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0.5 h-1">
+          <div className="absolute inset-0 rounded-full bg-foreground/10" />
+          <div ref={fillRef} className="absolute inset-y-0 left-0 w-0 rounded-full bg-primary" />
         </div>
       </div>
     </nav>
