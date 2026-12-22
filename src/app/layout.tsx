@@ -5,7 +5,6 @@ import { Toaster } from "@/components/shared/toast";
 import { SonnerToaster } from "@/components/ui/sonner";
 import { TitleCaseEnforcer } from "@/components/shared/title-case-enforcer";
 import { ServiceWorkerRegister } from "@/components/shared/service-worker-register";
-import { InstallAppToast } from "@/components/shared/install-app-toast";
 import "./globals.css";
 
 // Poppins is the only typeface in the app — both the sans and mono tokens point at it
@@ -62,7 +61,6 @@ export default function RootLayout({
           {/* App-wide title case for text and inputs (small words like "and"/"of" stay lowercase). */}
           <TitleCaseEnforcer />
           <ServiceWorkerRegister />
-          <InstallAppToast />
         </ThemeProvider>
       </body>
     </html>
