@@ -47,8 +47,9 @@ import { deleteBoardNote } from "../actions/delete-board-note";
 import { shareBoardNote } from "../actions/share-board-note";
 import { toggleBoardNoteItem } from "../actions/toggle-board-note-item";
 import { moveBoardNote } from "../actions/move-board-note";
-import { shareNoteToProjects } from "../actions/share-note-to-projects";
+import { ShareCardDialog } from "./share-card-dialog";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
+import { cardShareGrantsEdit } from "../card-share-access";
 
 
 type UserBasic = {
@@ -76,7 +77,8 @@ type BoardNoteData = {
   threadId: string;
   authorId: string;
   author: UserBasic;
-  shares: { userId: string }[];
+  /** canEdit: true marks a direct card share (see cardShareGrantsEdit). */
+  shares: { userId: string; canEdit?: boolean }[];
   checklistItems: ChecklistItem[];
   /** Projects this card is shared to (Project iNotes). */
   projectShares?: { projectId: string; project?: { name: string } | null }[];
@@ -129,7 +131,10 @@ type NotesWorkspaceProps = {
   userId: string;
   isManager: boolean;
   pageOwnerId?: string;
-  /** Projects the user may share cards to (Project iNotes). Omitted → no "Share to project" button. */
+  /**
+   * No longer read: the card Share dialog's "Share to Project" tab loads the projects itself
+   * (getCardProjectShareInfo). Kept so the pages still compile.
+   */
   shareableProjects?: ShareableProjectOption[];
 };
 
@@ -174,7 +179,6 @@ export function NotesWorkspace({
   userId,
   isManager,
   pageOwnerId,
-  shareableProjects = [],
 }: NotesWorkspaceProps) {
   const router = useRouter();
   const [boards, setBoards] = useState<BoardData[]>(initialBoards);
@@ -336,14 +340,8 @@ export function NotesWorkspace({
 
   const [shareSelection, setShareSelection] = useState<{ userId: string; canEdit: boolean }[]>([]);
 
-  // Project iNotes: "Share to project" dialog for one card.
-  const [projectSharing, setProjectSharing] = useState<{
-    noteId: string;
-    selected: string[];
-    /** Names of projects the card is already shared to (shown even if no longer shareable). */
-    existingNames: Record<string, string>;
-  } | null>(null);
-  const [projectSearch, setProjectSearch] = useState("");
+  // Card whose Share dialog (tabs: Share with People / Share to Project) is open.
+  const [sharingCardId, setSharingCardId] = useState<string | null>(null);
 
   const [isPending, startTransition] = useTransition();
 
@@ -492,7 +490,7 @@ export function NotesWorkspace({
         showNewThread ||
         editingNote !== null ||
         sharingItem !== null ||
-        projectSharing !== null ||
+        sharingCardId !== null ||
         activeThreadForNote !== null;
 
       if (!isUserActive && !isPending) {
@@ -507,34 +505,7 @@ export function NotesWorkspace({
     }, 10000);
 
     return () => clearInterval(interval);
-  }, [activeBoardId, showAddBoard, showNewThread, editingNote, sharingItem, projectSharing, activeThreadForNote, isPending, threadsQuery]);
-
-  // Project iNotes: open the "Share to project" dialog for a card.
-  const openProjectSharing = (note: BoardNoteData) => {
-    const shares = note.projectShares || [];
-    setProjectSearch("");
-    setProjectSharing({
-      noteId: note.id,
-      selected: shares.map((s) => s.projectId),
-      existingNames: Object.fromEntries(shares.map((s) => [s.projectId, s.project?.name || "Project"])),
-    });
-  };
-
-  const handleProjectShareSubmit = () => {
-    if (!projectSharing) return;
-    const formData = new FormData();
-    formData.append("noteId", projectSharing.noteId);
-    formData.append("projectIds", projectSharing.selected.join(","));
-    startTransition(async () => {
-      const res = await shareNoteToProjects({}, formData);
-      if (res.message === "shared") {
-        setProjectSharing(null);
-        await refreshThreads();
-      } else {
-        alert(res.message || "Failed to share to project.");
-      }
-    });
-  };
+  }, [activeBoardId, showAddBoard, showNewThread, editingNote, sharingItem, sharingCardId, activeThreadForNote, isPending, threadsQuery]);
 
   // Handle Board Creation
   const handleCreateBoard = async (e: React.FormEvent) => {
@@ -884,16 +855,25 @@ export function NotesWorkspace({
     thread.shares.some((s) => s.userId === userId && s.canEdit);
 
   // Whether the current user can edit an existing card (content, checklist ticks). Mirrors the
-  // server's canEditBoardNote: author, list author, board owner, list/board editors, and managers
-  // only on DSM boards or on cards shared to a project.
-  const canEditNote = (note: { id: string; authorId: string; projectShares?: unknown[] }): boolean => {
+  // server's canEditBoardNote: author, list author, board owner, list/board editors, people the
+  // card was shared with directly, and managers only on DSM boards or on cards shared to a project.
+  const canEditNote = (note: {
+    id: string;
+    authorId: string;
+    shares?: { userId: string; canEdit?: boolean }[];
+    projectShares?: unknown[];
+  }): boolean => {
     const thread = threads.find((t) => t.notes.some((n) => n.id === note.id));
+    const seesViaListOrBoard =
+      thread?.shares.some((s) => s.userId === userId) === true ||
+      (activeBoard?.shares || []).some((s) => s.userId === userId);
     return (
       note.authorId === userId ||
       thread?.authorId === userId ||
       activeBoard?.ownerId === userId ||
       canEditActiveBoard ||
       thread?.shares.some((s) => s.userId === userId && s.canEdit) === true ||
+      cardShareGrantsEdit(note.shares?.find((s) => s.userId === userId), seesViaListOrBoard) ||
       (isManager && (activeBoard?.type === "DSM" || (note.projectShares?.length ?? 0) > 0))
     );
   };
@@ -1492,8 +1472,6 @@ export function NotesWorkspace({
                       const canEditCard = canEditNote(note);
                       const canDeleteCard =
                         note.authorId === userId || thread.authorId === userId || activeBoard?.ownerId === userId;
-                      const canShareToProject =
-                        canEditCard && (shareableProjects.length > 0 || (note.projectShares?.length ?? 0) > 0);
 
                       return (
                         <div
@@ -1526,35 +1504,14 @@ export function NotesWorkspace({
                             </h4>
                             {(canEditCard || canDeleteCard) && (
                               <div className="flex items-center gap-1.5 bg-slate-900/10 dark:bg-slate-100/10 backdrop-blur-md px-2 py-1 rounded-xl shadow-2xs border border-slate-900/10 dark:border-slate-100/10 shrink-0">
-                                {canShareToProject && (
-                                  <button
-                                    type="button"
-                                    title="Share to Project"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openProjectSharing(note);
-                                    }}
-                                    className="rounded p-0.5 hover:bg-slate-900/10 dark:hover:bg-slate-100/20 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
-                                  >
-                                    <FolderKanban size={13} />
-                                  </button>
-                                )}
                                 {canEditCard && (
                                 <button
                                   type="button"
-                                  title="Share Note"
+                                  title="Share"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    // People on the list / board are shown locked ("via list"),
-                                    // not as removable card shares — see inheritedCardAccess.
-                                    const inherited = inheritedCardAccess(note.id);
-                                    setSharingItem({
-                                      type: "note",
-                                      id: note.id,
-                                      existingShares: note.shares
-                                        .filter((s) => !inherited.has(s.userId))
-                                        .map((s) => ({ userId: s.userId, canEdit: false })),
-                                    });
+                                    // One Share dialog, two tabs: with people / to projects.
+                                    setSharingCardId(note.id);
                                   }}
                                   className="rounded p-0.5 hover:bg-slate-900/10 dark:hover:bg-slate-100/20 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
                                 >
@@ -2454,121 +2411,15 @@ export function NotesWorkspace({
           </form>
         </div>
       )}
-      {/* Project iNotes: Share card to project(s) */}
-      {projectSharing && (() => {
-        const q = projectSearch.trim().toLowerCase();
-        // Shareable projects plus any the card is already on (so they can still be removed).
-        const options: ShareableProjectOption[] = [
-          ...shareableProjects,
-          ...Object.entries(projectSharing.existingNames)
-            .filter(([id]) => !shareableProjects.some((p) => p.id === id))
-            .map(([id, name]) => ({ id, code: null, name })),
-        ];
-        const visible = q
-          ? options.filter((p) => `${p.code || ""} ${p.name}`.toLowerCase().includes(q))
-          : options;
-        const toggle = (id: string) =>
-          setProjectSharing({
-            ...projectSharing,
-            selected: projectSharing.selected.includes(id)
-              ? projectSharing.selected.filter((s) => s !== id)
-              : [...projectSharing.selected, id],
-          });
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-            <div className="fixed inset-0" onClick={() => !isPending && setProjectSharing(null)} aria-hidden="true" />
-            <div className="relative z-10 w-full max-w-md rounded-xl border bg-card p-5 shadow-xl flex flex-col gap-3 animate-in fade-in zoom-in-95 duration-100">
-              <div className="flex items-start justify-between border-b pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <FolderKanban size={16} className="text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-sm font-bold text-foreground">Share Card to Project</span>
-                  </div>
-                  {/* <p className="mt-1 text-xs text-muted-foreground leading-snug">
-                    Members of the selected projects can view this card in Projects → Project iNotes.
-                    Only managers can edit it there.
-                  </p> */}
-                </div>
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => setProjectSharing(null)}
-                  className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1.5">
-                <Search size={13} className="text-muted-foreground shrink-0" />
-                <input
-                  autoFocus
-                  value={projectSearch}
-                  onChange={(e) => setProjectSearch(e.target.value)}
-                  placeholder="Search projects..."
-                  className="w-full bg-transparent text-xs outline-none"
-                />
-              </div>
-
-              <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
-                {visible.length === 0 ? (
-                  <p className="p-3 text-center text-xs italic text-muted-foreground">No projects found.</p>
-                ) : (
-                  visible.map((p) => {
-                    const checked = projectSharing.selected.includes(p.id);
-                    return (
-                      <label
-                        key={p.id}
-                        className={cn(
-                          "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-xs transition-colors hover:bg-accent",
-                          checked && "bg-emerald-500/10"
-                        )}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggle(p.id)}
-                          className="cursor-pointer"
-                        />
-                        {p.code && <span className="font-mono text-xs text-muted-foreground">{p.code}</span>}
-                        <span className="truncate font-medium text-foreground" title={p.name}>
-                          {shortProjectName(p.name)}
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-
-              <div className="flex items-center justify-between border-t pt-3">
-                <span className="text-xs text-muted-foreground">
-                  {projectSharing.selected.length} selected
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => setProjectSharing(null)}
-                    className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={handleProjectShareSubmit}
-                    className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
-                  >
-                    {isPending && <Loader2 size={12} className="animate-spin" />}
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Share dialog for one card: tabs Share with People / Share to Project */}
+      {sharingCardId && (
+        <ShareCardDialog
+          key={sharingCardId}
+          noteId={sharingCardId}
+          onClose={() => setSharingCardId(null)}
+          onShared={async () => { await Promise.all([refreshThreads(), refreshHistory()]); }}
+        />
+      )}
 
       {/* 4. Edit Note Dialog Overlay */}
       {editingNote && (
@@ -2579,6 +2430,8 @@ export function NotesWorkspace({
           onClose={() => setEditingNote(null)}
           onSaved={async () => { await Promise.all([refreshThreads(), refreshHistory()]); }}
           showTimeline
+          showShare
+          onShared={async () => { await Promise.all([refreshThreads(), refreshHistory()]); }}
         />
       )}
 

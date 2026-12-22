@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
     boardNote: { findUnique: fn(), update: fn() },
     boardNoteChecklistItem: { deleteMany: fn(), createMany: fn() },
     boardNoteProjectShare: { findMany: fn(), deleteMany: fn(), createMany: fn(), count: fn() },
+    boardNoteShare: { findUnique: fn() },
   };
   return { db, auth: vi.fn() };
 });
@@ -23,6 +24,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { shareNoteToProjects } from "@/features/notes/actions/share-note-to-projects";
 import { updateBoardNote } from "@/features/notes/actions/update-board-note";
 import { getShareableProjects } from "@/features/notes/queries";
+import { getCardProjectShareInfo } from "@/features/notes/actions/get-card-project-share-info";
 import {
   getProjectNotesAction,
   getProjectNoteSummariesAction,
@@ -75,6 +77,31 @@ beforeEach(() => {
   d.project.count.mockImplementation(async ({ where }: { where: { id: string } }) =>
     where.id === "p1" && JSON.stringify(where).includes('"member"') ? 1 : 0
   );
+});
+
+// ── Share to Project dialog data (DSM Workspace Notes, card Edit / View modal) ──
+describe("getCardProjectShareInfo", () => {
+  it("lists every project plus ones the card is already on, with the current selection", async () => {
+    loginAs("member");
+    setupCard({ authorId: "member" });
+    d.project.findMany.mockResolvedValue([{ id: "p1", code: "ACME-1", name: "Acme" }]);
+    d.boardNoteProjectShare.findMany.mockResolvedValue([
+      { projectId: "p1", project: { id: "p1", code: "ACME-1", name: "Acme" } },
+      { projectId: "old", project: { id: "old", code: null, name: "Archived" } },
+    ]);
+    const res = await getCardProjectShareInfo("n1");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.projects.map((p) => p.id)).toEqual(["p1", "old"]);
+    expect(res.selectedIds).toEqual(["p1", "old"]);
+  });
+
+  it("refuses people who can't edit the card", async () => {
+    loginAs("outsider");
+    setupCard({ authorId: "member" });
+    const res = await getCardProjectShareInfo("n1");
+    expect(res.ok).toBe(false);
+  });
 });
 
 // ── Sharing a card to projects ──────────────────────────────────────────────

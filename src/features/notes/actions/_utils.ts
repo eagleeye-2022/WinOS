@@ -1,6 +1,7 @@
 // Server-side helpers shared across note actions. Not a "use server" file.
 import { db } from "@/lib/db";
 import { isManagerOnProjectSharedNote } from "../project-notes-access";
+import { cardShareGrantsEdit } from "../card-share-access";
 
 /** Prisma `include` that loads what `canEditBoardNote` needs about a card's list and board. */
 export function boardNoteAccessInclude(userId: string) {
@@ -22,8 +23,9 @@ export function boardNoteAccessInclude(userId: string) {
 
 /**
  * Who may edit an iNotes card (content, checklist, ticks): its author, the list's author, the
- * board's owner, a list or board collaborator with edit rights, a manager on a DSM board, or any
- * manager once the card is shared to a project. `note` must be loaded with `boardNoteAccessInclude`.
+ * board's owner, a list or board collaborator with edit rights, someone the card was shared with
+ * directly, a manager on a DSM board, or any manager once the card is shared to a project. `note`
+ * must be loaded with `boardNoteAccessInclude`.
  */
 export async function canEditBoardNote(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -41,6 +43,14 @@ export async function canEditBoardNote(
   ) {
     return true;
   }
+  // Shared with this person directly on the card.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cardShare = await (db as any).boardNoteShare.findUnique({
+    where: { noteId_userId: { noteId: note.id, userId: user.id } },
+    select: { canEdit: true },
+  });
+  const seesViaListOrBoard = (thread?.shares?.length ?? 0) > 0 || (thread?.board?.shares?.length ?? 0) > 0;
+  if (cardShareGrantsEdit(cardShare, seesViaListOrBoard)) return true;
   // Project iNotes: any manager may edit a card that has been shared to a project.
   return isManagerOnProjectSharedNote(user.id, note.id);
 }

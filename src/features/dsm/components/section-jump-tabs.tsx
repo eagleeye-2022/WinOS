@@ -11,8 +11,9 @@ import { toast } from "@/components/shared/toast";
  * one found on screen wins (e.g. the report's Blockers tab falls back to its Blockers & Support
  * card when no resolved blockers are listed). When several day cards are open, the topmost one is used.
  *
- * The path: a line under the row (no dots), from the start of the first button's icon/label to the end
- * of the last button's, that fills in real time as you scroll. The fill
+ * The progress: drawn on the bar's own bottom border (no separate track or bar), a blue line from where
+ * the first button's icon/label starts to where the last button's ends (the buttons' content inset, not
+ * the bar's corners) that slides along in real time as you scroll. The fill
  * reaches a button's centre the moment that section reaches the top, just under the sticky bars (where
  * a tab jump lands it), and grows between buttons in proportion to the scroll in between. Empty at the
  * top of the page, full at the bottom; near the end the reading line sweeps down so sections that can't
@@ -56,35 +57,37 @@ export function SectionJumpTabs({
   emptyMessage?: string;
   className?: string;
 }) {
+  const barRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
-  const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const root = scrollRootRef.current;
+    const bar = barRef.current;
     const row = rowRef.current;
-    if (!root || !row) return;
+    if (!root || !bar || !row) return;
     let frame = 0;
 
     const update = () => {
       frame = 0;
-      const rowLeft = row.getBoundingClientRect().left;
-      const centers = tabs.map((_, i) => {
-        const b = btnRefs.current[i];
-        return b ? b.offsetLeft + b.offsetWidth / 2 : 0;
-      });
-      // The path runs from where the first button's icon/label starts to where the last one's ends,
-      // not from the row's edges.
+      // The progress runs along the bar's bottom border, from where the first button's icon/label starts
+      // to where the last button's ends — the same inset as the buttons' content, not the bar's corners.
+      const barRect = bar.getBoundingClientRect();
       const firstLabel = labelRefs.current[0];
       const lastLabel = labelRefs.current[tabs.length - 1];
-      const start = firstLabel ? firstLabel.getBoundingClientRect().left - rowLeft : 0;
-      const end = lastLabel ? lastLabel.getBoundingClientRect().right - rowLeft : row.clientWidth;
-      if (trackRef.current) {
-        trackRef.current.style.left = `${start}px`;
-        trackRef.current.style.width = `${Math.max(0, end - start)}px`;
-      }
+      const start = firstLabel ? Math.max(0, firstLabel.getBoundingClientRect().left - barRect.left) : 0;
+      const end = lastLabel
+        ? Math.min(barRect.width, lastLabel.getBoundingClientRect().right - barRect.left)
+        : barRect.width;
+      // Button centres where they are on screen (the row may be scrolled sideways on narrow screens).
+      const centers = tabs.map((_, i) => {
+        const b = btnRefs.current[i];
+        if (!b) return 0;
+        const r = b.getBoundingClientRect();
+        return r.left + r.width / 2 - barRect.left;
+      });
 
       // Everything below is in the scroll content's coordinates (0 = top of the scrolled content).
       const rootTop = root.getBoundingClientRect().top;
@@ -124,7 +127,10 @@ export function SectionJumpTabs({
       }
       x = Math.min(end, Math.max(start, x));
 
-      if (fillRef.current) fillRef.current.style.width = `${x - start}px`;
+      if (fillRef.current) {
+        fillRef.current.style.left = `${start}px`;
+        fillRef.current.style.width = `${Math.max(0, x - start)}px`;
+      }
     };
 
     const schedule = () => {
@@ -134,13 +140,18 @@ export function SectionJumpTabs({
     schedule();
     root.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
+    // On narrow screens the button row scrolls sideways, which moves the button centres.
+    const nav = row.parentElement;
+    nav?.addEventListener("scroll", schedule, { passive: true });
     // Opening / closing a day card moves sections without a scroll; the row resizes on narrow screens.
     const ro = new ResizeObserver(schedule);
+    ro.observe(bar);
     ro.observe(row);
     Array.from(root.children).forEach((c) => ro.observe(c));
     return () => {
       root.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
+      nav?.removeEventListener("scroll", schedule);
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
@@ -156,45 +167,49 @@ export function SectionJumpTabs({
   };
 
   return (
-    <nav
-      aria-label="Jump to section"
+    <div
+      ref={barRef}
       className={cn(
         // Glass: translucent fill, light edge and inner highlight; the sticky wrapper behind it blurs the page.
-        "w-full min-w-0 overflow-x-auto rounded-xl border border-white/40 bg-white/40 p-1 backdrop-blur-xl",
+        // overflow-hidden clips the progress line to the rounded corners.
+        "relative w-full min-w-0 overflow-hidden rounded-xl border border-white/40 bg-white/40 backdrop-blur-xl",
         "shadow-[0_8px_24px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.6)]",
         "dark:border-white/10 dark:bg-white/[0.06] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.08)]",
         className
       )}
     >
-      <div ref={rowRef} className="relative flex w-full min-w-max gap-1 pb-2">
-        {tabs.map((tab, i) => (
-          <button
-            key={tab.label}
-            ref={(el) => {
-              btnRefs.current[i] = el;
-            }}
-            type="button"
-            onClick={() => jump(tab)}
-            className={TAB_BUTTON}
-          >
-            <span
+      <nav aria-label="Jump to section" className="w-full overflow-x-auto p-1">
+        <div ref={rowRef} className="flex w-full min-w-max gap-1">
+          {tabs.map((tab, i) => (
+            <button
+              key={tab.label}
               ref={(el) => {
-                labelRefs.current[i] = el;
+                btnRefs.current[i] = el;
               }}
-              className="flex items-center gap-2"
+              type="button"
+              onClick={() => jump(tab)}
+              className={TAB_BUTTON}
             >
-              {tab.icon && <tab.icon size={15} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />}
-              {tab.label}
-            </span>
-          </button>
-        ))}
-
-        {/* Progress path: left/width set in update() to span the first label's start → last label's end. */}
-        <div ref={trackRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0.5 h-1">
-          <div className="absolute inset-0 rounded-full bg-foreground/10" />
-          <div ref={fillRef} className="absolute inset-y-0 left-0 w-0 rounded-full bg-primary" />
+              <span
+                ref={(el) => {
+                  labelRefs.current[i] = el;
+                }}
+                className="flex items-center gap-2"
+              >
+                {tab.icon && <tab.icon size={15} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />}
+                {tab.label}
+              </span>
+            </button>
+          ))}
         </div>
-      </div>
-    </nav>
+      </nav>
+
+      {/* Scroll progress drawn on the bar's bottom border itself (no separate track); width set in update(). */}
+      <div
+        ref={fillRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 h-[3px] w-0 bg-primary"
+      />
+    </div>
   );
 }

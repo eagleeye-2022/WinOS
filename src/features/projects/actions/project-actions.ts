@@ -615,13 +615,12 @@ export async function getProjectsAction(): Promise<Project[]> {
   const userMap = await getUserMap();
 
   const isPrivileged = await canViewAllProjects(session.user.id);
+  const user = await db.user.findUnique({ where: { id: session.user.id }, select: { name: true } });
+  const userName = user?.name || session.user.name || "";
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let whereCondition: any = {};
   if (!isPrivileged) {
-    const user = await db.user.findUnique({ where: { id: session.user.id } });
-    const userName = user?.name || session.user.name || "";
-
     whereCondition = {
       OR: [
         { members: { some: { userId: session.user.id } } },
@@ -657,9 +656,11 @@ export async function getProjectsAction(): Promise<Project[]> {
   });
   const counts = await projectTaskCounts(dbProjects.map((p) => p.id));
 
-  return dbProjects.map((p) =>
-    toProject({ ...p, tasks: [] }, userMap, counts.get(p.id) ?? { completed: 0, total: 0 })
-  );
+  return dbProjects.map((p) => ({
+    ...toProject({ ...p, tasks: [] }, userMap, counts.get(p.id) ?? { completed: 0, total: 0 }),
+    // Owner = Project.ownerId; legacy rows without one fall back to ownerName (same as the access rule above).
+    isOwnedByMe: p.ownerId ? p.ownerId === session.user.id : Boolean(userName) && p.ownerName === userName,
+  }));
 }
 
 /**
@@ -1166,6 +1167,7 @@ export async function createProjectAction(data: NewProjectFormData): Promise<Pro
       initials: initials,
       avatarColor: "bg-primary text-primary-foreground",
     },
+    isOwnedByMe: newProject.ownerId === session.user.id,
     status: "ACTIVE",
     totalHours: "00:00 h",
     billableHours: "00:00 h",
