@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ClipboardCheck, X } from "lucide-react";
 import { getSelfReviewReminderAction } from "../actions/self-review-reminder";
@@ -113,14 +114,17 @@ export function SelfReviewReminder() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (!open || !href) return null;
+  // `open` only turns true in an effect, so `document` exists whenever we get past this line.
+  if (!open || !href || typeof document === "undefined") return null;
 
   const goReview = () => {
     setOpen(false);
     router.push(href);
   };
 
-  return (
+  // Portalled to <body>: this is mounted in the top bar, whose backdrop blur makes `fixed` children
+  // position against the bar instead of the window — the pop-up showed at the top, cut off.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -166,6 +170,7 @@ export function SelfReviewReminder() {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
