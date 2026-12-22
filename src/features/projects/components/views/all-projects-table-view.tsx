@@ -5,7 +5,7 @@ import { UserName } from "@/components/shared/user-card";
 import React, { useState, useEffect, useRef } from "react";
 import { useUrlState, usePageViewState, usePageViewSet } from "@/lib/navigation/use-url-state";
 
-const PROJECT_LIST_TABS = ["ACTIVE", "INACTIVE", "COMPLETED", "TEMPLATES"] as const;
+const PROJECT_LIST_TABS = ["ACTIVE", "INACTIVE", "COMPLETED", "JOINED", "TEMPLATES"] as const;
 const PROJECT_CATEGORIES = ["DIGITAL", "SMM", "TEMPLATES"] as const;
 const PROJECT_LAYOUTS = ["LIST", "GRID"] as const;
 const SORT_DIRS = ["", "asc", "desc"] as const;
@@ -602,7 +602,7 @@ export function AllProjectsTableView({
   };
 
   // Tab / layout / search / sort live in the URL so the list is restored when returning to Srijan.
-  const [activeTab, setActiveTab] = useUrlState<"ACTIVE" | "INACTIVE" | "COMPLETED" | "TEMPLATES">("tab", "ACTIVE", {
+  const [activeTab, setActiveTab] = useUrlState<(typeof PROJECT_LIST_TABS)[number]>("tab", "ACTIVE", {
     allowed: PROJECT_LIST_TABS,
     history: "push",
   });
@@ -954,9 +954,14 @@ export function AllProjectsTableView({
       noneCount: none,
     };
   })();
-  const activeCount = currentCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "ACTIVE").length;
-  const inactiveCount = currentCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "INACTIVE").length;
-  const completedCount = currentCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "COMPLETED").length;
+  // Active / Inactive / Completed list only the projects the viewer owns; Joined lists every other
+  // project they can open (any status). A project without the flag counts as owned.
+  const isJoinedProject = (p: Project) => p.isOwnedByMe === false;
+  const ownedCategoryProjects = currentCategoryProjects.filter((p) => !isJoinedProject(p));
+  const activeCount = ownedCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "ACTIVE").length;
+  const inactiveCount = ownedCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "INACTIVE").length;
+  const completedCount = ownedCategoryProjects.filter((p) => (p.status || "").toUpperCase() === "COMPLETED").length;
+  const joinedCount = currentCategoryProjects.filter(isJoinedProject).length;
 
   // Filter projects
   const filteredProjects = localProjects.filter((project) => {
@@ -965,14 +970,17 @@ export function AllProjectsTableView({
     if (!matchesCategoryTab) return false;
 
     const statusUpper = (project.status || "").toUpperCase();
+    const joined = isJoinedProject(project);
     const matchesTab =
-      activeTab === "ACTIVE"
-        ? statusUpper === "ACTIVE"
-        : activeTab === "INACTIVE"
-          ? statusUpper === "INACTIVE"
-          : activeTab === "COMPLETED"
-            ? statusUpper === "COMPLETED"
-            : true;
+      activeTab === "JOINED"
+        ? joined
+        : activeTab === "ACTIVE"
+          ? !joined && statusUpper === "ACTIVE"
+          : activeTab === "INACTIVE"
+            ? !joined && statusUpper === "INACTIVE"
+            : activeTab === "COMPLETED"
+              ? !joined && statusUpper === "COMPLETED"
+              : true;
 
     const matchesStatusDropdown =
       statusFilter === "ALL" || project.status === statusFilter;
@@ -1574,6 +1582,18 @@ export function AllProjectsTableView({
           >
             <span>Completed Projects</span>
             <span className="text-xs opacity-75 font-mono">({completedCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("JOINED")}
+            title="Projects you can open but don't own"
+            className={`pb-1 transition-colors relative border-b-2 flex items-center gap-1.5 ${activeTab === "JOINED"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground hover:text-foreground border-transparent"
+              }`}
+          >
+            <span>Joined Projects</span>
+            <span className="text-xs opacity-75 font-mono">({joinedCount})</span>
           </button>
         </div>
 
