@@ -173,7 +173,8 @@ export async function getThreads(boardId: string, targetUserId?: string) {
             },
         include: {
           author: { select: { id: true, name: true, email: true, image: true } },
-          shares: { select: { userId: true } },
+          // canEdit marks direct card shares (DIRECT_CARD_SHARE) — those people may edit the card.
+          shares: { select: { userId: true, canEdit: true } },
           checklistItems: { orderBy: { position: "asc" } },
           projectShares: {
             select: { projectId: true, project: { select: { name: true } } },
@@ -231,7 +232,7 @@ export async function getHistory(targetUserId?: string) {
     include: {
       thread: { select: { id: true, title: true, boardId: true, board: { select: { name: true } } } },
       author: { select: { id: true, name: true, email: true, image: true } },
-      shares: { select: { userId: true } },
+      shares: { select: { userId: true, canEdit: true } },
       checklistItems: { orderBy: { position: "asc" } },
     },
     orderBy: { updatedAt: "desc" },

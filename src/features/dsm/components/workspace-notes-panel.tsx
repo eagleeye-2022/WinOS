@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toggleBoardNoteItem } from "@/features/notes/actions/toggle-board-note-item";
 import { EditNoteModal } from "@/features/notes/components/edit-note-modal";
+import { ShareCardDialog } from "@/features/notes/components/share-card-dialog";
 import type { SharedNoteData } from "../queries";
 import { toTitleCase } from "@/lib/utils";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
@@ -347,6 +348,8 @@ export function WorkspaceNotesPanel({
   const [editingNote, setEditingNote] = usePageViewState<SharedNoteData | null>("WorkspaceNotesPanel:editingNote", null);
   // Pinned cards go first. Personal to this browser (no database change).
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  // Card whose Share Note dialog is open (a short-lived dialog step — not remembered).
+  const [sharingNoteId, setSharingNoteId] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -439,6 +442,22 @@ export function WorkspaceNotesPanel({
                           <Pencil size={11} />
                         </span>
                       )}
+                      {/* Share (tabs: people / project): the people who may edit the card may share it
+                          (shareBoardNote / shareNoteToProjects). */}
+                      {note.canEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSharingNoteId(note.id);
+                          }}
+                          title="Share"
+                          aria-label="Share note"
+                          className="rounded p-0.5 cursor-pointer hover:bg-slate-900/10 dark:hover:bg-slate-100/10"
+                        >
+                          <Share2 size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -468,6 +487,17 @@ export function WorkspaceNotesPanel({
           canEdit={editingNote.canEdit}
           onClose={() => setEditingNote(null)}
           onSaved={() => router.refresh()}
+          showShare
+          onShared={() => router.refresh()}
+        />
+      )}
+
+      {sharingNoteId && (
+        <ShareCardDialog
+          key={sharingNoteId}
+          noteId={sharingNoteId}
+          onClose={() => setSharingNoteId(null)}
+          onShared={() => router.refresh()}
         />
       )}
     </div>

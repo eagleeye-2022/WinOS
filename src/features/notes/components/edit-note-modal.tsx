@@ -1,11 +1,12 @@
 "use client";
 
-import { useTransition } from "react";
-import { X, Plus, Loader2, History } from "lucide-react";
+import { useState, useTransition } from "react";
+import { X, Plus, Loader2, History, Share2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { updateBoardNote } from "../actions/update-board-note";
 import { NoteTimelineDrawer } from "./note-timeline";
+import { ShareCardDialog } from "./share-card-dialog";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 
 const RichTextEditor = dynamic(() => import("@/components/RichTextEditor"), {
@@ -58,6 +59,14 @@ export interface EditNoteModalProps<T extends EditNoteModalData> {
   onSaved?: () => void | Promise<void>;
   /** Show the card's activity timeline under the card (iNotes / Project iNotes; off for DSM). */
   showTimeline?: boolean;
+  /**
+   * Show a Share button next to View Timeline (iNotes, DSM Workspace Notes), opening the Share Card
+   * dialog (tabs: Share with People / Share to Project). Only shown when the user may edit the card
+   * — the same people shareBoardNote and shareNoteToProjects let share it.
+   */
+  showShare?: boolean;
+  /** Called after the card's people / project shares were saved (the card stays open). */
+  onShared?: () => void | Promise<void>;
 }
 
 export function EditNoteModal<T extends EditNoteModalData>({
@@ -67,10 +76,15 @@ export function EditNoteModal<T extends EditNoteModalData>({
   onClose,
   onSaved,
   showTimeline = false,
+  showShare = false,
+  onShared,
 }: EditNoteModalProps<T>) {
   const [isPending, startTransition] = useTransition();
   const [timelineOpen, setTimelineOpen] = usePageViewState("EditNoteModal:timelineOpen", false);
+  // Not remembered across navigation: the share selection is a short-lived dialog step.
+  const [shareOpen, setShareOpen] = useState(false);
   const isReadOnly = !canEdit;
+  const canShare = showShare && canEdit;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,15 +127,29 @@ export function EditNoteModal<T extends EditNoteModalData>({
           <span className="text-sm font-bold text-foreground">
             {isReadOnly ? "View Note Card" : "Edit Note Card"}
           </span>
-          {showTimeline && (
-            <button
-              type="button"
-              onClick={() => setTimelineOpen(true)}
-              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs hover:bg-accent transition-colors"
-            >
-              <History size={13} />
-              View Timeline
-            </button>
+          {(canShare || showTimeline) && (
+            <div className="flex items-center gap-2">
+              {canShare && (
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs hover:bg-accent transition-colors"
+                >
+                  <Share2 size={13} />
+                  Share
+                </button>
+              )}
+              {showTimeline && (
+                <button
+                  type="button"
+                  onClick={() => setTimelineOpen(true)}
+                  className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs hover:bg-accent transition-colors"
+                >
+                  <History size={13} />
+                  View Timeline
+                </button>
+              )}
+            </div>
           )}
           {/* <button
             type="button"
@@ -303,6 +331,15 @@ export function EditNoteModal<T extends EditNoteModalData>({
           )}
         </div>
       </form>
+
+      {canShare && shareOpen && (
+        <ShareCardDialog
+          key={note.id}
+          noteId={note.id}
+          onClose={() => setShareOpen(false)}
+          onShared={onShared}
+        />
+      )}
 
       {showTimeline && timelineOpen && (
         <NoteTimelineDrawer

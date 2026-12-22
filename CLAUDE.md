@@ -283,7 +283,13 @@ gives access to every list and card on the board, a list share (`ThreadShare`) t
 copied down any more. `BoardNoteShare` rows are direct card shares, written with `canEdit: true` as a marker
 (`DIRECT_CARD_SHARE`); `canEdit: false` rows are legacy inherited copies, dropped when the person leaves the list/board
 or the card moves away (`dropInheritedCardShares`). Queries listing shared cards must check card, list **and** board
-shares. Share pickers list active non-CLIENT users only (`getShareRecipients`, enforced by `checkShareRecipients`).
+shares. A direct card share lets that person **edit** the card (`cardShareGrantsEdit` in `card-share-access.ts`, used by
+`canEditBoardNote`, the workspace's `canEditNote` and DSM Workspace Notes' `canEdit`); a `canEdit: false` row of someone on
+the list/board defers to that share. Anyone who may edit a card may share it through **one Share button** — on iNotes
+board cards, on DSM Workspace Notes cards (next to the pin) and next to View Timeline in `EditNoteModal` (`showShare`) —
+opening `ShareCardDialog` with two tabs: Share with People (`ShareWithPeoplePanel`, `getCardShareInfo` →
+`shareBoardNote`) and Share to Project (`ShareToProjectPanel`, `getCardProjectShareInfo` → `shareNoteToProjects`). Each
+tab loads its own data and saves on its own. Share pickers list active non-CLIENT users only (`getShareRecipients`, enforced by `checkShareRecipients`).
 Managers may rename/share/delete a list only on DSM boards or where they have edit rights (`canManageThread`).
 
 **Dual mention storage**: blockers and support-needs store @mentions both as a legacy

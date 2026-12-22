@@ -14,8 +14,8 @@ const mocks = vi.hoisted(() => {
     thread: { findUnique: fn(), create: fn() },
     threadShare: { findMany: fn(), deleteMany: fn(), upsert: fn(), createMany: fn() },
     boardNote: { findUnique: fn(), create: fn(), update: fn() },
-    boardNoteShare: { findMany: fn(), deleteMany: fn(), updateMany: fn(), createMany: fn() },
-    boardNoteChecklistItem: { createMany: fn() },
+    boardNoteShare: { findMany: fn(), findUnique: fn(), deleteMany: fn(), updateMany: fn(), createMany: fn() },
+    boardNoteChecklistItem: { createMany: fn(), deleteMany: fn() },
     boardNoteProjectShare: { count: fn() },
     boardNoteActivity: { create: fn() },
   };
@@ -31,6 +31,9 @@ import { shareThread } from "@/features/notes/actions/share-thread";
 import { shareBoard } from "@/features/notes/actions/share-board";
 import { createBoardNote } from "@/features/notes/actions/create-board-note";
 import { moveBoardNote } from "@/features/notes/actions/move-board-note";
+import { updateBoardNote } from "@/features/notes/actions/update-board-note";
+import { canEditBoardNote } from "@/features/notes/actions/_utils";
+import { cardShareGrantsEdit } from "@/features/notes/card-share-access";
 
 const d = mocks.db;
 
@@ -62,6 +65,55 @@ beforeEach(() => {
   d.boardShare.findMany.mockResolvedValue([]);
   d.threadShare.findMany.mockResolvedValue([]);
   d.boardNoteShare.findMany.mockResolvedValue([]);
+  d.boardNoteShare.findUnique.mockResolvedValue(null);
+});
+
+// ── People a card is shared with may edit it ────────────────────────────────
+describe("card shares give edit rights", () => {
+  // Ann is neither author nor on the list / board.
+  const othersCard = (threadShares: unknown[] = [], boardShares: unknown[] = []) => ({
+    id: "n1",
+    authorId: "owner",
+    threadId: "t1",
+    thread: { authorId: "owner", boardId: "b1", shares: threadShares, board: { type: "PERSONAL", ownerId: "owner", shares: boardShares } },
+  });
+  const ann = { id: "ann", role: "TEAM_MEMBER" };
+
+  it("pure rule: direct share edits; an old inherited copy defers to the list/board share", () => {
+    expect(cardShareGrantsEdit(null, false)).toBe(false);
+    expect(cardShareGrantsEdit({ canEdit: true }, true)).toBe(true);
+    expect(cardShareGrantsEdit({ canEdit: false }, false)).toBe(true); // old direct share
+    expect(cardShareGrantsEdit({ canEdit: false }, true)).toBe(false); // inherited copy of a view-only share
+  });
+
+  it("someone the card is shared with directly may edit it", async () => {
+    d.boardNoteShare.findUnique.mockResolvedValue({ canEdit: true });
+    expect(await canEditBoardNote(othersCard(), ann)).toBe(true);
+    expect(d.boardNoteShare.findUnique).toHaveBeenCalledWith({
+      where: { noteId_userId: { noteId: "n1", userId: "ann" } },
+      select: { canEdit: true },
+    });
+  });
+
+  it("a view-only list collaborator with an old inherited copy still may not edit", async () => {
+    d.boardNoteShare.findUnique.mockResolvedValue({ canEdit: false });
+    expect(await canEditBoardNote(othersCard([{ userId: "ann", canEdit: false }]), ann)).toBe(false);
+  });
+
+  it("without any share the card stays read-only", async () => {
+    expect(await canEditBoardNote(othersCard(), ann)).toBe(false);
+  });
+
+  it("updateBoardNote accepts the edit of a direct share recipient", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: "ann", role: "TEAM_MEMBER" } });
+    d.boardNote.findUnique.mockResolvedValue(othersCard());
+    d.boardNoteShare.findUnique.mockResolvedValue({ canEdit: true });
+    d.boardNote.update.mockResolvedValue({});
+    const res = await updateBoardNote({}, fd({ id: "n1", content: "<p>Added by Ann</p>", item: "New step" }));
+    expect(res.message).toBe("updated");
+    expect(d.boardNote.update).toHaveBeenCalled();
+    expect(d.boardNoteChecklistItem.createMany).toHaveBeenCalled();
+  });
 });
 
 // ── Share Note ──────────────────────────────────────────────────────────────

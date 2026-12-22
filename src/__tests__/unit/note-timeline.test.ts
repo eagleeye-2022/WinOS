@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
     thread: { findUnique: fn(), create: fn(), update: fn() },
     threadShare: { findMany: fn(), createMany: fn() },
     boardNote: { findUnique: fn(), create: fn(), update: fn() },
-    boardNoteShare: { createMany: fn() },
+    boardNoteShare: { createMany: fn(), findUnique: fn() },
     boardNoteChecklistItem: { findUnique: fn(), update: fn(), deleteMany: fn(), createMany: fn() },
     boardNoteProjectShare: { findMany: fn(), deleteMany: fn(), createMany: fn(), count: fn() },
     boardNoteActivity: { create: fn(), findMany: fn() },

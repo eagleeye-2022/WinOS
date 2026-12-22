@@ -20,6 +20,7 @@ import {
 } from "./core-daily-tasks";
 import { ensurePersonalRoutines, istDayStart } from "./personal-dsmb";
 import { findShortTasksParents } from "./short-tasks";
+import { cardShareGrantsEdit } from "@/features/notes/card-share-access";
 import { matchesDsmRecurrence, parseRule } from "./recurring-utils";
 import {
   LEARNING_PROJECT_CATEGORY,
@@ -1232,6 +1233,8 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
         },
       },
       projectShares: { select: { projectId: true } },
+      // The viewer's own card-share row: a card shared with them directly may be edited by them.
+      shares: { where: { userId: viewerId }, select: { canEdit: true } },
       author: { select: { name: true, email: true, role: true } },
       checklistItems: { orderBy: { position: "asc" } },
     },
@@ -1251,13 +1254,18 @@ export async function getSharedWorkspaceNotes(targetUserId?: string): Promise<{ 
     authorName: n.author.name || n.author.email.split("@")[0],
     authorRole: n.author.role,
     // Same rule as the server's canEditBoardNote (notes/actions/_utils): author, list author,
-    // board owner, list/board editors, and managers on DSM boards or project-shared cards.
+    // board owner, list/board editors, people the card was shared with directly, and managers on
+    // DSM boards or project-shared cards.
     canEdit:
       n.authorId === viewerId ||
       n.thread?.authorId === viewerId ||
       n.thread?.board?.ownerId === viewerId ||
       n.thread?.shares?.[0]?.canEdit === true ||
       n.thread?.board?.shares?.[0]?.canEdit === true ||
+      cardShareGrantsEdit(
+        n.shares?.[0],
+        (n.thread?.shares?.length ?? 0) > 0 || (n.thread?.board?.shares?.length ?? 0) > 0
+      ) ||
       (viewerRole === "MANAGER" && (n.thread?.board?.type === "DSM" || (n.projectShares?.length ?? 0) > 0)),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     checklistItems: n.checklistItems.map((c: any) => ({
