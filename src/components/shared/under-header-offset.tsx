@@ -15,7 +15,9 @@ import { usePathname } from "next/navigation";
  *    `scrollIntoView` still lands below the bar;
  *  - its `position: sticky` bars get top += offset, so they stick just under the bar, not behind it.
  * Content ends up in exactly the same place (no jump); it now just scrolls up behind the glass.
- * A page with no such scroller (e.g. a fixed toolbar above an inner list) keeps main's padding.
+ * A page with no such scroller (e.g. a fixed toolbar above an inner list) keeps main's padding, and so
+ * does a page that marks itself `data-header-offset-static` (e.g. two side-by-side scrollers, where
+ * moving the offset into one would leave the other's top — like a sticky Back bar — behind the bar).
  *
  * Re-checked on navigation, on DOM changes (pages swap their scroller on load) and on resize.
  * Only inline styles it set itself are touched, and they are restored when the scroller changes.
@@ -51,6 +53,7 @@ export function UnderHeaderOffset({ offset }: { offset: number }) {
 
     /** Outermost tall vertical scroller at the top edge of main's content, following only that edge. */
     const findScroller = (): HTMLElement | null => {
+      if (root.querySelector("[data-header-offset-static]")) return null;
       const rr = root.getBoundingClientRect();
       const edge = rr.top + px(getComputedStyle(root).paddingTop) + 1;
       let level: Element[] = Array.from(root.children);

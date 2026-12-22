@@ -40,7 +40,9 @@ export default async function MemberReviewPage({ params, searchParams }: Props) 
     : review.entries.find((e) => relativeDayLabel(e.date) === "Today");
 
   return (
-    <div className="flex h-full min-h-0">
+    // data-header-offset-static: the DSM and the side panel scroll separately, so the page stays
+    // below the floating top bar (otherwise the sticky Back bar would sit behind it).
+    <div data-header-offset-static className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <MemberReviewDetail
           review={review}
