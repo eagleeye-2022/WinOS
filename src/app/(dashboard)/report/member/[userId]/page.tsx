@@ -57,7 +57,9 @@ export default async function ReportMemberPage({ params, searchParams }: Props) 
   const selectedDateStr = dateParam ?? (activeEntry ? toIsoDateStr(toUtcDate(activeEntry.date)) : todayStr);
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden">
+    // data-header-offset-static: the report and the side panel scroll separately, so the page stays
+    // below the floating top bar (otherwise the sticky Back bar would sit behind it).
+    <div data-header-offset-static className="flex h-full min-h-0 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <DsrMemberReview
           review={review}
