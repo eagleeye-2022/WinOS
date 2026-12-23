@@ -654,12 +654,20 @@ export async function getProjectsAction(): Promise<Project[]> {
     include: PROJECT_LIST_INCLUDE,
     orderBy: { createdAt: "desc" },
   });
-  const counts = await projectTaskCounts(dbProjects.map((p) => p.id));
+  const [counts, myMemberships] = await Promise.all([
+    projectTaskCounts(dbProjects.map((p) => p.id)),
+    db.projectMember.findMany({ where: { userId: session.user.id }, select: { projectId: true } }),
+  ]);
+  const myMemberProjectIds = new Set(myMemberships.map((m) => m.projectId));
 
   return dbProjects.map((p) => ({
     ...toProject({ ...p, tasks: [] }, userMap, counts.get(p.id) ?? { completed: 0, total: 0 }),
-    // Owner = Project.ownerId; legacy rows without one fall back to ownerName (same as the access rule above).
-    isOwnedByMe: p.ownerId ? p.ownerId === session.user.id : Boolean(userName) && p.ownerName === userName,
+    // "Mine" (Active / Inactive / Completed rather than Joined) = I'm a user of the project, as its
+    // Users tab lists them (getProjectMembersAction): a ProjectMember, or the Project Owner
+    // (Project.ownerId; legacy rows without one fall back to ownerName, same as the access rule above).
+    isOwnedByMe:
+      myMemberProjectIds.has(p.id) ||
+      (p.ownerId ? p.ownerId === session.user.id : Boolean(userName) && p.ownerName === userName),
   }));
 }
 

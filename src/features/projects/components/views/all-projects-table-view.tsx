@@ -954,7 +954,7 @@ export function AllProjectsTableView({
       noneCount: none,
     };
   })();
-  // Active / Inactive / Completed list only the projects the viewer owns; Joined lists every other
+  // Active / Inactive / Completed list only the projects the viewer is a user of (member or owner); Joined lists every other
   // project they can open (any status). A project without the flag counts as owned.
   const isJoinedProject = (p: Project) => p.isOwnedByMe === false;
   const ownedCategoryProjects = currentCategoryProjects.filter((p) => !isJoinedProject(p));
@@ -1586,7 +1586,7 @@ export function AllProjectsTableView({
           <button
             type="button"
             onClick={() => setActiveTab("JOINED")}
-            title="Projects you can open but don't own"
+            title="Projects you can open but aren't a user of"
             className={`pb-1 transition-colors relative border-b-2 flex items-center gap-1.5 ${activeTab === "JOINED"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground hover:text-foreground border-transparent"

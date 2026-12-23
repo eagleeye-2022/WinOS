@@ -230,7 +230,7 @@ export interface Project {
   name: string;
   progressPercent: number; // e.g. 49%
   owner: ProjectOwner;
-  /** Set by the project list: the viewer owns it (Active / Inactive / Completed tabs) or not (Joined). */
+  /** Set by the project list: the viewer is a user of it — member or owner (Active / Inactive / Completed tabs) or not (Joined). */
   isOwnedByMe?: boolean;
   status: ProjectStatus;
   projectCategory?: ProjectType; // CLIENT_DELIVERY (7-Phase SOP) or INTERNAL_BUILD (Flat)
