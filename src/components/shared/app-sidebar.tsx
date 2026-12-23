@@ -32,6 +32,7 @@ import {
   Banknote,
   PanelLeftClose,
   PanelLeftOpen,
+  UserPlus,
 } from "lucide-react";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { cn } from "@/lib/utils";
@@ -141,6 +142,9 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   }
   if (label === "Team Payroll") {
     return isUnder(pathname, ROUTES.pulseTeamPayroll);
+  }
+  if (label === "Team Onboarding") {
+    return isUnder(pathname, ROUTES.pulseOnboarding);
   }
   if (label === "Regularization") {
     return isUnder(pathname, ROUTES.pulseRegularization);
@@ -287,6 +291,8 @@ export function AppSidebar({
       ...(pulseTeam.attendance ? [{ label: "Team Attendance", href: ROUTES.pulseTeamAttendance, icon: Users2 }] : []),
       { label: "My Payroll", href: ROUTES.pulsePayroll, icon: Wallet },
       ...(pulseTeam.payroll ? [{ label: "Team Payroll", href: ROUTES.pulseTeamPayroll, icon: Banknote }] : []),
+      // Pulse admins for now (the page checks it too); its own matrix row comes with the backend.
+      ...(pulseTeam.admin ? [{ label: "Team Onboarding", href: ROUTES.pulseOnboarding, icon: UserPlus }] : []),
       // Hidden for now — Regularization is a tab on My / Team Attendance.
       // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
       {
