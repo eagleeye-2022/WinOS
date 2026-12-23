@@ -1592,7 +1592,7 @@ export function AllProjectsTableView({
                 : "text-muted-foreground hover:text-foreground border-transparent"
               }`}
           >
-            <span>Joined Projects</span>
+            <span>Join Projects</span>
             <span className="text-xs opacity-75 font-mono">({joinedCount})</span>
           </button>
         </div>
