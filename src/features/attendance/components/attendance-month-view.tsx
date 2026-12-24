@@ -42,8 +42,8 @@ function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; 
       return { label: "Holiday", sub: record.holidayInfo?.name, tone: "violet" };
     case "WEEKEND":
       return record.checkInTime
-        ? { label: "Present", sub: "Weekend", tone: "green" }
-        : { label: "Weekend", tone: "gray" };
+        ? { label: "Present", sub: "Rest Day", tone: "green" }
+        : { label: "Rest Day", tone: "gray" };
     default:
       // A manager marked the day absent (markAttendanceAbsentAction).
       if (record.markedAbsent) return { label: "Absent", tone: "red" };
@@ -75,7 +75,7 @@ const LEGEND: { label: string; tone: PulseTone }[] = [
   { label: "Leave / Half day / Early leave", tone: "amber" },
   { label: "Absent / Action required", tone: "red" },
   { label: "Holiday", tone: "violet" },
-  { label: "Weekend", tone: "gray" },
+  { label: "Rest Day", tone: "gray" },
 ];
 
 export function AttendanceMonthView({
@@ -86,9 +86,9 @@ export function AttendanceMonthView({
   year,
   todayKey = istDateKey(),
 }: AttendanceMonthViewProps) {
-  const daysOfWeek = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  // Whole Mon–Sun weeks covering the month; edge days belong to the neighbouring months.
+  // Whole Sun–Sat rows covering the month; edge days belong to the neighbouring months.
   const keys = monthKeys(monthIndex, year);
   const firstKey = weekKeysFor(keys[0])[0];
   const lastKey = weekKeysFor(keys[keys.length - 1])[6];

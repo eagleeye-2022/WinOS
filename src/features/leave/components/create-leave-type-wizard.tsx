@@ -168,7 +168,7 @@ const PRESET_LEAVE_TYPES = [
   { name: "Privilege Leave", code: "PL", category: "Paid", entitlement: 15, desc: "Earned leave accrued through service tenure." },
   { name: "Maternity Leave", code: "ML", category: "Paid", entitlement: 180, desc: "Statutory paid leave for female team members for prenatal and postnatal care." },
   { name: "Paternity Leave", code: "PTL", category: "Paid", entitlement: 15, desc: "Leave granted to male team members around the birth/adoption of a child." },
-  { name: "Comp Off", code: "COMP", category: "Paid", entitlement: 0, desc: "Compensatory time off earned by working extra hours, holidays or weekends." },
+  { name: "Comp Off", code: "COMP", category: "Paid", entitlement: 0, desc: "Compensatory time off earned by working extra hours, holidays or rest days." },
   { name: "Loss of Pay (LOP)", code: "LOP", category: "Unpaid", entitlement: 0, desc: "Unpaid leave for absences beyond allotted paid leave quota." },
   { name: "Floating Holiday", code: "FH", category: "Paid", entitlement: 3, desc: "Optional cultural, festive or religious holiday from designated list." },
   { name: "Early Leave", code: "EL", category: "Paid", entitlement: 2, desc: "Short permission to leave workplace 1-2 hours early." },
@@ -1778,8 +1778,8 @@ export function CreateLeaveTypeWizard({
                 <div className="space-y-1.5 rounded-md border border-border/60 bg-muted/40 p-3 text-muted-foreground">
                   <p className="font-medium text-foreground">Always on — applies to every leave type.</p>
                   <p>
-                    When full or half-day leave next to weekends or company holidays makes 3 or more days
-                    in a row, those weekend / holiday days are counted as leave too. Example: leave on Friday
+                    When full or half-day leave next to rest days or company holidays makes 3 or more days
+                    in a row, those rest days / holidays are counted as leave too. Example: leave on Friday
                     with Saturday–Sunday off is charged as 3 days.
                   </p>
                 </div>

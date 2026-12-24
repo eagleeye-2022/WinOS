@@ -176,7 +176,7 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
 
 /**
  * Month calendar for the signed-in user, or — for managers — for `forUserId`.
- * Records are padded to whole Mon–Sun weeks so week and month views can render edge days;
+ * Records are padded to whole Sun–Sat weeks so week and month views can render edge days;
  * the summary and action items only cover the requested month.
  */
 export async function getMyAttendanceData(monthIndex?: number, year?: number, forUserId?: string) {

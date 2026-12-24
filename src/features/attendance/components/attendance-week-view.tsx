@@ -53,8 +53,8 @@ function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): 
         : { label: "Absent", tone: "red" };
     case "WEEKEND":
       return record.checkInTime
-        ? { label: "Present (Weekend)", tone: "green" }
-        : { label: "Weekend", tone: "amber" };
+        ? { label: "Present (Rest Day)", tone: "green" }
+        : { label: "Rest Day", tone: "amber" };
     case "HOLIDAY":
       return { label: record.holidayInfo?.name || "Holiday", tone: "violet" };
     default:

@@ -68,7 +68,7 @@ export function TeamShiftSummaryView() {
             Team Shift Summary
           </h1>
         </div>
-
+
       </div>
 
       {/* Filter Row */}
@@ -90,7 +90,7 @@ export function TeamShiftSummaryView() {
             <option value="All">All Modes</option>
             <option value="Office">Office</option>
             <option value="Remote">Remote</option>
-            <option value="Weekend">Weekend</option>
+            <option value="Weekend">Rest Day</option>
           </select>
         </div>
 
@@ -164,7 +164,7 @@ export function TeamShiftSummaryView() {
                       {item.status === "Weekend" && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-zinc-100 text-zinc-600 border border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-400">
                           <Minus className="w-3 h-3" />
-                          Weekend
+                          Rest Day
                         </span>
                       )}
                       {item.status === "Absent" && (
@@ -185,7 +185,7 @@ export function TeamShiftSummaryView() {
                         ) : (
                           <Minus className="w-3 h-3 text-muted-foreground" />
                         )}
-                        <span>{item.workMode}</span>
+                        <span>{item.workMode === "Weekend" ? "Rest Day" : item.workMode}</span>
                       </span>
                     </td>
                   </tr>

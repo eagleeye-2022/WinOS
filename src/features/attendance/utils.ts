@@ -101,13 +101,12 @@ export function isWeekendKey(key: string, saturdaysOff: readonly number[] = ALL_
   return day === 6 && saturdaysOff.includes(Math.ceil(d.getUTCDate() / 7));
 }
 
-/** Monday→Sunday keys of the week containing `key`. */
+/** Sunday→Saturday keys of the week containing `key` (Pulse weeks and month grids start on Sunday). */
 export function weekKeysFor(key: string): string[] {
   const d = dateFromKey(key);
   if (!d) return [];
-  const mondayOffset = (d.getUTCDay() + 6) % 7;
-  const monday = addDaysToKey(key, -mondayOffset);
-  return Array.from({ length: 7 }, (_, i) => addDaysToKey(monday, i));
+  const sunday = addDaysToKey(key, -d.getUTCDay());
+  return Array.from({ length: 7 }, (_, i) => addDaysToKey(sunday, i));
 }
 
 /** All keys of a month (monthIndex is 0-based). */

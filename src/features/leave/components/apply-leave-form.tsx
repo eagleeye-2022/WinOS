@@ -306,7 +306,7 @@ export function ApplyLeaveForm({
     const text = `${days} Day${days === 1 ? "" : "s"}`;
     const sandwichPart =
       preview.sandwichedDays > 0
-        ? `${preview.sandwichedDays} weekend/holiday day${preview.sandwichedDays === 1 ? "" : "s"} (sandwich policy: ${preview.sandwichLabel})`
+        ? `${preview.sandwichedDays} rest day${preview.sandwichedDays === 1 ? "" : "s"}/holiday${preview.sandwichedDays === 1 ? "" : "s"} (sandwich policy: ${preview.sandwichLabel})`
         : null;
     if (dayType === "HALF_DAY") {
       const sessionLabel = session === "FIRST_HALF" ? "First Half" : "Second Half";

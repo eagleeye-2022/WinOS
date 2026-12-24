@@ -281,7 +281,7 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   } else if (todayDay.resolved.status === "HOLIDAY") {
     todaySummary = todayDay.holiday?.name || "Holiday";
   } else if (todayDay.resolved.status === "WEEKEND") {
-    todaySummary = "Weekend";
+    todaySummary = "Rest Day";
   }
 
   return {

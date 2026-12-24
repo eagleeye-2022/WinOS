@@ -121,7 +121,7 @@ async function notifyResandwiched(
       {
         userId,
         title: "Leave days updated (sandwich policy)",
-        message: `Your ${c.leaveTypeName} (${leaveDateLabel(c.fromKey, c.toKey)}) now counts ${plural(c.after)} instead of ${plural(c.before)} — the leave next to it was cancelled or rejected, so the weekend / holiday days around it are counted again.`,
+        message: `Your ${c.leaveTypeName} (${leaveDateLabel(c.fromKey, c.toKey)}) now counts ${plural(c.after)} instead of ${plural(c.before)} — the leave next to it was cancelled or rejected, so the rest days / holidays around it are counted again.`,
         relatedEntryId: c.id,
       },
     ], { link: ROUTES.pulseLeaveRequest(c.id) });

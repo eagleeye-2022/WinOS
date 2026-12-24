@@ -33,7 +33,7 @@ export function scheduleDayLabel(d: DayLabelInput): DayLabel | null {
     return { label: checkedInLabel(d.workMode), tone: "success" };
   }
   if (status === "HOLIDAY") return { label: d.holidayName || "Holiday", tone: "warning" };
-  if (status === "WEEKEND") return { label: "Weekend", tone: "warning" };
+  if (status === "WEEKEND") return { label: "Rest Day", tone: "warning" };
   if (status === "ON_LEAVE") {
     return d.leaveStatus === "PENDING"
       ? { label: "Leave pending", tone: "warning" }

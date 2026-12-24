@@ -184,7 +184,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
               <option value="On Leave">On Leave</option>
               <option value="Absent">Absent</option>
               <option value="Not Checked In">Not Checked In (today)</option>
-              <option value="Day Off">Day Off (weekend / holiday)</option>
+              <option value="Day Off">Day Off (rest day / holiday)</option>
             </select>
             <select value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)} className={selectCls}>
               <option value="All">All Modes</option>

@@ -89,12 +89,12 @@ export function TeamLeavePayrollView() {
               <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="py-4 px-6">Team Member</th>
                 <th className="py-4 px-6 text-center">Total Days</th>
-                <th className="py-4 px-6 text-center">Weekend</th>
+                <th className="py-4 px-6 text-center">Rest Days</th>
                 <th className="py-4 px-6 text-center">Payable Days</th>
                 <th className="py-4 px-6 text-center">Loss of Pay</th>
                 <th
                   className="py-4 px-6 text-center"
-                  title="Weekend / holiday days charged as leave under the sandwich policy (approved leave starting this month)"
+                  title="Rest days / holidays charged as leave under the sandwich policy (approved leave starting this month)"
                 >
                   Sandwich Days
                 </th>
