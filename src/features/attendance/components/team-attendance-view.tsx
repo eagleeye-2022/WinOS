@@ -48,7 +48,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
   const [dateKey, setDateKey] = useState(() => istDateKey());
   const dateLabel = dateKey === istDateKey() ? `Today, ${formatShortDate(dateKey)}` : formatShortDate(dateKey);
   const [teamMembers, setTeamMembers] = useState<TeamMemberAttendance[]>([]);
-  const [counts, setCounts] = useState({ total: 0, workingNow: 0, completed: 0, onLeave: 0, absent: 0, notCheckedIn: 0, dayOff: 0 });
+  const [counts, setCounts] = useState({ total: 0, workingNow: 0, present: 0, halfDay: 0, onLeave: 0, absent: 0, notCheckedIn: 0, restDay: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [isPending, startTransition] = useTransition();
 
@@ -99,14 +99,13 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
 
   const STATUS_TONE: Record<TeamMemberAttendance["status"], PulseTone> = {
     "Working Now": "blue",
-    Completed: "green",
+    Present: "green",
+    "Half Day": "amber",
     "On Leave": "amber",
     Absent: "red",
     "Not Checked In": "gray",
-    "Day Off": "gray",
+    "Rest Day": "gray",
   };
-  // Shown as "Present" (the data still calls a checked-in, checked-out day "Completed").
-  const statusLabel = (s: TeamMemberAttendance["status"]) => (s === "Completed" ? "Present" : s);
   // The "Not Checked In" tile shows only when someone hasn't checked in yet today (or it's the active filter).
   const showNotCheckedIn = counts.notCheckedIn > 0 || statusFilter === "Not Checked In";
 
@@ -121,12 +120,12 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
       value: counts.total,
       tone: "blue",
       icon: <Users className="h-4 w-4" />,
-      note: counts.dayOff > 0 ? `${counts.dayOff} on a day off` : undefined,
+      note: counts.restDay > 0 ? `${counts.restDay} on a rest day` : undefined,
       onClick: pickStatus("All"),
       active: statusFilter === "All",
     },
     { label: "Working Now", value: counts.workingNow, tone: "blue", icon: <Clock className="h-4 w-4" />, onClick: pickStatus("Working Now"), active: statusFilter === "Working Now" },
-    { label: "Present", value: counts.completed, tone: "green", icon: <CheckCircle2 className="h-4 w-4" />, onClick: pickStatus("Completed"), active: statusFilter === "Completed" },
+    { label: "Present", value: counts.present, tone: "green", icon: <CheckCircle2 className="h-4 w-4" />, note: counts.halfDay > 0 ? `+ ${counts.halfDay} half day` : undefined, onClick: pickStatus("Present"), active: statusFilter === "Present" },
     { label: "On Leave", value: counts.onLeave, tone: "amber", icon: <CalendarCheck className="h-4 w-4" />, onClick: pickStatus("On Leave"), active: statusFilter === "On Leave" },
     { label: "Absent", value: counts.absent, tone: "red", icon: <UserX className="h-4 w-4" />, onClick: pickStatus("Absent"), active: statusFilter === "Absent" },
     // Today only: no check-in yet, day not over (not counted as absent).
@@ -180,11 +179,12 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
               <option value="All">All Status</option>
               <option value="Working Now">Working Now</option>
-              <option value="Completed">Present</option>
+              <option value="Present">Present</option>
+              <option value="Half Day">Half Day (under 4h effort)</option>
               <option value="On Leave">On Leave</option>
               <option value="Absent">Absent</option>
               <option value="Not Checked In">Not Checked In (today)</option>
-              <option value="Day Off">Day Off (rest day / holiday)</option>
+              <option value="Rest Day">Rest Day (incl. holidays)</option>
             </select>
             <select value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)} className={selectCls}>
               <option value="All">All Modes</option>
@@ -265,7 +265,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
                       {/* Status */}
                       <td className="px-4 py-3">
                         <StatusPill tone={tone}>
-                          {member.status === "On Leave" ? member.leaveType || "On Leave" : statusLabel(member.status)}
+                          {member.status === "On Leave" ? member.leaveType || "On Leave" : member.status}
                         </StatusPill>
                       </td>
 

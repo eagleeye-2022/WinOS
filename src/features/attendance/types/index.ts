@@ -72,6 +72,8 @@ export interface AttendanceRecord {
   markedAbsent?: boolean;
   /** Late check-in (after 10:05 AM) — informational only, nothing is deducted (flexible hours). */
   late?: { count: number; reason: string };
+  /** Checked out with under 4h of effort logged: shown as a half day (label only, no deduction). */
+  effortHalfDay?: { minutes: number; reason: string };
   /** Effort logged that day in Srijan (minutes), split billable / non-billable. Attendance log only. */
   effort?: { billableMinutes: number; nonBillableMinutes: number };
   leaveInfo?: {
@@ -122,8 +124,12 @@ export interface TeamMemberAttendance {
   designation: string;
   department: string;
   email?: string;
-  /** "Not Checked In": today, no check-in yet — the day isn't over, so not absent (yet). */
-  status: "Working Now" | "Completed" | "On Leave" | "Absent" | "Not Checked In" | "Day Off";
+  /**
+   * "Not Checked In": today, no check-in yet — the day isn't over, so not absent (yet).
+   * "Half Day": checked out with under 4h of effort logged (effortHalfDay).
+   * "Rest Day": Sunday, their off Saturday or a holiday, with no check-in.
+   */
+  status: "Working Now" | "Present" | "Half Day" | "On Leave" | "Absent" | "Not Checked In" | "Rest Day";
   leaveType?: string; // "Casual Leave", "Sick Leave"
   checkInTime?: string;
   checkInSource?: AttendanceSource;

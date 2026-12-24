@@ -18,6 +18,7 @@ interface AttendanceMonthViewProps {
 
 /** Label + colour for a day cell; null when there's nothing to show (future workday). */
 function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; sub?: string; tone: PulseTone } | null {
+  if (record.effortHalfDay) return { label: "Half day", sub: "Under 4h effort", tone: "amber" };
   // Late check-in (after 10:05 AM) is only noted — flexible hours, nothing deducted.
   switch (record.status) {
     case "WORKING_NOW":

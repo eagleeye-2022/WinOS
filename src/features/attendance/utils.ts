@@ -407,6 +407,42 @@ export function applyLatePolicy(days: LatePolicyDay[]): Map<string, ResolvedDay>
   return out;
 }
 
+// ── Half day by effort ───────────────────────────────────────────────────────
+// Once checked out, a working day with less than 4h of effort logged (every task: learning, billable
+// and non-billable) is shown as a half day, otherwise as present. Only a label: the day still counts as
+// fully present for payroll and reports. Not stored — it follows the logged total, so adding the
+// missing time later makes the day full again. Days with any leave (approved or pending) don't count.
+
+export const HALF_DAY_EFFORT_MINUTES = 4 * 60;
+/** First day the rule applies to; earlier days are never marked. */
+export const HALF_DAY_EFFORT_FROM = "2026-12-25";
+
+export interface EffortHalfDay {
+  minutes: number;
+  /** "Only 3h 10m of effort logged (a full day needs 4h)" */
+  reason: string;
+}
+
+/** The half-day mark for a checked-out day, or undefined. Pass `effortMinutes: null` when it's unknown (never marked). */
+export function effortHalfDay(d: {
+  key: string;
+  resolved: ResolvedDay;
+  checkInTime: string | null | undefined;
+  checkOutTime: string | null | undefined;
+  hasLeave: boolean;
+  effortMinutes: number | null;
+}): EffortHalfDay | undefined {
+  if (d.effortMinutes === null || d.key < HALF_DAY_EFFORT_FROM || d.hasLeave) return undefined;
+  if (!d.resolved.isWorkingDay || !d.checkInTime || !d.checkOutTime) return undefined;
+  if (d.resolved.status !== "PRESENT" && d.resolved.status !== "EARLY_LEAVE") return undefined;
+  if (d.effortMinutes >= HALF_DAY_EFFORT_MINUTES) return undefined;
+  const logged = formatWorkedDuration(d.effortMinutes);
+  return {
+    minutes: d.effortMinutes,
+    reason: `${logged ? `Only ${logged} of effort logged` : "No effort logged"} (a full day needs ${HALF_DAY_EFFORT_MINUTES / 60}h)`,
+  };
+}
+
 const round = (n: number) => Math.round(n * 100) / 100;
 
 export function resolveDay(input: ResolveDayInput): ResolvedDay {
