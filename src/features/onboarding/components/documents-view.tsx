@@ -11,7 +11,6 @@ import { CheckCircle2, Eye, FilePlus2, FileText, Image as ImageIcon, Lock, MoreV
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard, StatusPill } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import { applyDocuments, askReupload, DOCUMENT_STATUS_META, documentsSummary, formatDateKey, formatFileSize, isReceived, setStep, verifyDocument } from "../onboarding";
@@ -19,10 +18,13 @@ import type { EmployeeDocument, OnboardingEmployee, OnboardingSnapshot } from ".
 import { useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { nextStepTarget, ProgressRing, StepFooter, StepShell } from "./step-shell";
+import { useOnboardingLinks } from "./onboarding-mode";
 import { AddDocumentDialog, ReuploadDialog, useDocumentPicker } from "./document-dialogs";
 
 export function DocumentsView({ initial, employeeId, viewerName }: { initial: OnboardingSnapshot; employeeId: string; viewerName: string }) {
   const router = useRouter();
+  const links = useOnboardingLinks();
+  const hr = !links.isSelf;
   const data = useOnboarding(initial);
   const [adding, setAdding] = useState(false);
   const [reupload, setReupload] = useState<EmployeeDocument | null>(null);
@@ -41,11 +43,11 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
 
   const picker = useDocumentPicker(viewerName, (doc) => e && replace(e, doc, `${doc.name} uploaded`));
 
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
 
   const summary = documentsSummary(e.documents);
   const percent = summary.required ? Math.round((summary.requiredReceived / summary.required) * 100) : 100;
-  const next = nextStepTarget(e.id, "documents");
+  const next = nextStepTarget(links, e.id, "documents");
 
   const complete = () => {
     if (!summary.allRequiredIn) return;
@@ -58,10 +60,14 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
     <StepShell
       employee={e}
       step="documents"
-      subtitle="Collect and check the employee's documents. Upload on their behalf if they send them by email."
+      subtitle={
+        hr
+          ? "Collect and check the employee's documents. Upload on their behalf if they send them by email."
+          : "Upload your documents. HR checks each one and may ask you to upload one again."
+      }
       footer={
         <StepFooter
-          backHref={ROUTES.pulseOnboardingEmployeeStep(e.id, "personal")}
+          backHref={links.step(e.id, "personal")}
           backLabel="Personal Information"
           primaryLabel={next.label}
           onPrimary={complete}
@@ -69,7 +75,9 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
           hint={
             summary.allRequiredIn
               ? summary.toVerify > 0
-                ? `${summary.toVerify} still to verify — you can verify later.`
+                ? hr
+                  ? `${summary.toVerify} still to verify — you can verify later.`
+                  : `HR still has to check ${summary.toVerify}.`
                 : undefined
               : `${summary.missing.length} required document${summary.missing.length === 1 ? "" : "s"} missing`
           }
@@ -82,10 +90,12 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
           subtitle={`${summary.received} of ${summary.total} received · ${summary.verified} verified`}
           icon={<FileText className="h-4 w-4" />}
           action={
-            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setAdding(true)}>
-              <FilePlus2 className="h-3.5 w-3.5" />
-              Add Document
-            </Button>
+            hr ? (
+              <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setAdding(true)}>
+                <FilePlus2 className="h-3.5 w-3.5" />
+                Add Document
+              </Button>
+            ) : undefined
           }
           bodyClassName="px-0 pb-0 pt-3"
           className="min-w-0"
@@ -103,7 +113,7 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
               {e.documents.map((d) => {
                 const meta = DOCUMENT_STATUS_META[d.status];
                 const received = isReceived(d);
-                const viewHref = ROUTES.pulseOnboardingEmployeeDocument(e.id, d.id);
+                const viewHref = links.document(e.id, d.id);
                 const Icon = d.category === "Photo" ? ImageIcon : FileText;
                 return (
                   <TableRow key={d.id} className="align-top">
@@ -146,7 +156,7 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
                       <div className="flex items-center justify-end gap-1">
                         {received ? (
                           <>
-                            {d.status === "UPLOADED" && (
+                            {hr && d.status === "UPLOADED" && (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -185,10 +195,12 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
                                   <Upload className="mr-2 h-3.5 w-3.5" />
                                   Replace file
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="text-xs" onSelect={() => setReupload(d)}>
-                                  <RotateCcw className="mr-2 h-3.5 w-3.5" />
-                                  Ask for re-upload
-                                </DropdownMenuItem>
+                                {hr && (
+                                  <DropdownMenuItem className="text-xs" onSelect={() => setReupload(d)}>
+                                    <RotateCcw className="mr-2 h-3.5 w-3.5" />
+                                    Ask for re-upload
+                                  </DropdownMenuItem>
+                                )}
                               </>
                             )}
                             {!received && (
@@ -197,7 +209,7 @@ export function DocumentsView({ initial, employeeId, viewerName }: { initial: On
                                 Upload file
                               </DropdownMenuItem>
                             )}
-                            {d.custom && (
+                            {hr && d.custom && (
                               <>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem

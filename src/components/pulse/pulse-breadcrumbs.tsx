@@ -70,6 +70,9 @@ function routeCrumbs(pathname: string): PulseCrumb[] {
   if (p === ROUTES.pulsePayroll) return [PULSE, { label: "My Payroll", href: ROUTES.pulsePayroll }];
   if (p === ROUTES.pulseTeamPayroll || p.startsWith(`${ROUTES.pulseTeamPayroll}/`))
     return [PULSE, { label: "Team Payroll", href: ROUTES.pulseTeamPayroll }];
+  if (p === ROUTES.pulseMyOnboarding || p.startsWith(`${ROUTES.pulseMyOnboarding}/`)) return [PULSE, { label: "My Onboarding" }];
+  if (p === ROUTES.pulseOnboarding || p.startsWith(`${ROUTES.pulseOnboarding}/`))
+    return [PULSE, { label: "Team Onboarding", href: ROUTES.pulseOnboarding }];
   // Team pages (/pulse/team/…). One team member's page adds their name and tab.
   if (p === "/pulse/team/attendance" || p.startsWith("/pulse/team/attendance/")) return [PULSE, TEAM_ATTENDANCE];
   if (/^\/pulse\/team\/leaves\/employee\/[^/]+$/.test(p))

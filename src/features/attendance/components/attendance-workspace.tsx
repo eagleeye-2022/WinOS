@@ -41,7 +41,7 @@ import {
   editAttendanceTimesAction,
   markAttendanceAbsentAction,
 } from "../actions/attendance-actions";
-import { announceLateCheckIn } from "../late-toast";
+import { announceHalfDay, announceLateCheckIn } from "../late-toast";
 import {
   MONTH_NAMES,
   addDaysToKey,
@@ -626,6 +626,7 @@ export function AttendanceWorkspace({
             const res = await checkOutAction({ source: "Web", photo, location });
             if (!res.success) return res.message || "Check-out failed. Please try again.";
             setPunchError(null);
+            announceHalfDay(res);
             fetchAttendance();
             return null;
           }}

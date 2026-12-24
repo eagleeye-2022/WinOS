@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard, StatusPill } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import {
@@ -33,7 +32,7 @@ import type { OnboardingEmployee, OnboardingSnapshot, PolicyItem, PolicyKind, Po
 import { useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { StepFooter, StepShell } from "./step-shell";
-import { stepHref } from "./employee-onboarding-view";
+import { useOnboardingLinks } from "./onboarding-mode";
 import { OverallProgressCard, PolicyItemDialog, StatusGuide, StatusSelect } from "./checklist-ui";
 
 const KIND_ICON: Record<PolicyKind, LucideIcon> = { POLICY: FileText, INDUCTION: GraduationCap };
@@ -42,8 +41,9 @@ const optionsFor = (kind: PolicyKind) => POLICY_STATUSES.map((s) => ({ value: s,
 
 export function PoliciesInductionView({ initial, employeeId, viewerName }: { initial: OnboardingSnapshot; employeeId: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
   return <PoliciesBoard employee={e} viewerName={viewerName} onSave={data.saveEmployee} />;
 }
 
@@ -51,6 +51,10 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
   const router = useRouter();
   const [dialog, setDialog] = useState<{ item: PolicyItem | null; kind: PolicyKind } | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [acknowledging, setAcknowledging] = useState<PolicyItem | null>(null);
+  const links = useOnboardingLinks();
+  /** Self: the employee acknowledges policies; HR records induction and submits the step. */
+  const hr = !links.isSelf;
   const summary = policiesSummary(e.policies);
 
   const update = (items: PolicyItem[], text: string) => onSave(applyChecklist(e, "policies", items, policiesSummary(items).allRequiredDone, text, viewerName));
@@ -84,8 +88,10 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
     setReviewing(false);
     if (res.open.length === 0) toast.success(`Onboarding completed for ${e.name}.`);
     else toast.success(`Policies & Induction completed — ${res.open.length} step${res.open.length === 1 ? "" : "s"} still open.`);
-    router.push(ROUTES.pulseOnboardingEmployee(e.id));
+    router.push(links.home(e.id));
   };
+
+  const selfPendingPolicies = e.policies.filter((p) => p.kind === "POLICY" && p.status === "PENDING").length;
 
   const pendingNames = summary.pendingRequired.map((p) => p.title);
 
@@ -93,10 +99,27 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
     <StepShell
       employee={e}
       step="policies"
-      subtitle="Record the policies the employee has read and acknowledged, and the induction sessions they've attended."
+      subtitle={
+        hr
+          ? "Record the policies the employee has read and acknowledged, and the induction sessions they've attended."
+          : "Read and acknowledge each company policy. HR marks your induction sessions as you attend them."
+      }
       footer={
+        !hr ? (
+          <StepFooter
+            backHref={links.step(e.id, "assets")}
+            backLabel="Assets & Access"
+            primaryLabel="Back to My Onboarding"
+            onPrimary={() => router.push(links.home(e.id))}
+            hint={
+              selfPendingPolicies > 0
+                ? `${selfPendingPolicies} polic${selfPendingPolicies === 1 ? "y" : "ies"} to acknowledge`
+                : "All policies acknowledged — HR completes this step after your induction."
+            }
+          />
+        ) : (
         <StepFooter
-          backHref={ROUTES.pulseOnboardingEmployeeStep(e.id, "assets")}
+          backHref={links.step(e.id, "assets")}
           backLabel="Assets & Access"
           primaryLabel="Review & Submit"
           onPrimary={() => setReviewing(true)}
@@ -109,6 +132,7 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
               : `${pendingNames.length} required item${pendingNames.length === 1 ? "" : "s"} pending`
           }
         />
+        )
       }
     >
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -126,10 +150,12 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
                 icon={<Icon className="h-4 w-4" />}
                 iconTone={kind === "POLICY" ? "blue" : "violet"}
                 action={
-                  <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ item: null, kind })}>
-                    <Plus className="h-3.5 w-3.5" />
-                    Add {meta.label}
-                  </Button>
+                  hr ? (
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ item: null, kind })}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add {meta.label}
+                    </Button>
+                  ) : undefined
                 }
                 bodyClassName="px-0 pb-0 pt-3"
               >
@@ -159,6 +185,18 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
                             )}
                           </div>
                         </div>
+                        {!hr ? (
+                          <div className="pl-6 sm:pl-0">
+                            {kind === "POLICY" && p.status === "PENDING" ? (
+                              <Button size="sm" className="h-7 gap-1 px-2.5 text-xs" onClick={() => setAcknowledging(p)}>
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Acknowledge
+                              </Button>
+                            ) : (
+                              <StatusPill tone={POLICY_STATUS_TONE[p.status]}>{policyStatusLabel(kind, p.status)}</StatusPill>
+                            )}
+                          </div>
+                        ) : (
                         <div className="flex items-center gap-1 pl-6 sm:pl-0">
                           <StatusSelect value={p.status} options={optionsFor(kind)} onChange={(st) => changeStatus(p, st)} label={`Status of ${p.title}`} />
                           <DropdownMenu>
@@ -193,6 +231,7 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -210,10 +249,25 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
               { label: "Pending", tone: "amber", hint: "Still to do. Required items hold up the step." },
               { label: "Not Applicable", tone: "gray", hint: "Doesn't apply to this person — doesn't count." },
             ]}
-            tip="Mark a policy acknowledged only once the employee confirms they've read it (an email or Cliq reply is enough)."
+            tip={
+              hr
+                ? "Mark a policy acknowledged only once the employee confirms they've read it (an email or Cliq reply is enough)."
+                : "HR shares each policy document with you. Questions about a policy? Ask HR before you acknowledge it."
+            }
           />
         </div>
       </div>
+
+      <AcknowledgeDialog
+        item={acknowledging}
+        onClose={() => setAcknowledging(null)}
+        onConfirm={() => {
+          if (!acknowledging) return;
+          changeStatus(acknowledging, "DONE");
+          toast.success(`${acknowledging.title} acknowledged.`);
+          setAcknowledging(null);
+        }}
+      />
 
       <PolicyItemDialog
         open={dialog !== null}
@@ -228,8 +282,61 @@ function PoliciesBoard({ employee: e, viewerName, onSave }: { employee: Onboardi
   );
 }
 
+/** Self view: the employee confirms they've read a policy. */
+function AcknowledgeDialog({ item, onClose, onConfirm }: { item: PolicyItem | null; onClose: () => void; onConfirm: () => void }) {
+  const [agreed, setAgreed] = useState(false);
+  return (
+    <Dialog
+      open={item !== null}
+      onOpenChange={(o) => {
+        if (!o) {
+          setAgreed(false);
+          onClose();
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-[440px]">
+        <DialogHeader>
+          <DialogTitle>Acknowledge {item?.title}?</DialogTitle>
+          <DialogDescription>{item?.description ?? "Confirm you have read this policy."}</DialogDescription>
+        </DialogHeader>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm text-foreground">
+          <input type="checkbox" checked={agreed} onChange={(ev) => setAgreed(ev.target.checked)} className="mt-0.5 h-4 w-4 rounded border-input accent-primary" />
+          I have read and understood this policy and agree to follow it.
+        </label>
+        <DialogFooter className="gap-2 sm:gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setAgreed(false);
+              onClose();
+            }}
+            className="h-9 text-xs font-semibold"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!agreed}
+            onClick={() => {
+              setAgreed(false);
+              onConfirm();
+            }}
+            className="h-9 gap-1.5 px-5 text-xs font-semibold"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Acknowledge
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Every step's state before submitting; open steps link to their page. */
 function ReviewDialog({ open, employee: e, onClose, onSubmit }: { open: boolean; employee: OnboardingEmployee; onClose: () => void; onSubmit: () => void }) {
+  const links = useOnboardingLinks();
   const others = ONBOARDING_STEPS.filter((s) => s.key !== "policies" && e.steps[s.key].status !== "COMPLETED");
   const finishing = others.length === 0;
   return (
@@ -246,7 +353,7 @@ function ReviewDialog({ open, employee: e, onClose, onSubmit }: { open: boolean;
         <ul className="divide-y rounded-md border">
           {ONBOARDING_STEPS.map((s) => {
             const done = s.key === "policies" || e.steps[s.key].status === "COMPLETED";
-            const href = stepHref(e.id, s.key);
+            const href = links.step(e.id, s.key);
             return (
               <li key={s.key} className="flex items-center gap-2.5 px-3 py-2.5">
                 {done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> : <CircleDashed className="h-4 w-4 shrink-0 text-amber-500" />}

@@ -1,18 +1,18 @@
 "use client";
 
 // My Payroll, kept minimal: a row of boxes (click one to list its days), then one table that
-// works the month out — total days − rest days = working days, − LOP = paid days, then salary.
+// works the month out — total days − rest days − holidays = working days, ABS / UPL, then salary.
 // Display only: every figure comes from the PayrollSummary / days the server already computed.
 
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
-import { PAYROLL_DAY_LABEL, isOff, paidDaysSoFar, paySoFar, type PayrollDay, type PayrollSummary } from "../payroll";
+import { PAYROLL_DAY_LABEL, isOff, type PayrollDay, type PayrollSummary } from "../payroll";
 import type { MonthEffort } from "../server/month-effort";
 import { DAY_KIND_STYLE, formatDayKey, formatDays, formatInr, formatInrExact } from "./format";
 
-type BoxKey = "all" | "working" | "rest" | "holiday" | "present" | "leave" | "lop" | "effort" | "paid";
+type BoxKey = "all" | "working" | "rest" | "holiday" | "present" | "leave" | "lop" | "effort";
 
 const FILTERS: Record<BoxKey, (d: PayrollDay, effort: number) => boolean> = {
   all: () => true,
@@ -24,7 +24,6 @@ const FILTERS: Record<BoxKey, (d: PayrollDay, effort: number) => boolean> = {
   leave: (d) => d.paidLeave > 0 || d.unpaidLeave > 0 || Boolean(d.leaveName),
   lop: (d) => d.lop > 0,
   effort: (_d, effort) => effort > 0,
-  paid: (d) => d.paid > 0,
 };
 
 // Billable / non-billable colours, the same as Srijan's Effort Logs (emerald / amber); no words, colour only.
@@ -60,14 +59,11 @@ export function PayrollDashboard({
   summary: s,
   days,
   effort,
-  todayKey,
   onOpenDay,
 }: {
   summary: PayrollSummary;
   days: PayrollDay[];
   effort: MonthEffort;
-  /** Paid days count only up to today. */
-  todayKey: string;
   /** Opens a day's attendance actions; undefined when the viewer can't act on days. */
   onOpenDay?: (key: string) => void;
 }) {
@@ -76,35 +72,31 @@ export function PayrollDashboard({
   const open = savedOpen && savedOpen in FILTERS ? savedOpen : null;
   const restDays = s.sundays + s.saturdaysOff;
   const leaves = s.paidLeave + s.unpaidLeave;
-  const paidSoFar = paidDaysSoFar(days, todayKey);
 
-  const boxes: { key: BoxKey; label: string; value: string; sub?: React.ReactNode; tone?: "good" | "bad" | "accent" }[] = [
+  const boxes: { key: BoxKey; label: string; value: string; sub?: React.ReactNode; tone?: "good" | "bad" }[] = [
     { key: "all", label: "Total Days", value: String(s.calendarDays) },
     { key: "working", label: "Working Days", value: String(s.workingDays) },
     { key: "rest", label: "Rest Days", value: String(restDays) },
     { key: "holiday", label: "Holidays", value: String(s.holidays) },
     { key: "present", label: "Present", value: formatDays(s.present), tone: "good" },
     { key: "leave", label: "Leaves", value: formatDays(leaves) },
-    // Absent days are part of LOP (unpaid leave + absent + sandwich), so they share one box.
-    { key: "lop", label: "LOP / Absent", value: formatDays(s.lopDays), tone: s.lopDays > 0 ? "bad" : undefined },
+    // Absent + unpaid leave (with any sandwiched off days) share one box.
+    { key: "lop", label: "ABS / UPL", value: formatDays(s.lopDays), tone: s.lopDays > 0 ? "bad" : undefined },
     {
       key: "effort",
       label: "Effort Hours",
       value: formatHours(effort.totalMinutes),
       sub: <EffortSplitText billable={effort.billableMinutes} nonBillable={effort.nonBillableMinutes} />,
     },
-    { key: "paid", label: "Paid Days", value: `${formatDays(paidSoFar)} / ${s.calendarDays}`, tone: "accent" },
   ];
   const openBox = boxes.find((b) => b.key === open) ?? null;
-  const listed = open
-    ? days.filter((d) => FILTERS[open](d, effort.byDay[d.key]?.total ?? 0) && (open !== "paid" || d.key <= todayKey))
-    : [];
+  const listed = open ? days.filter((d) => FILTERS[open](d, effort.byDay[d.key]?.total ?? 0)) : [];
   const hrs = (n: number | undefined) => (n ? formatHours(n) : "—");
 
   return (
     <div className="flex flex-col gap-4">
       {/* Boxes */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {boxes.map((b) => (
           <button
             key={b.key}
@@ -113,8 +105,7 @@ export function PayrollDashboard({
             aria-pressed={open === b.key}
             className={cn(
               "rounded-lg border bg-card px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm",
-              open === b.key ? "border-primary ring-1 ring-primary" : "border-border",
-              b.tone === "accent" && open !== b.key && "border-primary/30 bg-primary/5"
+              open === b.key ? "border-primary ring-1 ring-primary" : "border-border"
             )}
           >
             <div className="text-xs text-muted-foreground">{b.label}</div>
@@ -123,7 +114,6 @@ export function PayrollDashboard({
                 "mt-1 text-2xl font-semibold tracking-tight",
                 b.tone === "good" && "text-emerald-600 dark:text-emerald-400",
                 b.tone === "bad" && "text-rose-600 dark:text-rose-400",
-                b.tone === "accent" && "text-primary",
                 !b.tone && "text-foreground"
               )}
             >
@@ -201,18 +191,18 @@ export function PayrollDashboard({
         </div>
       )}
 
-      <CalculationTable summary={s} effort={effort} paidSoFar={paidSoFar} />
+      <CalculationTable summary={s} effort={effort} />
     </div>
   );
 }
 
 /**
  * The month's calculation as one table: each figure is a column, the month is the row.
- * Total days − rest days (Sundays + Saturdays off) − holidays = working days; paid days = total − LOP; then the salary
- * columns (filled in by themselves once a salary is set).
+ * Total days − rest days (Sundays + Saturdays off) − holidays = working days; then the salary
+ * columns (filled in by themselves once a salary is set; see computeNetPay for the formula).
  */
-function CalculationTable({ summary: s, effort, paidSoFar }: { summary: PayrollSummary; effort: MonthEffort; paidSoFar: number }) {
-  const pay = s.pay ? paySoFar(s.pay.gross, s.calendarDays, paidSoFar, s.lopDays) : null;
+function CalculationTable({ summary: s, effort }: { summary: PayrollSummary; effort: MonthEffort }) {
+  const pay = s.pay;
   type Col = {
     label: string;
     value: string;
@@ -229,12 +219,13 @@ function CalculationTable({ summary: s, effort, paidSoFar }: { summary: PayrollS
     ...(s.beforeJoining > 0 ? [{ label: "Before Joining", value: `− ${s.beforeJoining}`, tone: "muted" as const }] : []),
     { label: "Working Days", value: String(s.workingDays), tone: "total" },
     { label: "Present", value: formatDays(s.present) },
+    // Only a count: late check-ins are never deducted.
+    { label: "Late Check-in", value: String(s.lateCheckIns) },
     { label: "Paid Leave", value: formatDays(s.paidLeave) },
     { label: "Unpaid Leave", value: formatDays(s.unpaidLeave), tone: bad(s.unpaidLeave) },
     ...(s.sandwichLop > 0 ? [{ label: "Sandwich (LOP)", value: formatDays(s.sandwichLop), tone: "bad" as const }] : []),
     // Unpaid leave + absent + sandwich — absent days are counted here, not in a column of their own.
-    { label: "LOP / Absent", value: formatDays(s.lopDays), tone: bad(s.lopDays) },
-    { label: "Paid Days", value: `${formatDays(paidSoFar)} / ${s.calendarDays}`, tone: "total" },
+    { label: "ABS / UPL", value: formatDays(s.lopDays), tone: bad(s.lopDays) },
   ];
   const effortCols: Col[] = [
     { label: "", dot: "billable", value: formatHours(effort.billableMinutes), tone: "billable" },

@@ -10,7 +10,6 @@ import { Building2, CheckCheck, ChevronDown, ClipboardCheck, Laptop, MoreVertica
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { ROUTES } from "@/constants/routes";
 import { StatusPill } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import { usePageViewSet } from "@/lib/navigation/use-url-state";
@@ -19,6 +18,7 @@ import type { AssetGroup, AssetItem, AssetStatus, OnboardingEmployee, Onboarding
 import { useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { nextStepTarget, StepFooter, StepShell } from "./step-shell";
+import { useOnboardingLinks } from "./onboarding-mode";
 import { AssetItemDialog, OverallProgressCard, StatusGuide, StatusSelect } from "./checklist-ui";
 
 const GROUP_ICON: Record<AssetGroup, LucideIcon> = {
@@ -32,8 +32,9 @@ const STATUS_OPTIONS = ASSET_STATUSES.map((s) => ({ value: s, label: ASSET_STATU
 
 export function AssetsAccessView({ initial, employeeId, viewerName }: { initial: OnboardingSnapshot; employeeId: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
   return <AssetsBoard employee={e} viewerName={viewerName} onSave={data.saveEmployee} />;
 }
 
@@ -42,7 +43,10 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
   const [collapsed, setCollapsed] = usePageViewSet<string>("onboarding-assets-collapsed");
   const [dialog, setDialog] = useState<{ item: AssetItem | null; group: AssetGroup } | null>(null);
   const summary = assetsSummary(e.assets);
-  const next = nextStepTarget(e.id, "assets");
+  const links = useOnboardingLinks();
+  /** The employee only sees the list; IT / HR update it as they hand things over. */
+  const hr = !links.isSelf;
+  const next = nextStepTarget(links, e.id, "assets");
 
   const update = (items: AssetItem[], text: string) => onSave(applyChecklist(e, "assets", items, assetsSummary(items).allSettled, text, viewerName));
   const now = () => new Date().toISOString();
@@ -97,16 +101,30 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
     <StepShell
       employee={e}
       step="assets"
-      subtitle="Hand over the devices, accounts and access they need. Mark anything they don't need as Not required."
+      subtitle={
+        hr
+          ? "Hand over the devices, accounts and access they need. Mark anything they don't need as Not required."
+          : "The devices, accounts and access you get. IT / HR update this as they hand things over."
+      }
       footer={
-        <StepFooter
-          backHref={ROUTES.pulseOnboardingEmployeeStep(e.id, "bank")}
-          backLabel="Bank & Payroll"
-          primaryLabel={next.label}
-          onPrimary={complete}
-          primaryDisabled={!summary.allSettled}
-          hint={summary.allSettled ? "Changes save as you make them." : `${summary.pending} item${summary.pending === 1 ? "" : "s"} still pending`}
-        />
+        hr ? (
+          <StepFooter
+            backHref={links.step(e.id, "bank")}
+            backLabel="Bank & Payroll"
+            primaryLabel={next.label}
+            onPrimary={complete}
+            primaryDisabled={!summary.allSettled}
+            hint={summary.allSettled ? "Changes save as you make them." : `${summary.pending} item${summary.pending === 1 ? "" : "s"} still pending`}
+          />
+        ) : (
+          <StepFooter
+            backHref={links.step(e.id, "bank")}
+            backLabel="Bank & Payroll"
+            primaryLabel="Next: Policies & Induction"
+            onPrimary={() => router.push(links.step(e.id, "policies"))}
+            hint={summary.pending > 0 ? `${summary.pending} item${summary.pending === 1 ? "" : "s"} still to come — nothing for you to do here.` : undefined}
+          />
+        )
       }
     >
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -127,10 +145,12 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
                 <div className={cn("h-full rounded-full transition-[width]", summary.allSettled ? "bg-emerald-500" : "bg-primary")} style={{ width: `${summary.percent}%` }} />
               </div>
             </div>
-            <Button size="sm" className="h-9 gap-1.5 px-4 text-xs font-semibold" onClick={() => setDialog({ item: null, group: "Physical Assets" })}>
-              <Plus className="h-3.5 w-3.5" />
-              Add Item
-            </Button>
+            {hr && (
+              <Button size="sm" className="h-9 gap-1.5 px-4 text-xs font-semibold" onClick={() => setDialog({ item: null, group: "Physical Assets" })}>
+                <Plus className="h-3.5 w-3.5" />
+                Add Item
+              </Button>
+            )}
           </section>
 
           {groups.length === 0 && (
@@ -166,7 +186,7 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
                     </StatusPill>
                     <ChevronDown className={cn("ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
                   </button>
-                  {s.pending > 0 && (
+                  {hr && s.pending > 0 && (
                     <Button size="sm" variant="ghost" className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex" onClick={() => assignGroup(group)}>
                       <CheckCheck className="h-3.5 w-3.5" />
                       Mark all assigned
@@ -191,6 +211,11 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
                             </p>
                           )}
                         </div>
+                        {!hr ? (
+                          <div className="pl-11 sm:pl-0">
+                            <StatusPill tone={ASSET_STATUS_META[a.status].tone}>{ASSET_STATUS_META[a.status].label}</StatusPill>
+                          </div>
+                        ) : (
                         <div className="flex items-center gap-1 pl-11 sm:pl-0">
                           <StatusSelect value={a.status} options={STATUS_OPTIONS} onChange={(st) => changeStatus(a, st)} label={`Status of ${a.name}`} />
                           <DropdownMenu>
@@ -225,6 +250,7 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -238,7 +264,11 @@ function AssetsBoard({ employee: e, viewerName, onSave }: { employee: Onboarding
           <OverallProgressCard employee={e} />
           <StatusGuide
             items={ASSET_STATUSES.map((s) => ASSET_STATUS_META[s])}
-            tip="Note the serial number or asset tag when you hand over a device: it makes the exit checklist much easier."
+            tip={
+              hr
+                ? "Note the serial number or asset tag when you hand over a device: it makes the exit checklist much easier."
+                : "Missing something you need for your work? Tell your reporting manager or HR and they'll add it."
+            }
           />
         </div>
       </div>

@@ -46,11 +46,6 @@ export function CandidateStatusPill({ status, className }: { status: CandidateSt
   );
 }
 
-/** Placeholder for steps whose screens come in a later batch of the design. */
-export function comingNext(what: string) {
-  toast.info(`${what} is in the next set of screens — coming soon.`);
-}
-
 /** Loading / missing state for a page that looks a record up in the dummy store. */
 export function OnboardingNotFound({ ready, what, backHref, backLabel }: { ready: boolean; what: string; backHref: string; backLabel: string }) {
   return (

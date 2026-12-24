@@ -12,9 +12,12 @@
 //   • Off days charged by the sandwich rule on loss-of-pay leave are unpaid too (`sandwichLop`).
 //   • Days before the person joined are not paid and not counted as LOP.
 //
-// Pay: per-day rate = monthly gross ÷ calendar days in the month;
-//      net pay = gross × paid days ÷ calendar days, where paid days = calendar days − days before
-//      joining − LOP days. For the running month the days still ahead count as paid (projection).
+// Pay (computeNetPay): net pay = net rate × (present + paid leave + festival leave) ÷ working days, where
+//      net rate = the monthly salary, festival leave (FL) = mandatory holidays, and working days here =
+//      total days in the month − rest days (Sundays + the person's Saturdays off), so holidays are
+//      in both halves and a full month pays the full salary. Only days up to today count; a day not settled
+//      yet (today before check-out, leave awaiting approval) is added once it is.
+//      The formula has no term for sandwiched off days: they show in the LOP days but don't change the pay.
 
 import { dateFromKey, MONTH_NAMES, type ResolvedDay } from "@/features/attendance/utils";
 
@@ -78,12 +81,30 @@ export interface PayrollDay {
   holidayName?: string;
 }
 
+/** The day counts of the net pay formula. */
+export interface PayDays {
+  /** Total days in the month. */
+  totalDays: number;
+  /** Sundays + the person's Saturdays off, over the whole month (also before joining). */
+  restDays: number;
+  /** totalDays − restDays. Holidays are included, unlike PayrollSummary.workingDays. */
+  workingDays: number;
+  /** Up to today: */
+  present: number;
+  paidLeave: number;
+  /** Festival leave (FL): the holidays so far. */
+  festivalLeave: number;
+  /** present + paidLeave + festivalLeave */
+  payableDays: number;
+}
+
 export interface PayCalc {
+  /** Net rate: the monthly salary. */
   gross: number;
-  /** Gross ÷ calendar days. */
+  /** Gross ÷ working days (PayDays.workingDays). */
   perDay: number;
-  /** Gross − net: LOP days and days before joining. */
-  deduction: number;
+  /** Per-day rate × (absent + unpaid leave) days; already left out of `net`. */
+  lopDeduction: number;
   net: number;
 }
 
@@ -109,6 +130,8 @@ export interface PayrollSummary {
   beforeJoining: number;
   workingDays: number;
   present: number;
+  /** Late check-ins this month (attendance's late mark). Shown only — never deducted. */
+  lateCheckIns: number;
   paidLeave: number;
   unpaidLeave: number;
   absent: number;
@@ -124,6 +147,9 @@ export interface PayrollSummary {
   lopDays: number;
   /** calendarDays − beforeJoining − lopDays */
   paidDays: number;
+  /** What the net pay formula counts, up to today. */
+  payDays: PayDays;
+  /** Pay so far (the full month once it's over); null when no salary is set. */
   pay: PayCalc | null;
 }
 
@@ -215,37 +241,15 @@ export function classifyPayrollDay(d: PayrollDayInput, todayKey: string): Payrol
   };
 }
 
-/** Pay for a month from the monthly gross (whole rupees). */
-export function computePay(gross: number, calendarDays: number, paidDays: number): PayCalc {
-  const days = Math.max(0, Math.min(calendarDays, paidDays));
-  const net = calendarDays > 0 ? Math.round((gross * days) / calendarDays) : 0;
+/** Net pay = gross × payable days ÷ working days, in whole rupees. `lopDays` = absent + unpaid leave days. */
+export function computeNetPay(gross: number, d: Pick<PayDays, "payableDays" | "workingDays">, lopDays: number): PayCalc {
+  const share = (days: number) => (d.workingDays > 0 ? (gross * days) / d.workingDays : 0);
   return {
     gross,
-    perDay: calendarDays > 0 ? round2(gross / calendarDays) : 0,
-    deduction: gross - net,
-    net,
+    perDay: round2(share(1)),
+    lopDeduction: Math.round(share(lopDays)),
+    net: Math.round(share(d.payableDays)),
   };
-}
-
-/**
- * Paid days earned so far: only days up to today (inclusive) count, so on the 14th with every day
- * present it is 14 (of 31), not the whole month. A finished month gives its full paid days; one
- * that hasn't started gives 0.
- */
-export function paidDaysSoFar(days: readonly Pick<PayrollDay, "key" | "paid">[], todayKey: string): number {
-  return days.reduce((sum, d) => (d.key <= todayKey ? sum + d.paid : sum), 0);
-}
-
-/** Salary for the paid days so far, and the LOP deduction on its own (gross ÷ days × LOP days). */
-export function paySoFar(
-  gross: number,
-  calendarDays: number,
-  paidSoFar: number,
-  lopDays: number
-): { gross: number; perDay: number; lopDeduction: number; net: number } {
-  const calc = computePay(gross, calendarDays, paidSoFar);
-  const lopDeduction = calendarDays > 0 ? Math.round((gross * lopDays) / calendarDays) : 0;
-  return { gross, perDay: calc.perDay, lopDeduction, net: calc.net };
 }
 
 export interface BuildPayrollInput {
@@ -285,6 +289,28 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
   const lopDays = round2(unpaidLeave + absent + sandwichLop);
   const paidDays = round2(Math.max(0, calendarDays - beforeJoining - lopDays));
 
+  // The net pay formula's days. Rest days cover the whole month, also before joining, so someone who
+  // joined mid-month is paid for their share of the month's working days.
+  const restDays = days.filter((d, i) => {
+    if (d.kind === "SUNDAY" || d.kind === "SATURDAY_OFF") return true;
+    if (d.kind !== "BEFORE_JOINING" || input.days[i].isHoliday) return false;
+    const dow = dateFromKey(d.key)?.getUTCDay();
+    return dow === 0 || (dow === 6 && input.saturdaysOff.includes(weekOfMonth(d.key)));
+  }).length;
+  const soFar = days.filter((d) => d.key <= input.todayKey);
+  const presentSoFar = round2(soFar.reduce((acc, d) => acc + d.present, 0));
+  const paidLeaveSoFar = round2(soFar.reduce((acc, d) => acc + d.paidLeave, 0));
+  const festivalLeave = soFar.filter((d) => d.kind === "HOLIDAY").length;
+  const payDays: PayDays = {
+    totalDays: calendarDays,
+    restDays,
+    workingDays: calendarDays - restDays,
+    present: presentSoFar,
+    paidLeave: paidLeaveSoFar,
+    festivalLeave,
+    payableDays: round2(presentSoFar + paidLeaveSoFar + festivalLeave),
+  };
+
   const status: PayrollSummary["status"] =
     input.todayKey > lastKey ? "CLOSED" : input.todayKey < firstKey ? "UPCOMING" : "RUNNING";
   const gross = input.monthlyGross;
@@ -306,6 +332,7 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
       beforeJoining,
       workingDays: days.filter((d) => d.kind !== "BEFORE_JOINING" && !isOff(d.kind)).length,
       present: sum((d) => d.present),
+      lateCheckIns: input.days.filter((d) => d.resolved.late).length,
       paidLeave: sum((d) => d.paidLeave),
       unpaidLeave,
       absent,
@@ -315,7 +342,8 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
       needsRegularization: days.filter((d) => d.needsRegularization).length,
       lopDays,
       paidDays,
-      pay: typeof gross === "number" && gross > 0 ? computePay(gross, calendarDays, paidDays) : null,
+      payDays,
+      pay: typeof gross === "number" && gross > 0 ? computeNetPay(gross, payDays, round2(unpaidLeave + absent)) : null,
     },
   };
 }

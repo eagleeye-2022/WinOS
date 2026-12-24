@@ -4,6 +4,7 @@ import React, { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { FileText } from "lucide-react";
+import { formatShortDate } from "@/features/dsr/reporting";
 import { getMyCheckInStatusAction } from "../actions/attendance-actions";
 
 /** checkInAction's refusal when the previous working day's report isn't submitted yet. */
@@ -59,8 +60,11 @@ function ReportRequiredDialog({ open, reportHref, onClose }: { open: boolean; re
     onClose();
     router.push(reportHref);
   };
-  // Already on that report page: the button just closes the pop-up so they can fill it in.
-  const onReportPage = pathname === reportHref.split("?")[0];
+  const [reportPath, reportQuery] = reportHref.split("?");
+  const owedDate = new URLSearchParams(reportQuery).get("date");
+  // Already on that day's report: the button just closes the pop-up so they can fill it in.
+  const onReportPage =
+    pathname === reportPath && (!owedDate || new URLSearchParams(window.location.search).get("date") === owedDate);
 
   // Portalled to <body> so it covers the screen even when opened from the sidebar.
   return createPortal(
@@ -81,8 +85,8 @@ function ReportRequiredDialog({ open, reportHref, onClose }: { open: boolean; re
             You haven&apos;t submitted your report
           </h3>
           <p className="text-sm text-muted-foreground">
-            Your report for your previous working day is still missing. Please submit the report, then check in
-            again.
+            Your report for {owedDate ? <strong>{formatShortDate(owedDate)}</strong> : "your previous working day"} is
+            still missing. Please submit the report, then check in again.
           </p>
         </div>
         <div className="flex items-center justify-end border-t px-5 py-4">

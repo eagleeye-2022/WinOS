@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { loadAttendanceRange, MANDATORY_HOLIDAY, type UserDay } from "../attendance-data";
 import { sandwichedDaysOf } from "@/features/leave/sandwich";
-import { getUserEffortByDay, getUsersDayEffortMinutes, type DayBillingSplit } from "@/features/dsm/queries";
+import { getUserEffortByDay, getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
 import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
 import { pulseReaches } from "@/features/pulse-permissions/server";
@@ -13,6 +13,7 @@ import {
   dateFromKey,
   dateKeyFromUtc,
   DAY_NAMES,
+  effortHalfDay,
   formatClock,
   formatLongDate,
   formatShortDate,
@@ -91,6 +92,18 @@ function workedMinutesOf(day: UserDay): number {
     return att.workedMinutes + Math.max(0, Math.floor((Date.now() - att.liveSince.getTime()) / 60_000));
   }
   return att.workedMinutes || workedMinutesBetween(att.checkInTime, att.checkOutTime) || 0;
+}
+
+/** Half-day-by-effort mark for a loaded day (effortHalfDay in utils.ts). */
+function halfDayMark(day: UserDay, effortMinutes: number | null) {
+  return effortHalfDay({
+    key: day.key,
+    resolved: day.resolved,
+    checkInTime: day.attendance?.checkInTime,
+    checkOutTime: day.attendance?.checkOutTime,
+    hasLeave: Boolean(day.leave),
+    effortMinutes,
+  });
 }
 
 function formatAppliedDate(d: Date): string {
@@ -176,7 +189,7 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
 
 /**
  * Month calendar for the signed-in user, or — for managers — for `forUserId`.
- * Records are padded to whole Mon–Sun weeks so week and month views can render edge days;
+ * Records are padded to whole Sun–Sat weeks so week and month views can render edge days;
  * the summary and action items only cover the requested month.
  */
 export async function getMyAttendanceData(monthIndex?: number, year?: number, forUserId?: string) {
@@ -200,21 +213,32 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
   const keys: string[] = [];
   for (let k = firstWeek[0]; k <= lastWeek[6]; k = addDaysToKey(k, 1)) keys.push(k);
 
-  const [range, effortByDay] = await Promise.all([
+  const todayKey = istDateKey();
+  // Effort is best effort: when a lookup fails (null) the log still loads and no day is marked half.
+  const effortFailed = (err: unknown) => {
+    console.error("[getMyAttendanceData] effort lookup failed:", err);
+    return null;
+  };
+  const [range, effortByDay, effortToday] = await Promise.all([
     loadAttendanceRange([userId], keys[0], keys[keys.length - 1]),
-    // Effort hours column (billable / non-billable). Best effort: the log still loads without it.
-    getUserEffortByDay(userId, keys[0], keys[keys.length - 1]).catch((err) => {
-      console.error("[getMyAttendanceData] effort lookup failed:", err);
-      return new Map<string, DayBillingSplit>();
-    }),
+    // Effort hours column (billable / non-billable).
+    getUserEffortByDay(userId, keys[0], keys[keys.length - 1]).catch(effortFailed),
+    // Today's total includes a timer still running, as on Team Attendance.
+    keys.includes(todayKey) ? getUsersDayEffortMinutes([userId], todayKey).catch(effortFailed) : null,
   ]);
+  const effortMinutesOn = (key: string): number | null => {
+    if (key === todayKey) return effortToday ? effortToday.get(userId) ?? 0 : null;
+    if (!effortByDay) return null;
+    const split = effortByDay.get(key);
+    return split ? split.billableMinutes + split.nonBillableMinutes : 0;
+  };
   const days = range.daysFor(userId, keys);
   const monthSet = new Set(inMonth);
   const monthDays = days.filter((d) => monthSet.has(d.key));
 
   const records = days.map((d) => {
-    const record = toAttendanceRecord(d);
-    const effort = effortByDay.get(d.key);
+    const record: AttendanceRecord = { ...toAttendanceRecord(d), effortHalfDay: halfDayMark(d, effortMinutesOn(d.key)) };
+    const effort = effortByDay?.get(d.key);
     return effort ? { ...record, effort } : record;
   });
 
@@ -314,10 +338,10 @@ export async function getTeamAttendanceData(
 
     let status: TeamMemberAttendance["status"] = "Absent";
     if (day.resolved.status === "WORKING_NOW") status = "Working Now";
-    else if (att?.checkInTime) status = "Completed";
+    else if (att?.checkInTime) status = halfDayMark(day, effortMinutes.get(u.id) ?? 0) ? "Half Day" : "Present";
     else if (approvedLeave) status = "On Leave";
     // Weekends and holidays aren't absences (anyone who worked one is counted above).
-    else if (!day.resolved.isWorkingDay) status = "Day Off";
+    else if (!day.resolved.isWorkingDay) status = "Rest Day";
     // Today without a check-in yet: the day isn't over, so they aren't absent (the engine counts
     // 0 absent days for it). A manager's absent mark (absent > 0) still shows as Absent.
     else if (key === istDateKey() && day.resolved.absent === 0) status = "Not Checked In";
@@ -366,11 +390,12 @@ export async function getTeamAttendanceData(
   const counts = {
     total: teamMembers.length,
     workingNow: teamMembers.filter((m) => m.status === "Working Now").length,
-    completed: teamMembers.filter((m) => m.status === "Completed").length,
+    present: teamMembers.filter((m) => m.status === "Present").length,
+    halfDay: teamMembers.filter((m) => m.status === "Half Day").length,
     onLeave: teamMembers.filter((m) => m.status === "On Leave").length,
     absent: teamMembers.filter((m) => m.status === "Absent").length,
     notCheckedIn: teamMembers.filter((m) => m.status === "Not Checked In").length,
-    dayOff: teamMembers.filter((m) => m.status === "Day Off").length,
+    restDay: teamMembers.filter((m) => m.status === "Rest Day").length,
   };
 
   return { teamMembers: filtered, counts };

@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isManagerRole } from "@/features/ledger/server/access";
 import type { TeamMember } from "../types";
 import { isoDate, nextCode } from "../utils";
 import { toTeamMember } from "./data";
@@ -20,31 +21,31 @@ const ACTING_KEY = Symbol.for("winos.setu.actingUser");
 const holder = globalThis as unknown as Record<symbol, AsyncLocalStorage<string> | undefined>;
 const actingUser = (holder[ACTING_KEY] ??= new AsyncLocalStorage<string>());
 
-/** Runs `fn` with the Setu actions acting as user `userId` (re-checked as active + non-CLIENT). */
+/** Runs `fn` with the Setu actions acting as user `userId` (re-checked as an active manager). */
 export function runAsSetuUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   return actingUser.run(userId, fn);
 }
 
+const guardSelect = { id: true, name: true, email: true, title: true, isActive: true, role: true, profileRole: true } as const;
+
 /**
  * The signed-in user, re-read from the DB (guards against a stale JWT after a DB reset).
- * Setu is open to every active internal user; CLIENT logins are refused.
+ * Setu is managers only (same rule as Ledger: `isManagerRole`); everyone else, CLIENT logins
+ * included, is refused.
  */
 export async function requireSetuUser(): Promise<TeamMember | null> {
   const acting = actingUser.getStore();
   if (acting) {
-    const user = await db.user.findUnique({
-      where: { id: acting },
-      select: { id: true, name: true, email: true, title: true, isActive: true, profileRole: true },
-    });
-    return user && user.isActive && user.profileRole !== "CLIENT" ? toTeamMember(user) : null;
+    const user = await db.user.findUnique({ where: { id: acting }, select: guardSelect });
+    return user && user.isActive && isManagerRole(user) ? toTeamMember(user) : null;
   }
   const session = await auth();
   if (!session?.user?.id) return null;
   const user = await db.user.findFirst({
     where: { OR: [{ id: session.user.id }, ...(session.user.email ? [{ email: session.user.email }] : [])] },
-    select: { id: true, name: true, email: true, title: true, isActive: true, profileRole: true },
+    select: guardSelect,
   });
-  if (!user || !user.isActive || user.profileRole === "CLIENT") return null;
+  if (!user || !user.isActive || !isManagerRole(user)) return null;
   return toTeamMember(user);
 }
 

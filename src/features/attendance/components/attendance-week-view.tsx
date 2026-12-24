@@ -27,6 +27,7 @@ interface DayLook {
 function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): DayLook {
   // Late check-in (after 10:05 AM) is only noted — flexible hours, nothing deducted.
   const late = record.late ? " · Late check-in" : "";
+  if (record.effortHalfDay) return { label: `Half day · Under 4h effort${late}`, tone: "amber" };
   switch (record.status) {
     case "WORKING_NOW":
       return { label: `${record.workMode === "REMOTE" ? "Working remotely" : "Working now"}${late}`, tone: "blue" };
@@ -53,8 +54,8 @@ function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): 
         : { label: "Absent", tone: "red" };
     case "WEEKEND":
       return record.checkInTime
-        ? { label: "Present (Weekend)", tone: "green" }
-        : { label: "Weekend", tone: "amber" };
+        ? { label: "Present (Rest Day)", tone: "green" }
+        : { label: "Rest Day", tone: "amber" };
     case "HOLIDAY":
       return { label: record.holidayInfo?.name || "Holiday", tone: "violet" };
     default:

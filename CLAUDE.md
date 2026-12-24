@@ -148,7 +148,8 @@ from the Notes tab). BNI writes are `actions/bni-actions.ts` (interactive transa
 via `leadCodes(tx, n)`), called through `useBni()` (`bni-client.ts`), which merges the returned `BniPatch` into the
 store. Pure logic + checks in `bni.ts` (tests: `setu-bni.test.ts`). A proposal to move the encodings into real
 columns is in `docs/setu-bni-db-proposal.md` (not applied). Data lives in the `Crm*` Prisma models (migration `20261124000000_setu_crm`). Flow:
-the Setu layout calls `requireSetuUser()` (every active non-CLIENT user sees and edits everything) and
+the Setu layout calls `requireSetuUser()` (**managers only** — same `isManagerRole` rule as Ledger; it also gates every action, the upload
+route and the WhatsApp bot sender; the switcher hides Setu from others via `managersOnly`; every manager sees and edits everything) and
 `getSetuSnapshot()` (`server/data.ts`: Prisma rows → the view types in `types.ts`) and hands it to
 `SetuStoreProvider` (`provider.tsx`) — a per-request Zustand store (`store.ts`, created with `createSetuStore`,
 never a module singleton). Store actions call the server actions in `actions/*` (via `api.ts`), which validate with

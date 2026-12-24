@@ -8,3 +8,12 @@ import type { OnboardingSnapshot } from "./types";
 export async function getOnboardingSnapshot(): Promise<OnboardingSnapshot> {
   return { candidates: MOCK_CANDIDATES, employees: MOCK_EMPLOYEES, activity: MOCK_ACTIVITY, managers: MOCK_MANAGERS };
 }
+
+/**
+ * Whose record Pulse → My Onboarding shows. DUMMY PHASE: HR opens it with "View as employee"
+ * (`?as=<employeeId>`), defaulting to the first person still onboarding. With the backend this is
+ * the logged-in user's own onboarding record and `as` is ignored.
+ */
+export async function getSelfEmployeeId(as: string | undefined): Promise<string> {
+  return as || MOCK_EMPLOYEES[0].id;
+}

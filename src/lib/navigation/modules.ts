@@ -57,11 +57,12 @@ export const NAV_MODULES: readonly NavModule[] = [
     label: "Setu",
     // My Day — /setu itself just redirects here.
     homeHref: "/setu/my-day",
-    // No module-access gate yet — the key has no PermissionModule row, so the switcher shows it.
     moduleKey: "SETU",
     prefixes: ["/setu"],
     moduleParams: ["setu"],
     logo: "/modules/setu.svg",
+    // Managers only (the /setu layout and every Setu action enforce it via requireSetuUser).
+    managersOnly: true,
   },
   {
     // Managers-only task boards with Srijan's look, on their own Ledger* tables (src/features/ledger).

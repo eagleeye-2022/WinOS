@@ -402,7 +402,7 @@ export function LeaveRequestDetailsView({
                 </div>
                 {!!request.sandwichDays && request.sandwichDays > 0 && (
                   <p className="pt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                    Includes {request.sandwichDays} weekend/holiday day{request.sandwichDays === 1 ? "" : "s"} (sandwich policy)
+                    Includes {request.sandwichDays} {request.sandwichDays === 1 ? "rest day/holiday" : "rest days/holidays"} (sandwich policy)
                   </p>
                 )}
               </div>

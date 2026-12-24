@@ -16,7 +16,7 @@ import {
   type PulseTone,
 } from "@/components/pulse/pulse-ui";
 import { checkInAction, checkOutAction } from "@/features/attendance/actions/attendance-actions";
-import { announceLateCheckIn } from "@/features/attendance/late-toast";
+import { announceHalfDay, announceLateCheckIn } from "@/features/attendance/late-toast";
 import { useCheckInReportGate } from "@/features/attendance/components/check-in-report-gate";
 import { ApplyLeaveModal } from "@/features/attendance/components/apply-leave-modal";
 import { CheckInCaptureModal } from "@/features/attendance/components/check-in-capture-modal";
@@ -279,6 +279,7 @@ function CheckInCard({ data }: { data: PulseHomeData }) {
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           setError(null);
           announceLateCheckIn(res);
+          announceHalfDay(res);
           // Keep the top-bar button and sidebar switch in step.
           window.dispatchEvent(new Event(CHECKIN_CHANGED_EVENT));
           const redirectTo = "redirectTo" in res ? res.redirectTo : undefined;

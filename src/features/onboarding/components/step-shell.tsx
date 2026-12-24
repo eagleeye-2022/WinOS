@@ -4,13 +4,12 @@
 // "Step n of 6", and a footer with Back / Save draft / Complete & continue.
 
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Save } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Eye, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/constants/routes";
 import { StatusPill } from "@/components/pulse/pulse-ui";
 import { ONBOARDING_STEPS } from "../onboarding";
 import type { OnboardingEmployee, OnboardingStepKey } from "../types";
-import { stepHref } from "./employee-onboarding-view";
+import { useOnboardingLinks, type OnboardingLinks } from "./onboarding-mode";
 import { cn } from "@/lib/utils";
 
 /** Round progress gauge for a step's side card; turns green at 100%. */
@@ -56,18 +55,20 @@ export function StepShell({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
+  const links = useOnboardingLinks();
   const index = ONBOARDING_STEPS.findIndex((s) => s.key === step);
   const meta = ONBOARDING_STEPS[index];
   const state = e.steps[step];
-  const own = stepHref(e.id, step);
+  const own = links.step(e.id, step);
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto bg-slate-100/70 p-4 dark:bg-background sm:p-6 [&>*]:shrink-0" data-scroll-key={`onboarding-step-${step}`}>
+      {links.isSelf && <SelfPreviewBanner name={e.name} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <nav className="mb-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            <Link href={ROUTES.pulseOnboardingEmployee(e.id)} className="inline-flex items-center gap-1 font-medium hover:text-foreground">
+            <Link href={links.home(e.id)} className="inline-flex items-center gap-1 font-medium hover:text-foreground">
               <ArrowLeft className="h-3.5 w-3.5" />
-              {e.name}
+              {links.isSelf ? "My Onboarding" : e.name}
             </Link>
             <ChevronRight className="h-3 w-3" />
             {crumbs.length && own ? (
@@ -114,12 +115,26 @@ export function StepShell({
   );
 }
 
-/** Where "Complete & continue" goes: the next built step, else the checklist. */
-export function nextStepTarget(employeeId: string, step: OnboardingStepKey): { href: string; label: string } {
+/** Where "Complete & continue" goes: the next step, else the checklist. */
+export function nextStepTarget(links: OnboardingLinks, employeeId: string, step: OnboardingStepKey): { href: string; label: string } {
   const i = ONBOARDING_STEPS.findIndex((s) => s.key === step);
   const next = ONBOARDING_STEPS[i + 1];
-  const href = next ? stepHref(employeeId, next.key) : null;
-  return href && next ? { href, label: `Continue to ${next.label}` } : { href: ROUTES.pulseOnboardingEmployee(employeeId), label: "Complete & back to checklist" };
+  return next ? { href: links.step(employeeId, next.key), label: `Continue to ${next.label}` } : { href: links.home(employeeId), label: "Complete & back to checklist" };
+}
+
+/**
+ * Dummy phase only: the self view is opened by HR from an employee's page, so say whose record it is.
+ * With the backend, Pulse → My Onboarding shows the logged-in person's own record and this goes.
+ */
+export function SelfPreviewBanner({ name }: { name: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
+      <Eye className="h-3.5 w-3.5 shrink-0" />
+      <span>
+        Preview of what <strong>{name}</strong> sees in Pulse → My Onboarding. Changes here are saved to their record.
+      </span>
+    </div>
+  );
 }
 
 export function StepFooter({

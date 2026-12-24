@@ -10,7 +10,7 @@ import {
   getMyCheckInStatusAction,
   type MyCheckInStatus,
 } from "../actions/attendance-actions";
-import { announceLateCheckIn } from "../late-toast";
+import { announceHalfDay, announceLateCheckIn } from "../late-toast";
 import { CheckInCaptureModal } from "./check-in-capture-modal";
 import { useCheckInReportGate } from "./check-in-report-gate";
 import { cn } from "@/lib/utils";
@@ -267,6 +267,7 @@ export function CheckInChip({
           if (gate.handleRefusal(res)) return null;
           if (!res.success) return ("message" in res && res.message) || "That didn't go through. Please try again.";
           announceLateCheckIn(res);
+          announceHalfDay(res);
           await loadStatus();
           window.dispatchEvent(new Event(CHECKIN_CHANGED_EVENT));
           const redirectTo = "redirectTo" in res ? res.redirectTo : undefined;

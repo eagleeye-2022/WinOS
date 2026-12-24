@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Circle,
+  Eye,
   FileText,
   FolderOpen,
   IdCard,
@@ -37,7 +38,10 @@ import {
 } from "../onboarding";
 import type { OnboardingEmployee, OnboardingSnapshot, OnboardingStepKey } from "../types";
 import { useOnboarding } from "../data/mock-store";
-import { CandidateAvatar, comingNext, OnboardingNotFound } from "./onboarding-shared";
+import { Button } from "@/components/ui/button";
+import { CandidateAvatar, OnboardingNotFound } from "./onboarding-shared";
+import { useOnboardingLinks } from "./onboarding-mode";
+import { SelfPreviewBanner } from "./step-shell";
 
 const STEP_ICON: Record<OnboardingStepKey, LucideIcon> = {
   details: IdCard,
@@ -48,38 +52,61 @@ const STEP_ICON: Record<OnboardingStepKey, LucideIcon> = {
   policies: ShieldCheck,
 };
 
-/** Steps whose screens are built so far (the rest arrive with the next batches of the design). */
-export const BUILT_STEPS: OnboardingStepKey[] = ["details", "personal", "documents", "bank", "assets", "policies"];
-
-export function stepHref(employeeId: string, step: OnboardingStepKey): string | null {
-  return BUILT_STEPS.includes(step) ? ROUTES.pulseOnboardingEmployeeStep(employeeId, step) : null;
-}
+/** Self view: who does each step, so the new joiner knows what's on them. */
+const STEP_OWNER: Record<OnboardingStepKey, string> = {
+  details: "HR",
+  personal: "You",
+  documents: "You · HR verifies",
+  bank: "You",
+  assets: "IT / HR",
+  policies: "You & HR",
+};
 
 export function EmployeeOnboardingView({ initial, employeeId }: { initial: OnboardingSnapshot; employeeId: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
+  const self = links.isSelf;
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
 
   const status = employeeStatus(e);
   const progress = employeeProgress(e);
   const next = nextOpenStep(e);
+  const first = e.name.split(" ")[0];
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto bg-slate-100/70 p-4 dark:bg-background sm:p-6 [&>*]:shrink-0" data-scroll-key="onboarding-employee">
-      <div className="flex items-start gap-3">
-        <Link
-          href={ROUTES.pulseOnboardingEmployees}
-          aria-label="Back to Employees"
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground shadow-sm hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Link>
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Employee Onboarding</h1>
-          <p className="text-xs text-muted-foreground">
-            {status === "COMPLETED" ? "All steps are done." : "Work through the checklist to finish onboarding."}
-          </p>
+      {self && <SelfPreviewBanner name={e.name} />}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Link
+            href={self ? ROUTES.pulseHome : ROUTES.pulseOnboardingEmployees}
+            aria-label={self ? "Back to Pulse" : "Back to Employees"}
+            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground shadow-sm hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">{self ? "My Onboarding" : "Employee Onboarding"}</h1>
+            <p className="text-xs text-muted-foreground">
+              {self
+                ? status === "COMPLETED"
+                  ? `You're all set, ${first}. Welcome to the team!`
+                  : `Welcome aboard, ${first}! Finish the steps below — HR is here to help.`
+                : status === "COMPLETED"
+                  ? "All steps are done."
+                  : "Work through the checklist to finish onboarding."}
+            </p>
+          </div>
         </div>
+        {!self && (
+          <Button asChild size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold">
+            <Link href={`${ROUTES.pulseMyOnboarding}?as=${encodeURIComponent(e.id)}`}>
+              <Eye className="h-3.5 w-3.5" />
+              View as employee
+            </Link>
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -92,7 +119,7 @@ export function EmployeeOnboardingView({ initial, employeeId }: { initial: Onboa
                 const state = e.steps[step.key];
                 const done = state.status === "COMPLETED";
                 const isNext = step.key === next;
-                const href = stepHref(e.id, step.key);
+                const href = links.step(e.id, step.key);
                 const Icon = STEP_ICON[step.key];
                 const body = (
                   <>
@@ -109,7 +136,10 @@ export function EmployeeOnboardingView({ initial, employeeId }: { initial: Onboa
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold text-foreground">{step.label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{step.description}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {step.description}
+                        {self && <span className="font-medium text-foreground/70"> · {STEP_OWNER[step.key]}</span>}
+                      </span>
                     </span>
                     {done ? (
                       <span className="hidden shrink-0 items-center gap-2 sm:flex">
@@ -137,15 +167,9 @@ export function EmployeeOnboardingView({ initial, employeeId }: { initial: Onboa
                 );
                 return (
                   <li key={step.key}>
-                    {href ? (
-                      <Link href={href} className={cls}>
-                        {body}
-                      </Link>
-                    ) : (
-                      <button type="button" onClick={() => comingNext(step.label)} className={cls}>
-                        {body}
-                      </button>
-                    )}
+                    <Link href={href} className={cls}>
+                      {body}
+                    </Link>
                   </li>
                 );
               })}
@@ -193,7 +217,7 @@ export function EmployeeOnboardingView({ initial, employeeId }: { initial: Onboa
                 </li>
               ))}
             </ul>
-            <Link href={ROUTES.pulseOnboardingEmployeeStep(e.id, "documents")} className="mt-4 inline-block text-xs font-semibold text-primary hover:underline">
+            <Link href={links.step(e.id, "documents")} className="mt-4 inline-block text-xs font-semibold text-primary hover:underline">
               View all documents →
             </Link>
           </PulseCard>

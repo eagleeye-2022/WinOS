@@ -8,6 +8,7 @@ import { compOffCredit, compOffExpiry } from "@/features/leave/leave-rules";
 import { reverseGeocode, type ReverseGeocodeResult } from "@/lib/reverse-geocode";
 import { detectWorkMode, OFFICE_CONFIG, withinOfficeRadius, type WorkMode } from "../office-location";
 import { ensurePersonalDsmb } from "@/features/dsm/personal-dsmb";
+import { getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { findOpenSession } from "../open-session";
 import { getOwedPreviousReportDate } from "@/features/dsr/previous-report";
 import { ROUTES } from "@/constants/routes";
@@ -17,6 +18,8 @@ import { approverIdsFor, loadRequester, notify } from "@/features/leave/approval
 import {
   dateFromKey,
   dateKeyFromUtc,
+  effortHalfDay,
+  HALF_DAY_EFFORT_FROM,
   isWeekendKey,
   istDateKey,
   istTimeString,
@@ -199,7 +202,14 @@ export async function checkInAction(payload?: {
   // The day's first check-in needs the previous working day's report submitted (resuming after a
   // check-out doesn't ask again). The pop-up sends them to that report; then they check in.
   if (!existing?.checkInTime) {
-    const owed = await owedReportDate(user.id, todayKey);
+    let owed: string | null;
+    try {
+      owed = await getOwedPreviousReportDate(user.id, todayKey);
+    } catch (err) {
+      // Not checked = not let through; a retry normally works.
+      console.error("[check-in] owed-report lookup failed:", err instanceof Error ? err.message : err);
+      return fail("Couldn't check whether your previous report is submitted. Please try again.");
+    }
     if (owed) {
       return {
         success: false as const,
@@ -315,9 +325,9 @@ export interface MyCheckInStatus {
 }
 
 /**
- * The previous working day's report date still owed before checking in on `todayKey`, or null
- * (previous-report.ts: last day with a submitted DSM, not a full-day leave or absent mark). A lookup
- * error lets the check-in through rather than locking the person out.
+ * The report date still owed before checking in on `todayKey`, or null (previous-report.ts: the last
+ * day with a submitted DSM, skipping days excused by a full-day leave or absent mark). For the status
+ * only: a lookup error reads as nothing owed, and checkInAction itself checks again and refuses.
  */
 async function owedReportDate(userId: string, todayKey: string): Promise<string | null> {
   try {
@@ -435,7 +445,34 @@ export async function checkOutAction(payload?: {
   });
 
   revalidateAttendance();
-  return { success: true as const, record };
+  return { success: true as const, record, halfDay: await halfDayNotice(user.id, session.dateKey) };
+}
+
+/**
+ * The half-day pop-up after a check-out with under 4h of effort logged that day (same rule as the
+ * attendance pages — nothing is stored). Never fails the check-out.
+ */
+async function halfDayNotice(userId: string, dateKey: string): Promise<{ message: string } | null> {
+  if (dateKey < HALF_DAY_EFFORT_FROM) return null;
+  try {
+    const [range, effort] = await Promise.all([
+      loadAttendanceRange([userId], dateKey, dateKey),
+      getUsersDayEffortMinutes([userId], dateKey),
+    ]);
+    const [day] = range.daysFor(userId, [dateKey]);
+    const mark = effortHalfDay({
+      key: dateKey,
+      resolved: day.resolved,
+      checkInTime: day.attendance?.checkInTime,
+      checkOutTime: day.attendance?.checkOutTime,
+      hasLeave: Boolean(day.leave),
+      effortMinutes: effort.get(userId) ?? 0,
+    });
+    return mark ? { message: `${mark.reason}. If you missed logging some time, add it and the day becomes full.` } : null;
+  } catch (err) {
+    console.error("[half-day] couldn't work out the day's effort:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 // ── 3. SUBMIT ATTENDANCE REGULARIZATION ───────────────────────────────────────
@@ -476,7 +513,7 @@ export async function submitRegularizationAction(payload: {
   const saturdaysOff = onBehalf
     ? (await db.user.findUnique({ where: { id: userId }, select: { saturdaysOff: true } }))?.saturdaysOff
     : actor.saturdaysOff;
-  if (isWeekendKey(key, saturdaysOff)) return fail("That date is a day off — request a comp-off instead.");
+  if (isWeekendKey(key, saturdaysOff)) return fail("That date is a rest day — request a comp-off instead.");
 
   const checkIn = normalizeTime(payload.checkInTime);
   const checkOut = normalizeTime(payload.checkOutTime);

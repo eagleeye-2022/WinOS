@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { PAYROLL_DAY_LABEL, weekOfMonth, type PayrollDay } from "../payroll";
 import { DAY_KIND_BAR, DAY_KIND_CELL, DAY_KIND_LEGEND, formatDays } from "./format";
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ORDINAL = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
 interface PayrollMonthCalendarProps {
@@ -39,11 +39,11 @@ function cellText(d: PayrollDay): { label: string; sub?: string } {
   }
 }
 
-/** The payroll month as a Mon–Sun calendar: what each day counts as, and any LOP on it. */
+/** The payroll month as a Sun–Sat calendar: what each day counts as, and any LOP on it. */
 export function PayrollMonthCalendar({ days, todayKey, selectedKey, onSelect }: PayrollMonthCalendarProps) {
   if (days.length === 0) return null;
-  // Monday-first: blanks before the 1st.
-  const lead = (new Date(`${days[0].key}T00:00:00Z`).getUTCDay() + 6) % 7;
+  // Sunday-first: blanks before the 1st.
+  const lead = new Date(`${days[0].key}T00:00:00Z`).getUTCDay();
   const cells: (PayrollDay | null)[] = [...Array.from({ length: lead }, () => null), ...days];
   while (cells.length % 7 !== 0) cells.push(null);
 

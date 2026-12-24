@@ -100,7 +100,7 @@ export function countLeaveDays(args: {
 
   if (isPartialDay(durationType)) {
     if (fromKey !== toKey) return { error: `${DURATION_LABEL[durationType]} leave must be on a single date.` };
-    if (isOff(fromKey)) return { error: "That date is a weekend or holiday — no leave is needed." };
+    if (isOff(fromKey)) return { error: "That date is a rest day or holiday — no leave is needed." };
     const days =
       durationType === "HALF_DAY"
         ? 0.5
@@ -113,7 +113,7 @@ export function countLeaveDays(args: {
   const keys: string[] = [];
   for (let k = fromKey; k <= toKey; k = addDaysToKey(k, 1)) keys.push(k);
   const workingKeys = keys.filter((k) => !isOff(k));
-  if (workingKeys.length === 0) return { error: "The selected dates are all weekends or holidays." };
+  if (workingKeys.length === 0) return { error: "The selected dates are all rest days or holidays." };
 
   return { days: workingKeys.length, workingKeys };
 }

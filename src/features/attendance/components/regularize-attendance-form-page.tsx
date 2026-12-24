@@ -113,7 +113,7 @@ export function RegularizeAttendanceFormPage({
     ? "You can't regularize a future date."
     : // The loaded day is resolved with this person's work week (their off Saturdays).
     existing?.date === attendanceDate && existing.status === "WEEKEND"
-    ? "That's a day off — request a comp-off instead."
+    ? "That's a rest day — request a comp-off instead."
     : null;
 
   const handleSubmit = async (e: React.FormEvent) => {

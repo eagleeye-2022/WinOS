@@ -614,6 +614,21 @@ export function AttendanceDetailsDrawer({
               </div>
             )}
 
+            {/* Checked out with under 4h of effort logged — label only, nothing deducted */}
+            {record.effortHalfDay && (
+              <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/50 flex items-start gap-3">
+                <div className="w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-900/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-amber-800 dark:text-amber-200">Half Day</h4>
+                  <p className="text-xs text-amber-700/90 dark:text-amber-300 mt-0.5">
+                    {record.effortHalfDay.reason}. It becomes a full day once the logged time reaches 4h.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Late check-in (after 10:05 AM) — noted only; flexible hours, nothing deducted */}
             {record.late && (
               <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/50 flex items-start gap-3">

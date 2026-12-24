@@ -89,7 +89,7 @@ export function CompensatoryView() {
             Compensatory Off Requests
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Claim compensatory off days for work performed on weekends or company holidays.
+            Claim compensatory off days for work performed on rest days or company holidays.
           </p>
         </div>
 
@@ -171,7 +171,7 @@ export function CompensatoryView() {
               <Textarea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Describe the urgent assignment or task handled on the holiday/weekend..."
+                placeholder="Describe the urgent assignment or task handled on the holiday/rest day..."
                 className="min-h-[80px] text-xs resize-none"
                 required
               />

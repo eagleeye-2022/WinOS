@@ -23,7 +23,7 @@ const MONTHS_LONG = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const RANGE_SEP = "~";
 
 function pad(n: number) {
@@ -123,10 +123,9 @@ export function periodLabel(period: Period): string {
 
 // ── Picker panels ────────────────────────────────────────────────────────────
 
-/** Monday-first grid of the month's day keys, with nulls for the leading blanks. */
+/** Sunday-first grid of the month's day keys, with nulls for the leading blanks. */
 function monthGrid(year: number, month: number): (string | null)[] {
-  const first = new Date(Date.UTC(year, month, 1)).getUTCDay(); // 0 = Sun
-  const lead = (first + 6) % 7;
+  const lead = new Date(Date.UTC(year, month, 1)).getUTCDay(); // 0 = Sun
   const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return [
     ...Array.from({ length: lead }, () => null),

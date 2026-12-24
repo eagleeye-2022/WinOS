@@ -26,7 +26,6 @@ export default async function TeamPayrollPage({ searchParams }: { searchParams: 
     <TeamPayrollView
       month={month}
       viewerId={viewer.id}
-      todayKey={load.todayKey}
       salaryAvailable={load.salaryAvailable}
       rows={load.people.map((p) => ({
         ...p,

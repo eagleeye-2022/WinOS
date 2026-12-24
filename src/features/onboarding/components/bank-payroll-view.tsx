@@ -10,7 +10,6 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Landmark, Pencil, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard, StatusPill } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import { ACCOUNT_TYPES, emptyBank, formatInr, maskAccount, setStep, validateBank } from "../onboarding";
@@ -18,6 +17,7 @@ import type { BankInfo, OnboardingEmployee, OnboardingSnapshot } from "../types"
 import { useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { nextStepTarget, StepFooter, StepShell } from "./step-shell";
+import { useOnboardingLinks } from "./onboarding-mode";
 
 const fieldLabel = "text-xs font-semibold text-foreground";
 const inputCls =
@@ -25,8 +25,9 @@ const inputCls =
 
 export function BankPayrollView({ initial, employeeId, viewerName }: { initial: OnboardingSnapshot; employeeId: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
   return <BankForm key={`${e.id}-${data.ready}`} employee={e} viewerName={viewerName} onSave={data.saveEmployee} />;
 }
 
@@ -36,7 +37,8 @@ function BankForm({ employee: e, viewerName, onSave }: { employee: OnboardingEmp
   const [confirm, setConfirm] = useState(e.bank?.accountNumber ?? "");
   const [show, setShow] = useState(!e.bank);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const next = nextStepTarget(e.id, "bank");
+  const links = useOnboardingLinks();
+  const next = nextStepTarget(links, e.id, "bank");
 
   const set = <K extends keyof BankInfo>(key: K, value: BankInfo[K]) => {
     setB((v) => ({ ...v, [key]: value }));
@@ -95,7 +97,7 @@ function BankForm({ employee: e, viewerName, onSave }: { employee: OnboardingEmp
       subtitle="The account the salary is paid into, and tax / PF numbers for payroll."
       footer={
         <StepFooter
-          backHref={ROUTES.pulseOnboardingEmployeeStep(e.id, "documents")}
+          backHref={links.step(e.id, "documents")}
           backLabel="Documents"
           onSaveDraft={() => {
             persist("IN_PROGRESS");
@@ -199,10 +201,14 @@ function BankForm({ employee: e, viewerName, onSave }: { employee: OnboardingEmp
             <Row label="Pay cycle" value={e.payFrequency} />
             <Row label="First salary" value={`For ${new Date(`${e.joinedOn}T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })} (pro-rata)`} />
           </dl>
-          <Link href={ROUTES.pulseOnboardingEmployeeStep(e.id, "details")} className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
-            <Pencil className="h-3.5 w-3.5" />
-            Change in Employee Details
-          </Link>
+          {links.isSelf ? (
+            <p className="mt-4 text-[11px] text-muted-foreground">Something looks wrong? Tell HR — they update it from your offer.</p>
+          ) : (
+            <Link href={links.step(e.id, "details")} className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+              <Pencil className="h-3.5 w-3.5" />
+              Change in Employee Details
+            </Link>
+          )}
         </PulseCard>
       </div>
     </StepShell>

@@ -75,12 +75,13 @@ describe("IST date/time", () => {
     expect(dateFromKey("16/10/2026")).toBeNull();
   });
 
-  it("builds Monday-first weeks", () => {
+  it("builds Sunday-first weeks", () => {
     expect(weekKeysFor("2026-10-16")).toEqual([
-      "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18",
+      "2026-10-11", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17",
     ]);
-    // Sunday belongs to the week that started the previous Monday.
-    expect(weekKeysFor("2026-10-18")[0]).toBe("2026-10-12");
+    // A Sunday starts its own week (Nov 2026 begins on one), a Saturday ends it.
+    expect(weekKeysFor("2026-11-01")[0]).toBe("2026-11-01");
+    expect(weekKeysFor("2026-10-31")[6]).toBe("2026-10-31");
   });
 });
 

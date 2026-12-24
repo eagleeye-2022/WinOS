@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  canCandidateRespond,
+  CANDIDATE_DECLINE_REASONS,
   applyChecklist,
   assetsSummary,
   newAsset,
@@ -160,6 +162,17 @@ describe("offer state changes", () => {
     expect(resendOffer(draft, "HR", "x")).toBe(draft);
     const joined = cand({ status: "JOINED" });
     expect(closeCandidate(joined, { by: "HR", at: "x", reason: "r" })).toBe(joined);
+  });
+
+  it("the candidate can answer only while the offer is out and not expired", () => {
+    const withExpiry = (d: string | null) => cand({ offer: { ...cand().offer, offerExpiresOn: d } });
+    expect(canCandidateRespond(withExpiry(null), TODAY)).toBe(true);
+    expect(canCandidateRespond(withExpiry(TODAY), TODAY)).toBe(true);
+    expect(canCandidateRespond(withExpiry("2026-12-22"), TODAY)).toBe(false);
+    expect(canCandidateRespond(cand({ status: "ACCEPTED" }), TODAY)).toBe(false);
+    expect(CANDIDATE_DECLINE_REASONS).not.toContain("No reply from candidate");
+    const signed = recordAccepted(cand(), { by: "Test Person", at: "t", signedFileName: "s.pdf", signedUrl: "blob:x" });
+    expect(signed.documents.find((d) => d.kind === "SIGNED")).toMatchObject({ url: "blob:x", uploadedBy: "Test Person" });
   });
 
   it("resending resets the viewed time", () => {

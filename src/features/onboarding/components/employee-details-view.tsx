@@ -9,7 +9,6 @@ import { ArrowLeft, ArrowRight, BadgeIndianRupee, Briefcase, CheckCircle2, Chevr
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import {
@@ -25,9 +24,10 @@ import {
 } from "../onboarding";
 import type { EmploymentType, OnboardingEmployee, OnboardingSnapshot, SalaryType } from "../types";
 import { useOnboarding } from "../data/mock-store";
-import { comingNext, OfferFileRow, OnboardingNotFound } from "./onboarding-shared";
+import { OfferFileRow, OnboardingNotFound } from "./onboarding-shared";
 import { OfferLetterPreview } from "./offer-letter";
-import { stepHref } from "./employee-onboarding-view";
+import { useOnboardingLinks } from "./onboarding-mode";
+import { SelfPreviewBanner } from "./step-shell";
 
 const fieldLabel = "text-xs font-semibold text-foreground";
 const inputCls =
@@ -35,16 +35,19 @@ const inputCls =
 
 export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName }: { initial: OnboardingSnapshot; employeeId: string; todayKey: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
+  /** HR can correct these; the employee only reads them. */
+  const hr = !links.isSelf;
   const [editing, setEditing] = useState<"employment" | "compensation" | null>(null);
   const [preview, setPreview] = useState(false);
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
 
   const candidate = e.candidateId ? data.candidates.find((c) => c.id === e.candidateId) : undefined;
   const offerDocs = candidate?.documents ?? [];
   const done = e.steps.details;
   const nextStep = ONBOARDING_STEPS[1];
-  const nextHref = stepHref(e.id, nextStep.key);
+  const nextHref = links.step(e.id, nextStep.key);
 
   const save = (next: OnboardingEmployee, what: string) => {
     data.saveEmployee({
@@ -57,12 +60,13 @@ export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName 
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto bg-slate-100/70 p-4 dark:bg-background sm:p-6 [&>*]:shrink-0" data-scroll-key="onboarding-employee-details">
+      {!hr && <SelfPreviewBanner name={e.name} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <nav className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
-            <Link href={ROUTES.pulseOnboardingEmployee(e.id)} className="inline-flex items-center gap-1 font-medium hover:text-foreground">
+            <Link href={links.home(e.id)} className="inline-flex items-center gap-1 font-medium hover:text-foreground">
               <ArrowLeft className="h-3.5 w-3.5" />
-              {e.name}
+              {hr ? e.name : "My Onboarding"}
             </Link>
             <ChevronRight className="h-3 w-3" />
             <span className="text-foreground">Employee Details</span>
@@ -82,7 +86,11 @@ export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName 
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
               <p className="text-sm font-semibold">Step complete</p>
-              <p className="text-xs opacity-90">These details were added when {e.name.split(" ")[0]} was converted. Edit them if anything changed.</p>
+              <p className="text-xs opacity-90">
+                {hr
+                  ? `These details were added when ${e.name.split(" ")[0]} was converted. Edit them if anything changed.`
+                  : "HR filled these in from your offer. Something wrong? Tell HR and they'll correct it."}
+              </p>
             </div>
           </div>
           {done.completedAt && <p className="shrink-0 text-xs opacity-80">{formatDateTime(done.completedAt)}</p>}
@@ -94,10 +102,12 @@ export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName 
           title="Employment Details"
           icon={<Briefcase className="h-4 w-4" />}
           action={
-            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setEditing("employment")}>
-              <Pencil className="h-3.5 w-3.5" />
-              Edit
-            </Button>
+            hr ? (
+              <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setEditing("employment")}>
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </Button>
+            ) : undefined
           }
           className="self-start"
         >
@@ -120,10 +130,12 @@ export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName 
             icon={<BadgeIndianRupee className="h-4 w-4" />}
             iconTone="green"
             action={
-              <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setEditing("compensation")}>
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </Button>
+              hr ? (
+                <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setEditing("compensation")}>
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
+              ) : undefined
             }
           >
             <dl>
@@ -155,24 +167,17 @@ export function EmployeeDetailsView({ initial, employeeId, todayKey, viewerName 
 
       <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 text-xs font-semibold">
-          <Link href={ROUTES.pulseOnboardingEmployee(e.id)}>
+          <Link href={links.home(e.id)}>
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Checklist
           </Link>
         </Button>
-        {nextHref ? (
-          <Button asChild size="sm" className="h-9 gap-1.5 px-5 text-xs font-semibold">
-            <Link href={nextHref}>
-              Next: {nextStep.label}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
-        ) : (
-          <Button size="sm" className="h-9 gap-1.5 px-5 text-xs font-semibold" onClick={() => comingNext(nextStep.label)}>
+        <Button asChild size="sm" className="h-9 gap-1.5 px-5 text-xs font-semibold">
+          <Link href={nextHref}>
             Next: {nextStep.label}
             <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
-        )}
+          </Link>
+        </Button>
       </div>
 
       {candidate?.offerLetterHtml && <OfferLetterPreview html={candidate.offerLetterHtml} candidateName={e.name} open={preview} onClose={() => setPreview(false)} />}
