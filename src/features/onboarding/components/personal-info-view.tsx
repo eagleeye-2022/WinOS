@@ -9,7 +9,6 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Heart, Home, MapPin, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import { BLOOD_GROUPS, emptyPersonal, GENDERS, MARITAL_STATUSES, RELATIONSHIPS, setStep, validatePersonal } from "../onboarding";
@@ -17,6 +16,7 @@ import type { Address, OnboardingEmployee, OnboardingSnapshot, PersonalInfo } fr
 import { useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { nextStepTarget, StepFooter, StepShell } from "./step-shell";
+import { useOnboardingLinks } from "./onboarding-mode";
 
 const fieldLabel = "text-xs font-semibold text-foreground";
 const inputCls =
@@ -24,8 +24,9 @@ const inputCls =
 
 export function PersonalInfoView({ initial, employeeId, todayKey, viewerName }: { initial: OnboardingSnapshot; employeeId: string; todayKey: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
   const e = data.employees.find((x) => x.id === employeeId);
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
   return <PersonalForm key={`${e.id}-${data.ready}`} employee={e} todayKey={todayKey} viewerName={viewerName} onSave={data.saveEmployee} />;
 }
 
@@ -43,7 +44,8 @@ function PersonalForm({
   const router = useRouter();
   const [p, setP] = useState<PersonalInfo>(() => e.personal ?? emptyPersonal(e));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const next = nextStepTarget(e.id, "personal");
+  const links = useOnboardingLinks();
+  const next = nextStepTarget(links, e.id, "personal");
 
   const set = <K extends keyof PersonalInfo>(key: K, value: PersonalInfo[K]) => {
     setP((v) => ({ ...v, [key]: value }));
@@ -141,10 +143,14 @@ function PersonalForm({
     <StepShell
       employee={e}
       step="personal"
-      subtitle="Personal, contact and address details. Kept confidential — visible to HR only."
+      subtitle={
+        links.isSelf
+          ? "Your personal, contact and address details. Kept confidential — only you and HR can see them."
+          : "Personal, contact and address details. Kept confidential — visible to HR only."
+      }
       footer={
         <StepFooter
-          backHref={ROUTES.pulseOnboardingEmployeeStep(e.id, "details")}
+          backHref={links.step(e.id, "details")}
           backLabel="Employee Details"
           onSaveDraft={saveDraft}
           primaryLabel={next.label}

@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/constants/routes";
 import { PulseCard, StatusPill } from "@/components/pulse/pulse-ui";
 import { toast } from "@/components/shared/toast";
 import { applyDocuments, askReupload, DOCUMENT_STATUS_META, formatDateTime, formatFileSize, isReceived, verifyDocument } from "../onboarding";
@@ -31,10 +30,13 @@ import type { EmployeeDocument, OnboardingSnapshot } from "../types";
 import { isLiveFile, useOnboarding } from "../data/mock-store";
 import { OnboardingNotFound } from "./onboarding-shared";
 import { StepShell } from "./step-shell";
+import { useOnboardingLinks } from "./onboarding-mode";
 import { ReuploadDialog, useDocumentPicker } from "./document-dialogs";
 
 export function DocumentViewerView({ initial, employeeId, documentId, viewerName }: { initial: OnboardingSnapshot; employeeId: string; documentId: string; viewerName: string }) {
   const data = useOnboarding(initial);
+  const links = useOnboardingLinks();
+  const hr = !links.isSelf;
   const [reupload, setReupload] = useState<EmployeeDocument | null>(null);
   const [zoom, setZoom] = useState(100);
   const [rotate, setRotate] = useState(0);
@@ -44,8 +46,8 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
     data.saveEmployee(applyDocuments(e, e.documents.map((d) => (d.id === doc.id ? doc : d)), `${doc.name} uploaded`, viewerName));
   });
 
-  const docsHref = ROUTES.pulseOnboardingEmployeeStep(employeeId, "documents");
-  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={ROUTES.pulseOnboardingEmployees} backLabel="Back to Employees" />;
+  const docsHref = links.step(employeeId, "documents");
+  if (!e) return <OnboardingNotFound ready={data.ready} what="employee" backHref={links.notFound.href} backLabel={links.notFound.label} />;
   const index = e.documents.findIndex((d) => d.id === documentId);
   const d = e.documents[index];
   if (!d) return <OnboardingNotFound ready={data.ready} what="document" backHref={docsHref} backLabel="Back to Documents" />;
@@ -55,6 +57,8 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
   const meta = DOCUMENT_STATUS_META[d.status];
   const live = isLiveFile(d.url);
   const isImage = /\.(png|jpe?g)$/i.test(d.fileName ?? "");
+  /** The employee can't change a document once HR has verified it. */
+  const canReplace = hr || d.status !== "VERIFIED";
 
   const save = (doc: EmployeeDocument, text: string) =>
     data.saveEmployee(applyDocuments(e, e.documents.map((x) => (x.id === doc.id ? doc : x)), text, viewerName));
@@ -73,7 +77,7 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
   const nav = (doc: EmployeeDocument | undefined, label: string, Icon: LucideIcon, iconAfter = false) =>
     doc ? (
       <Button asChild size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
-        <Link href={ROUTES.pulseOnboardingEmployeeDocument(e.id, doc.id)} title={doc.name} onClick={() => { setZoom(100); setRotate(0); }}>
+        <Link href={links.document(e.id, doc.id)} title={doc.name} onClick={() => { setZoom(100); setRotate(0); }}>
           {!iconAfter && <Icon className="h-3.5 w-3.5" />}
           {label}
           {iconAfter && <Icon className="h-3.5 w-3.5" />}
@@ -180,7 +184,7 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
 
           <PulseCard title="Actions">
             <div className="flex flex-col gap-2">
-              {d.status === "UPLOADED" && (
+              {hr && d.status === "UPLOADED" && (
                 <Button
                   size="sm"
                   className="h-9 gap-1.5 bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700"
@@ -193,16 +197,18 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
                   Verify document
                 </Button>
               )}
-              {isReceived(d) && (
+              {hr && isReceived(d) && (
                 <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs font-semibold" onClick={() => setReupload(d)}>
                   <RotateCcw className="h-3.5 w-3.5" />
                   Ask for re-upload
                 </Button>
               )}
-              <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs font-semibold" onClick={() => picker.pick(d)}>
-                <Upload className="h-3.5 w-3.5" />
-                {isReceived(d) ? "Replace file" : "Upload file"}
-              </Button>
+              {canReplace && (
+                <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs font-semibold" onClick={() => picker.pick(d)}>
+                  <Upload className="h-3.5 w-3.5" />
+                  {isReceived(d) ? "Replace file" : "Upload file"}
+                </Button>
+              )}
               {isReceived(d) && (
                 <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs font-semibold" onClick={download}>
                   <Download className="h-3.5 w-3.5" />
@@ -211,7 +217,13 @@ export function DocumentViewerView({ initial, employeeId, documentId, viewerName
               )}
             </div>
             {isReceived(d) && (
-              <p className="mt-3 text-[11px] text-muted-foreground">Asking for a re-upload marks it as not received and tells the employee why.</p>
+              <p className="mt-3 text-[11px] text-muted-foreground">
+                {hr
+                  ? "Asking for a re-upload marks it as not received and tells the employee why."
+                  : d.status === "VERIFIED"
+                    ? "HR has verified this document, so it can't be changed. Ask HR if it needs updating."
+                    : "HR will check this document. You can replace it until then."}
+              </p>
             )}
           </PulseCard>
 

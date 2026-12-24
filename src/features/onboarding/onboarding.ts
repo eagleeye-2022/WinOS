@@ -188,7 +188,7 @@ export function resendOffer(c: Candidate, by: string, at: string): Candidate {
   };
 }
 
-export function recordAccepted(c: Candidate, input: { by: string; at: string; signedFileName: string }): Candidate {
+export function recordAccepted(c: Candidate, input: { by: string; at: string; signedFileName: string; signedUrl?: string | null }): Candidate {
   if (c.status !== "OFFER_SENT") return c;
   return {
     ...c,
@@ -196,7 +196,7 @@ export function recordAccepted(c: Candidate, input: { by: string; at: string; si
     response: { at: input.at, by: input.by },
     documents: [
       ...c.documents.filter((d) => d.kind !== "SIGNED"),
-      { id: `signed-${input.at}`, kind: "SIGNED", fileName: input.signedFileName, at: input.at, uploadedBy: input.by, url: null },
+      { id: `signed-${input.at}`, kind: "SIGNED", fileName: input.signedFileName, at: input.at, uploadedBy: input.by, url: input.signedUrl ?? null },
     ],
     timeline: [...c.timeline, event("ACCEPTED", input.at, input.by), event("SIGNED_UPLOADED", input.at, input.by)],
   };
@@ -212,6 +212,14 @@ export function recordDeclined(c: Candidate, input: { by: string; at: string; re
     timeline: [...c.timeline, event("DECLINED", input.at, input.by, input.reason)],
   };
 }
+
+/** The candidate can accept / decline while the offer is out and not past its reply-by date. */
+export function canCandidateRespond(c: Candidate, todayKey: string): boolean {
+  return c.status === "OFFER_SENT" && (!c.offer.offerExpiresOn || daysUntil(c.offer.offerExpiresOn, todayKey) >= 0);
+}
+
+/** Reasons a candidate picks from when declining ("No reply" is HR-only). */
+export const CANDIDATE_DECLINE_REASONS = DECLINE_REASONS.filter((r) => r !== "No reply from candidate");
 
 export function closeCandidate(c: Candidate, input: { by: string; at: string; reason: string }): Candidate {
   if (!isActiveCandidate(c)) return c;

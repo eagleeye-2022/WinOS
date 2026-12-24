@@ -117,7 +117,7 @@ export function LetterPaper({ html, className }: { html: string; className?: str
   );
 }
 
-function printLetter(html: string, title: string) {
+export function printLetter(html: string, title: string) {
   const w = window.open("", "_blank", "width=820,height=1000");
   if (!w) return;
   w.document.write(`<!doctype html><html><head><title>${title.replace(/</g, "")}</title>

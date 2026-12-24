@@ -13,6 +13,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock3,
+  Eye,
   Info,
   Lightbulb,
   Mail,
@@ -130,6 +131,14 @@ export function CandidateProfile({
           Back to Candidates
         </Link>
         <div className="flex items-center gap-2">
+          {c.status !== "DRAFT" && (
+            <Button asChild size="sm" variant="ghost" className="h-8 gap-1.5 text-xs font-semibold">
+              <Link href={ROUTES.pulseOnboardingCandidatePortal(c.id)}>
+                <Eye className="h-3.5 w-3.5" />
+                Candidate view
+              </Link>
+            </Button>
+          )}
           {actions}
           {isActiveCandidate(c) && (
             <DropdownMenu>
