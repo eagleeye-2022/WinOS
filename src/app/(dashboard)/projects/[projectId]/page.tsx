@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, use } from "react";
+import React, { useEffect, use, useSyncExternalStore } from "react";
 import { useUrlState } from "@/lib/navigation/use-url-state";
 import Link from "next/link";
 import { ArrowLeft, Clock, Calendar, Loader2, AlertCircle, Share2, Copy, Check, Users, ListTodo, Paperclip, History, NotebookPen } from "lucide-react";
@@ -19,6 +19,7 @@ import { ProjectEffortLogReport } from "@/features/projects/components/views/pro
 import { toast } from "@/components/shared/toast";
 import { showChecklistGate } from "@/features/sop-checklists/components/checklist-gate";
 import { replaceTaskWithRollup, revertTaskInList, rollupMessage, settleRollupList } from "@/features/projects/utils/status-rollup";
+import { PROJECT_LIST_HOME, readProjectListUrl, subscribeProjectListUrl } from "@/features/projects/utils/project-list-url";
 
 const PROJECT_TABS = ["TASKS", "USERS", "DOCUMENTS", "TIME_LOGS", "TIMELINE", "INOTES"] as const;
 type ProjectTab = (typeof PROJECT_TABS)[number];
@@ -65,6 +66,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
   useEffect(() => {
     if (project) rememberRecentProject(project);
   }, [project]);
+
+  // Back returns to the All Projects tab the user came from (e.g. Inactive), not always Active.
+  const backHref = useSyncExternalStore(subscribeProjectListUrl, readProjectListUrl, () => PROJECT_LIST_HOME);
 
   const completedTasksCount = tasks.filter((t) => t.status === "Closed").length;
   const totalTasksCount = tasks.length;
@@ -164,7 +168,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
       <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b px-6 py-3 bg-card gap-3">
         <div className="flex items-center gap-3">
           <Link
-            href="/projects"
+            href={backHref}
             className="p-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
             title="Back to All Projects"
           >

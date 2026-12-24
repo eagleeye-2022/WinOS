@@ -64,6 +64,17 @@ export const ROUTES = {
   pulsePayroll: "/pulse/my/payroll",
   pulseTeamPayroll: "/pulse/team/payroll",
   pulseTeamMemberPayroll: (userId: string) => `/pulse/team/payroll/${userId}` as const,
+  /** Team Onboarding: home, the selected candidates and one candidate's offer. */
+  pulseOnboarding: "/pulse/team/onboarding",
+  pulseOnboardingCandidates: "/pulse/team/onboarding/candidates",
+  pulseOnboardingCandidate: (id: string) => `/pulse/team/onboarding/candidates/${id}` as const,
+  pulseOnboardingNewCandidate: "/pulse/team/onboarding/candidates/new",
+  pulseOnboardingSendOffer: (id: string) => `/pulse/team/onboarding/candidates/${id}/offer` as const,
+  /** New joiners: the list, one person's checklist, and a checklist step. */
+  pulseOnboardingEmployees: "/pulse/team/onboarding/employees",
+  pulseOnboardingEmployee: (id: string) => `/pulse/team/onboarding/employees/${id}` as const,
+  pulseOnboardingEmployeeStep: (id: string, step: string) => `/pulse/team/onboarding/employees/${id}/${step}` as const,
+  pulseOnboardingEmployeeDocument: (id: string, docId: string) => `/pulse/team/onboarding/employees/${id}/documents/${docId}` as const,
   pulseReports: "/pulse/reports",
   pulseProfile: "/pulse/profile",
   pulseMemberProfile: (userId: string) => `/pulse/profile/${userId}` as const,

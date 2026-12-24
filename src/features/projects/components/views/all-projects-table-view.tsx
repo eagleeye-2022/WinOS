@@ -4,6 +4,8 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { UserName } from "@/components/shared/user-card";
 import React, { useState, useEffect, useRef } from "react";
 import { useUrlState, usePageViewState, usePageViewSet } from "@/lib/navigation/use-url-state";
+import { useSearchParams } from "next/navigation";
+import { rememberProjectListUrl } from "@/features/projects/utils/project-list-url";
 
 const PROJECT_LIST_TABS = ["ACTIVE", "INACTIVE", "COMPLETED", "JOINED", "TEMPLATES"] as const;
 const PROJECT_CATEGORIES = ["DIGITAL", "SMM", "TEMPLATES"] as const;
@@ -606,6 +608,11 @@ export function AllProjectsTableView({
     allowed: PROJECT_LIST_TABS,
     history: "push",
   });
+  // Remember the list URL (tab, category, search…) so the project page's Back arrow returns here.
+  const listSearch = useSearchParams().toString();
+  useEffect(() => {
+    rememberProjectListUrl();
+  }, [listSearch]);
   const [categoryParam, setCategoryTab] = useUrlState<"DIGITAL" | "SMM" | "TEMPLATES">("category", "DIGITAL", {
     allowed: PROJECT_CATEGORIES,
   });

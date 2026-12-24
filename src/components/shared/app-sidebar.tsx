@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -32,6 +32,7 @@ import {
   Banknote,
   PanelLeftClose,
   PanelLeftOpen,
+  UserPlus,
 } from "lucide-react";
 import { HoverTooltip } from "@/components/ui/hover-tooltip";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,11 @@ import { useModuleViewState } from "@/lib/navigation/use-url-state";
 import { CheckInChip } from "@/features/attendance/components/check-in-chip";
 import { srijanAllows } from "@/features/projects/permissions/client";
 import { useSrijanAccess } from "@/features/projects/permissions/use-srijan-access";
+import {
+  PROJECT_LIST_HOME,
+  readProjectListUrl,
+  subscribeProjectListUrl,
+} from "@/features/projects/utils/project-list-url";
 
 const NO_OPEN_GROUPS: Record<string, boolean> = {};
 
@@ -136,6 +142,9 @@ function isSubItemActive(pathname: string, href: string, label: string): boolean
   }
   if (label === "Team Payroll") {
     return isUnder(pathname, ROUTES.pulseTeamPayroll);
+  }
+  if (label === "Team Onboarding") {
+    return isUnder(pathname, ROUTES.pulseOnboarding);
   }
   if (label === "Regularization") {
     return isUnder(pathname, ROUTES.pulseRegularization);
@@ -241,6 +250,8 @@ export function AppSidebar({
   const iNotesHref = userId ? `/notes/member/${userId}` : ROUTES.notes;
   // iNotes is a Standup route; `?module=` keeps the Pulse / Srijan sidebar when opened from there.
   const iNotesIn = (module: "pulse" | "projects") => `${iNotesHref}?module=${module}`;
+  // "All Projects" reopens the list tab the user was last on (e.g. Inactive), not always Active.
+  const allProjectsHref = useSyncExternalStore(subscribeProjectListUrl, readProjectListUrl, () => PROJECT_LIST_HOME);
 
   const searchParams = useSearchParams();
   const activeModuleId = resolveNavModule(pathname, searchParams);
@@ -280,6 +291,8 @@ export function AppSidebar({
       ...(pulseTeam.attendance ? [{ label: "Team Attendance", href: ROUTES.pulseTeamAttendance, icon: Users2 }] : []),
       { label: "My Payroll", href: ROUTES.pulsePayroll, icon: Wallet },
       ...(pulseTeam.payroll ? [{ label: "Team Payroll", href: ROUTES.pulseTeamPayroll, icon: Banknote }] : []),
+      // Pulse admins for now (the page checks it too); its own matrix row comes with the backend.
+      ...(pulseTeam.admin ? [{ label: "Team Onboarding", href: ROUTES.pulseOnboarding, icon: UserPlus }] : []),
       // Hidden for now — Regularization is a tab on My / Team Attendance.
       // { label: "Regularization", href: ROUTES.pulseRegularization, icon: Timer },
       {
@@ -302,7 +315,7 @@ export function AppSidebar({
   } else if (activeModuleTitle === "Srijan" || activeModuleTitle === "Projects") {
     navItems = isManager
       ? [
-          { label: "All Projects", href: "/projects", icon: FolderKanban },
+          { label: "All Projects", href: allProjectsHref, icon: FolderKanban },
           // { label: "My Dashboard", href: "/projects/dashboard", icon: LayoutDashboard, section: "OVERVIEW" },
           ...(canSeeSrijanUsers ? [{ label: "Users", href: "/projects/users", icon: Users2 }] : []),
           { label: "SOPs/Checklists", href: "/projects/sop-checklists", icon: ClipboardList },
@@ -313,7 +326,7 @@ export function AppSidebar({
           { label: "Effort Logs", href: "/projects/effort-log-report", icon: ClockFading, section: "OVERVIEW" },
         ]
       : [
-          { label: "All Projects", href: "/projects", icon: FolderKanban },
+          { label: "All Projects", href: allProjectsHref, icon: FolderKanban },
           // { label: "My Dashboard", href: "/projects/dashboard", icon: LayoutDashboard, section: "OVERVIEW" },
           ...(canSeeSrijanUsers ? [{ label: "Users", href: "/projects/users", icon: Users2 }] : []),
           // Read-only for team members (managers create / edit SOPs there).
