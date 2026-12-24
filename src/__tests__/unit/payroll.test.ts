@@ -2,10 +2,8 @@ import { describe, it, expect } from "vitest";
 import { monthKeys, resolveDay, type LeaveSpan } from "@/features/attendance/utils";
 import {
   buildPayroll,
-  computePay,
+  computeNetPay,
   normalizeMonth,
-  paidDaysSoFar,
-  paySoFar,
   parseMonthlyGross,
   salaryForMonth,
   saturdaysLabel,
@@ -71,6 +69,17 @@ function monthDays(todayKey: string, saturdaysOff: number[], o: DayOpts = {}): P
 }
 
 describe("payroll month", () => {
+  it("counts late check-ins without changing days or pay", () => {
+    const base = { month: MONTH, todayKey: "2027-01-15", saturdaysOff: [1, 3], monthlyGross: 31000 };
+    const days = monthDays("2027-01-15", [1, 3]);
+    const late = days.map((d) =>
+      d.key === "2026-12-08" || d.key === "2026-12-09" ? { ...d, resolved: { ...d.resolved, late: { count: 1, reason: "Late check-in" } } } : d
+    );
+    const onTime = buildPayroll({ ...base, days }).summary;
+    expect(onTime.lateCheckIns).toBe(0);
+    expect(buildPayroll({ ...base, days: late }).summary).toEqual({ ...onTime, lateCheckIns: 2 });
+  });
+
   it("counts Sundays, the person's off Saturdays, holidays, leave and absences", () => {
     const { summary: s, days } = buildPayroll({
       month: MONTH,
@@ -101,7 +110,9 @@ describe("payroll month", () => {
     expect(s.absent).toBe(1);
     expect(s.lopDays).toBe(2);
     expect(s.paidDays).toBe(29);
-    expect(s.pay).toEqual({ gross: 31000, perDay: 1000, deduction: 2000, net: 29000 });
+    // 31,000 × (21 present + 1 paid leave + 1 holiday) ÷ (31 − 6 rest days)
+    expect(s.payDays).toEqual({ totalDays: 31, restDays: 6, workingDays: 25, present: 21, paidLeave: 1, festivalLeave: 1, payableDays: 23 });
+    expect(s.pay).toEqual({ gross: 31000, perDay: 1240, lopDeduction: 2480, net: 28520 });
 
     const kind = (k: string) => days.find((d) => d.key === k)!.kind;
     expect(kind("2026-12-05")).toBe("SATURDAY_OFF");
@@ -127,18 +138,31 @@ describe("payroll month", () => {
     expect(s.pay).toBeNull();
   });
 
-  it("running month: today and the days ahead count as paid, nothing deducted", () => {
+  it("a full month pays the full salary, holidays included", () => {
+    const { summary: s } = buildPayroll({
+      month: MONTH,
+      todayKey: "2027-01-15",
+      saturdaysOff: [1, 3],
+      monthlyGross: 31000,
+      days: monthDays("2027-01-15", [1, 3], { holidays: ["2026-12-25"] }),
+    });
+    expect(s.pay?.net).toBe(31000);
+  });
+
+  it("running month: pays only the days so far; days ahead aren't LOP", () => {
     const { summary: s, days } = buildPayroll({
       month: MONTH,
       todayKey: "2026-12-10",
       saturdaysOff: [1, 3],
       monthlyGross: 31000,
-      days: monthDays("2026-12-10", [1, 3], { presentUntil: "2026-12-10" }),
+      days: monthDays("2026-12-10", [1, 3], { presentUntil: "2026-12-10", holidays: ["2026-12-25"], paidLeave: ["2026-12-15"] }),
     });
     expect(s.status).toBe("RUNNING");
     expect(s.lopDays).toBe(0);
     expect(s.paidDays).toBe(31);
-    expect(s.pay?.net).toBe(31000);
+    // 1st–9th less Sat 5 and Sun 6; the leave on the 15th and the holiday on the 25th are still ahead.
+    expect(s.payDays).toMatchObject({ present: 7, paidLeave: 0, festivalLeave: 0, payableDays: 7, workingDays: 25 });
+    expect(s.pay?.net).toBe(8680);
     const today = days.find((d) => d.key === "2026-12-10")!;
     expect(today.kind).toBe("UPCOMING");
     expect(today.note).toBe("Today");
@@ -155,8 +179,9 @@ describe("payroll month", () => {
     expect(s.beforeJoining).toBe(15);
     expect(s.lopDays).toBe(0);
     expect(s.paidDays).toBe(16);
-    expect(s.pay?.net).toBe(16000);
-    expect(s.pay?.deduction).toBe(15000);
+    // Rest days before joining still come off the month's working days: 13 present of 25.
+    expect(s.payDays).toMatchObject({ restDays: 6, workingDays: 25, payableDays: 13 });
+    expect(s.pay).toMatchObject({ net: 16120, lopDeduction: 0 });
   });
 
   it("pending leave is not deducted; a missing check-out is LOP until regularized", () => {
@@ -178,29 +203,6 @@ describe("payroll month", () => {
     const base = { month: MONTH, todayKey: "2027-01-15", saturdaysOff: [1, 3], days: monthDays("2027-01-15", [1, 3]) };
     expect(buildPayroll({ ...base, sandwichLop: 2 }).summary.lopDays).toBe(2);
     expect(buildPayroll({ ...base, sandwichLop: 99 }).summary.sandwichLop).toBe(6);
-  });
-});
-
-describe("paid days so far", () => {
-  const days = Array.from({ length: 31 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, "0")}`, paid: 1 }));
-
-  it("counts only days up to today (14th, all present → 14 of 31)", () => {
-    expect(paidDaysSoFar(days, "2026-12-14")).toBe(14);
-  });
-
-  it("skips LOP days and keeps half days", () => {
-    const withLop = days.map((d) => (d.key === "2026-12-03" ? { ...d, paid: 0 } : d.key === "2026-12-04" ? { ...d, paid: 0.5 } : d));
-    expect(paidDaysSoFar(withLop, "2026-12-14")).toBe(12.5);
-  });
-
-  it("is the whole month once it's over, and 0 before it starts", () => {
-    expect(paidDaysSoFar(days, "2027-01-05")).toBe(31);
-    expect(paidDaysSoFar(days, "2026-11-30")).toBe(0);
-  });
-
-  it("pays for the days so far, with the LOP deduction on its own", () => {
-    // 31,000 a month → 1,000 a day; 14 paid days so far, 1 LOP day.
-    expect(paySoFar(31000, 31, 14, 1)).toEqual({ gross: 31000, perDay: 1000, lopDeduction: 1000, net: 14000 });
   });
 });
 
@@ -235,8 +237,9 @@ describe("payroll helpers", () => {
     expect(normalizeMonth("nope")).toBeNull();
   });
 
-  it("computePay rounds net to the rupee", () => {
-    expect(computePay(50000, 30, 28.5)).toEqual({ gross: 50000, perDay: 1666.67, deduction: 2500, net: 47500 });
-    expect(computePay(45000, 31, 29)).toEqual({ gross: 45000, perDay: 1451.61, deduction: 2903, net: 42097 });
+  it("computeNetPay rounds to the rupee and handles half days and no working days", () => {
+    expect(computeNetPay(50000, { payableDays: 22.5, workingDays: 24 }, 1.5)).toEqual({ gross: 50000, perDay: 2083.33, lopDeduction: 3125, net: 46875 });
+    expect(computeNetPay(45000, { payableDays: 25, workingDays: 26 }, 1)).toEqual({ gross: 45000, perDay: 1730.77, lopDeduction: 1731, net: 43269 });
+    expect(computeNetPay(45000, { payableDays: 0, workingDays: 0 }, 0)).toEqual({ gross: 45000, perDay: 0, lopDeduction: 0, net: 0 });
   });
 });

@@ -1,6 +1,6 @@
 // One person's payroll month as a CSV file (the Download button on My Payroll / a member's payroll).
 
-import { paidDaysSoFar, paySoFar, saturdaysLabel, PAYROLL_DAY_LABEL, type PayrollDay, type PayrollSummary } from "../payroll";
+import { saturdaysLabel, PAYROLL_DAY_LABEL, type PayrollDay, type PayrollSummary } from "../payroll";
 import { downloadCsv, formatDayKey, formatDays, formatInr, formatInrExact } from "./format";
 import type { PayrollPerson } from "../server/payroll-data";
 
@@ -24,27 +24,22 @@ function reportLines(s: PayrollSummary): Line[] {
     { label: "Absent", days: formatDays(s.absent) },
     ...(s.sandwichLop > 0 ? [{ label: "Sandwiched off days on LOP leave", days: formatDays(s.sandwichLop) }] : []),
     { label: "LOP days", days: formatDays(s.lopDays) },
-    { label: `Paid days${soFar}`, days: `${formatDays(s.paidDays)} / ${s.calendarDays}` },
+    { label: `Payable days${soFar} (present + paid leave + holidays)`, days: formatDays(s.payDays.payableDays) },
+    { label: "Working days for pay (total − rest days)", days: String(s.payDays.workingDays) },
     ...(s.pay
       ? [
           { label: "Monthly salary", amount: formatInr(s.pay.gross) },
-          { label: `Per day (salary ÷ ${s.calendarDays})`, amount: formatInrExact(s.pay.perDay) },
-          { label: "LOP deduction", amount: s.pay.deduction > 0 ? `− ${formatInr(s.pay.deduction)}` : formatInr(0) },
+          { label: `Per day (salary ÷ ${s.payDays.workingDays})`, amount: formatInrExact(s.pay.perDay) },
+          { label: "LOP deduction", amount: s.pay.lopDeduction > 0 ? `− ${formatInr(s.pay.lopDeduction)}` : formatInr(0) },
           { label: `Net pay${soFar}`, amount: formatInr(s.pay.net) },
         ]
       : []),
   ];
 }
 
-/** Paid days and pay count only up to today, as on screen. */
+/** Payable days and pay count only up to today, as on screen. */
 export function downloadPayrollReport(person: PayrollPerson, summary: PayrollSummary, days: PayrollDay[], todayKey: string): void {
-  const paid = paidDaysSoFar(days, todayKey);
-  const p = summary.pay ? paySoFar(summary.pay.gross, summary.calendarDays, paid, summary.lopDays) : null;
-  const lines = reportLines({
-    ...summary,
-    paidDays: paid,
-    pay: p ? { gross: p.gross, perDay: p.perDay, deduction: p.lopDeduction, net: p.net } : null,
-  });
+  const lines = reportLines(summary);
   downloadCsv(`payroll-${summary.month}-${person.employeeCode}.csv`, [
     ["Payroll report", summary.label],
     ["Name", person.name],

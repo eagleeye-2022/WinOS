@@ -171,7 +171,6 @@ export function PayrollPersonView({
         summary={s}
         days={days}
         effort={effort}
-        todayKey={todayKey}
         onOpenDay={canOpenDays ? (key) => setOpenDay(key) : undefined}
       />
 

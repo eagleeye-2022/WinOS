@@ -17,8 +17,9 @@ import { usePageViewState, useUrlState } from "@/lib/navigation/use-url-state";
 import { PersonAvatar } from "@/features/attendance/components/person-avatar";
 import type { PersonPayroll } from "../server/payroll-data";
 import type { EffortSplit } from "../server/month-effort";
-import { paidDaysSoFar, paySoFar, saturdaysLabel } from "../payroll";
+import { saturdaysLabel } from "../payroll";
 import { downloadCsv, formatDays, formatInr } from "./format";
+import { NetPayDialog } from "./net-pay-dialog";
 import { PayrollMonthPicker } from "./payroll-month-picker";
 import { Notice } from "./payroll-person-view";
 import { SalaryDialog, useSalaryDialog } from "./salary-dialog";
@@ -48,25 +49,20 @@ export function TeamPayrollView({
   rows,
   salaryAvailable,
   viewerId,
-  todayKey,
 }: {
   month: string;
   rows: TeamPayrollRow[];
   salaryAvailable: boolean;
   viewerId: string;
-  /** Paid days / net pay count only up to today. */
-  todayKey: string;
 }) {
-  // Paid days so far (days up to today) and the pay for them, per person.
-  const paidOf = (r: TeamPayrollRow) => paidDaysSoFar(r.days, todayKey);
-  const netOf = (r: TeamPayrollRow) =>
-    r.summary.pay ? paySoFar(r.summary.pay.gross, r.summary.calendarDays, paidOf(r), r.summary.lopDays).net : 0;
   const router = useRouter();
   const [search, setSearch] = useUrlState("q", "");
   const [savedBox, setBox] = usePageViewState<BoxKey>("team-payroll:box", "all");
   // A box remembered from before it was removed (e.g. "absent") falls back to everyone.
   const box: BoxKey = savedBox in FILTERS ? savedBox : "all";
   const salary = useSalaryDialog();
+  // Whose net pay calculation is open.
+  const [netPayFor, setNetPayFor] = usePageViewState<string | null>("team-payroll:net-pay-for", null);
 
   const memberHref = (id: string) => (id === viewerId ? `${ROUTES.pulsePayroll}?month=${month}` : `${ROUTES.pulseTeamMemberPayroll(id)}?month=${month}`);
   const sorted = [...rows].sort((a, b) => a.person.name.localeCompare(b.person.name));
@@ -87,7 +83,7 @@ export function TeamPayrollView({
     { key: "all", label: "Team Members", value: String(searched.length) },
     { key: "present", label: "Present", value: formatDays(sum((r) => r.summary.present)), tone: "good" },
     { key: "leave", label: "Leaves", value: formatDays(sum((r) => r.summary.paidLeave + r.summary.unpaidLeave)) },
-    { key: "lop", label: "LOP / Absent", value: formatDays(sum((r) => r.summary.lopDays)), tone: sum((r) => r.summary.lopDays) > 0 ? "bad" : undefined },
+    { key: "lop", label: "ABS / UPL", value: formatDays(sum((r) => r.summary.lopDays)), tone: sum((r) => r.summary.lopDays) > 0 ? "bad" : undefined },
     { key: "regularize", label: "To Regularize", value: String(toRegularize), tone: toRegularize > 0 ? "bad" : undefined },
     {
       key: "effort",
@@ -98,28 +94,29 @@ export function TeamPayrollView({
     {
       key: "pay",
       label: "Net Pay",
-      value: withPay.length ? formatInr(withPay.reduce((a, r) => a + netOf(r), 0)) : "Not set",
+      value: withPay.length ? formatInr(withPay.reduce((a, r) => a + (r.summary.pay?.net ?? 0), 0)) : "Not set",
       tone: "accent",
     },
   ];
   const openBox = boxes.find((b) => b.key === box) ?? boxes[0];
 
   const editing = rows.find((r) => r.person.id === salary.openFor) ?? null;
+  const netPayRow = rows.find((r) => r.person.id === netPayFor) ?? null;
 
   const exportCsv = () => {
     downloadCsv(`payroll-${month}.csv`, [
       [
         "Employee code", "Name", "Designation", "Department", "Saturdays off", "Calendar days", "Sundays", "Saturdays off (days)",
         "Holidays", "Before joining", "Working days", "Present", "Paid leave", "Unpaid leave", "Absent", "Sandwich LOP",
-        "LOP days", "Paid days (so far)", "Billable hours", "Non-billable hours", "Effort hours", "Monthly gross", "Per-day rate", "LOP deduction", "Net pay (so far)",
+        "LOP days", "Payable days (so far)", "Working days incl. holidays", "Billable hours", "Non-billable hours", "Effort hours", "Monthly gross", "Per-day rate", "LOP deduction", "Net pay (so far)",
       ],
       ...visible.map((row) => {
         const { person: p, summary: s, effort: e } = row;
-        const pay = s.pay ? paySoFar(s.pay.gross, s.calendarDays, paidOf(row), s.lopDays) : null;
+        const pay = s.pay;
         return [
         p.employeeCode, p.name, p.title, p.department, saturdaysLabel(p.saturdaysOff), s.calendarDays, s.sundays, s.saturdaysOff,
         s.holidays, s.beforeJoining, s.workingDays, s.present, s.paidLeave, s.unpaidLeave, s.absent, s.sandwichLop,
-        s.lopDays, paidOf(row), (e.billable / 60).toFixed(2), (e.nonBillable / 60).toFixed(2), (e.total / 60).toFixed(2),
+        s.lopDays, s.payDays.payableDays, s.payDays.workingDays, (e.billable / 60).toFixed(2), (e.nonBillable / 60).toFixed(2), (e.total / 60).toFixed(2),
         pay?.gross ?? "", pay?.perDay ?? "", pay?.lopDeduction ?? "", pay?.net ?? "",
         ];
       }),
@@ -237,11 +234,12 @@ export function TeamPayrollView({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className="h-10">Team Member</TableHead>
+              <TableHead className="h-10 text-center">Total Days</TableHead>
               <TableHead className="h-10 text-center">Working Days</TableHead>
               <TableHead className="h-10 text-center">Present</TableHead>
-              <TableHead className="h-10 text-center">Leaves</TableHead>
-              <TableHead className="h-10 text-center">LOP / Absent</TableHead>
-              <TableHead className="h-10 text-center">Paid Days</TableHead>
+              <TableHead className="h-10 text-center" title="Late check-ins this month (not deducted)">Late Check-in</TableHead>
+              <TableHead className="h-10 text-center" title="Festival leave (company holidays) + leave, whole month">FL / Leave</TableHead>
+              <TableHead className="h-10 text-center" title="Absent / unpaid leave">ABS / UPL</TableHead>
               <TableHead className="h-10 text-right">Effort</TableHead>
               <TableHead className="h-10 text-right">Net Pay</TableHead>
               <TableHead className="h-10 w-10" />
@@ -250,7 +248,7 @@ export function TeamPayrollView({
           <TableBody>
             {visible.length === 0 ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
                   No team members.
                 </TableCell>
               </TableRow>
@@ -258,6 +256,8 @@ export function TeamPayrollView({
               visible.map((row) => {
                 const { person: p, summary: s, effort: e, canEditSalary, salaryHistory } = row;
                 const leaves = s.paidLeave + s.unpaidLeave;
+                // Festival leave = the month's company holidays.
+                const flAndLeave = s.holidays + leaves;
                 return (
                   <TableRow key={p.id} onClick={() => router.push(memberHref(p.id))} className="cursor-pointer">
                     <TableCell className="py-2.5">
@@ -269,14 +269,28 @@ export function TeamPayrollView({
                         </div>
                       </div>
                     </TableCell>
+                    <TableCell className="py-2.5 text-center tabular-nums">{s.calendarDays}</TableCell>
                     <TableCell className="py-2.5 text-center tabular-nums">{s.workingDays}</TableCell>
                     <TableCell className="py-2.5 text-center tabular-nums text-emerald-600 dark:text-emerald-400">{formatDays(s.present)}</TableCell>
-                    <TableCell className="py-2.5 text-center tabular-nums">{leaves > 0 ? formatDays(leaves) : "—"}</TableCell>
-                    <TableCell className={cn("py-2.5 text-center tabular-nums", s.lopDays > 0 ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
-                      {s.lopDays > 0 ? formatDays(s.lopDays) : "—"}
+                    <TableCell className={cn("py-2.5 text-center tabular-nums", s.lateCheckIns === 0 && "text-muted-foreground")}>
+                      {s.lateCheckIns > 0 ? s.lateCheckIns : "—"}
                     </TableCell>
-                    <TableCell className="py-2.5 text-center font-medium tabular-nums">
-                      {formatDays(paidOf(row))} <span className="font-normal text-muted-foreground">/ {s.calendarDays}</span>
+                    <TableCell
+                      title={flAndLeave > 0 ? `FL ${s.holidays} · Leave ${formatDays(leaves)}` : undefined}
+                      className="py-2.5 text-center tabular-nums"
+                    >
+                      {flAndLeave > 0 ? formatDays(flAndLeave) : "—"}
+                    </TableCell>
+                    {/* All loss-of-pay days (what Net Pay deducts); the split is in the tooltip. */}
+                    <TableCell
+                      title={
+                        s.lopDays > 0
+                          ? `Absent ${formatDays(s.absent)} · Unpaid leave ${formatDays(s.unpaidLeave)}${s.sandwichLop > 0 ? ` · Sandwich ${formatDays(s.sandwichLop)}` : ""}`
+                          : undefined
+                      }
+                      className={cn("py-2.5 text-center tabular-nums", s.lopDays > 0 ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground")}
+                    >
+                      {s.lopDays > 0 ? formatDays(s.lopDays) : "—"}
                     </TableCell>
                     <TableCell className="py-2.5 text-right whitespace-nowrap tabular-nums">
                       {e.total > 0 ? (
@@ -286,7 +300,22 @@ export function TeamPayrollView({
                       )}
                     </TableCell>
                     <TableCell className="py-2.5 text-right font-medium tabular-nums">
-                      {s.pay ? formatInr(netOf(row)) : <span className="font-normal text-muted-foreground">—</span>}
+                      {s.pay ? (
+                        <button
+                          type="button"
+                          title="See how it's calculated"
+                          aria-label={`How ${p.name}'s net pay is calculated`}
+                          className="rounded-md px-1.5 py-1 underline decoration-dotted underline-offset-4 hover:bg-accent hover:text-primary"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setNetPayFor(p.id);
+                          }}
+                        >
+                          {formatInr(s.pay.net)}
+                        </button>
+                      ) : (
+                        <span className="font-normal text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="py-2.5 text-right">
                       {canEditSalary && salaryAvailable && (
@@ -311,6 +340,8 @@ export function TeamPayrollView({
           </TableBody>
         </Table>
       </div>
+
+      <NetPayDialog person={netPayRow?.person ?? null} summary={netPayRow?.summary ?? null} onClose={() => setNetPayFor(null)} />
 
       <SalaryDialog
         state={salary}
