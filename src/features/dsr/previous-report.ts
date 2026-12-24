@@ -2,10 +2,11 @@
 // "Report the previous day first" rule (managers and team members, not CLIENT users):
 //  - Today's DSM can't be submitted while the previous working day's report is missing.
 //  - A timer started while that report is missing logs its time to that day, not today.
+//  - The day's first check-in is refused while that report is missing.
 // The previous working day is the last day before `dayStr` (within PREVIOUS_REPORT_LOOKBACK_DAYS)
-// on which the user submitted a DSM — no DSM that day means there's no report to ask for — and
-// nothing is owed when they have a full-day leave (approved or pending) on that day, or a manager
-// marked that day absent.
+// with a submitted DSM — no DSM that day means there's no report to ask for — skipping unreported days
+// excused by a full-day leave (approved or pending) or a manager's absent mark. Only that one report
+// is asked for: older missing ones aren't (by request).
 // Server-only (DB access); the pure parts live in reporting.ts.
 
 import { db } from "@/lib/db";
@@ -35,18 +36,22 @@ export async function getOwedPreviousReportDate(
 
   const day = new Date(`${dayStr}T00:00:00.000Z`);
   const from = new Date(day.getTime() - PREVIOUS_REPORT_LOOKBACK_DAYS * 86_400_000);
-  const previousDsm = await d.standupEntry.findFirst({
+  // All DSM days in the window, newest first, so an excused latest day falls back to the one before.
+  const dsms: { date: Date }[] = await d.standupEntry.findMany({
     where: { userId, date: { gte: from, lt: day }, status: { in: [...SUBMITTED_ENTRY_STATUSES] } },
     orderBy: { date: "desc" },
     select: { date: true },
   });
-  if (!previousDsm) return null;
+  if (dsms.length === 0) return null;
 
-  const report = await d.dsrEntry.findUnique({
-    where: { userId_date: { userId, date: previousDsm.date } },
-    select: { status: true, submittedAt: true },
+  const reports: { date: Date; status: string; submittedAt: Date | null }[] = await d.dsrEntry.findMany({
+    where: { userId, date: { in: dsms.map((e) => e.date) } },
+    select: { date: true, status: true, submittedAt: true },
   });
-  if (isReportSubmittedBy(report, asOf)) return null;
+  const reportByDay = new Map(reports.map((r) => [dayKey(r.date), r]));
+  const dsmDays = dsms.map((e) => dayKey(e.date));
+  const isReported = (k: string) => isReportSubmittedBy(reportByDay.get(k), asOf);
+  if (isReported(dsmDays[0])) return null;
 
   // No report is owed for a day the user was off:
   //  - a full-day leave (approved or still pending — e.g. applied late after an emergency). Half /
@@ -54,26 +59,32 @@ export async function getOwedPreviousReportDate(
   //    getReportSubmitBlockers.
   //  - a manager marked the day absent (markAttendanceAbsentAction: status ABSENT with no times;
   //    adding times again undoes it).
-  const [fullDayLeave, attendance] = await Promise.all([
-    d.leaveRequest.findFirst({
+  const [leaves, absences]: [{ fromDate: Date; toDate: Date }[], { date: Date }[]] = await Promise.all([
+    d.leaveRequest.findMany({
       where: {
         userId,
         durationType: "FULL_DAY",
         status: { in: ["APPROVED", "PENDING"] },
-        fromDate: { lte: previousDsm.date },
-        toDate: { gte: previousDsm.date },
+        fromDate: { lt: day },
+        toDate: { gte: from },
       },
-      select: { id: true },
+      select: { fromDate: true, toDate: true },
     }),
-    d.dailyAttendance.findUnique({
-      where: { userId_date: { userId, date: previousDsm.date } },
-      select: { status: true, checkInTime: true, checkOutTime: true },
+    d.dailyAttendance.findMany({
+      where: { userId, date: { gte: from, lt: day }, status: "ABSENT", checkInTime: null, checkOutTime: null },
+      select: { date: true },
     }),
   ]);
-  if (fullDayLeave) return null;
-  if (attendance?.status === "ABSENT" && !attendance.checkInTime && !attendance.checkOutTime) return null;
+  const absentDays = new Set(absences.map((a) => dayKey(a.date)));
+  const isExcused = (k: string) =>
+    absentDays.has(k) || leaves.some((l) => dayKey(l.fromDate) <= k && k <= dayKey(l.toDate));
+  // The latest day that is reported or not excused decides; anything older is never asked for.
+  const latest = dsmDays.find((k) => isReported(k) || !isExcused(k));
+  return latest && !isReported(latest) ? latest : null;
+}
 
-  return new Date(previousDsm.date).toISOString().slice(0, 10);
+function dayKey(date: Date): string {
+  return new Date(date).toISOString().slice(0, 10);
 }
 
 /**

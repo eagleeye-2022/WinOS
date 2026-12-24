@@ -199,7 +199,14 @@ export async function checkInAction(payload?: {
   // The day's first check-in needs the previous working day's report submitted (resuming after a
   // check-out doesn't ask again). The pop-up sends them to that report; then they check in.
   if (!existing?.checkInTime) {
-    const owed = await owedReportDate(user.id, todayKey);
+    let owed: string | null;
+    try {
+      owed = await getOwedPreviousReportDate(user.id, todayKey);
+    } catch (err) {
+      // Not checked = not let through; a retry normally works.
+      console.error("[check-in] owed-report lookup failed:", err instanceof Error ? err.message : err);
+      return fail("Couldn't check whether your previous report is submitted. Please try again.");
+    }
     if (owed) {
       return {
         success: false as const,
@@ -315,9 +322,9 @@ export interface MyCheckInStatus {
 }
 
 /**
- * The previous working day's report date still owed before checking in on `todayKey`, or null
- * (previous-report.ts: last day with a submitted DSM, not a full-day leave or absent mark). A lookup
- * error lets the check-in through rather than locking the person out.
+ * The report date still owed before checking in on `todayKey`, or null (previous-report.ts: the last
+ * day with a submitted DSM, skipping days excused by a full-day leave or absent mark). For the status
+ * only: a lookup error reads as nothing owed, and checkInAction itself checks again and refuses.
  */
 async function owedReportDate(userId: string, todayKey: string): Promise<string | null> {
   try {
