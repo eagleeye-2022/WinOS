@@ -47,7 +47,7 @@ import { cancelMeetingAction, deleteMeetingAction } from "@/features/setu/action
 import { publishProposalAction } from "@/features/setu/actions/proposal-actions";
 
 const d = mocks.db;
-const ME = { id: "u1", name: "Vamshi", email: "v@eagleeyedigital.io", title: "Sales Lead", isActive: true, profileRole: "EMPLOYEE" };
+const ME = { id: "u1", name: "Vamshi", email: "v@eagleeyedigital.io", title: "Sales Lead", isActive: true, role: "MANAGER", profileRole: "MANAGER" };
 
 /** Minimal deal row as returned with dealInclude. */
 const dealRow = (over: Record<string, unknown> = {}) => ({
@@ -93,6 +93,12 @@ describe("access", () => {
     expect(await createDealAction(input)).toMatchObject({ ok: false });
     mocks.auth.mockResolvedValue({ user: { id: "c1" } });
     d.user.findFirst.mockResolvedValue({ ...ME, id: "c1", profileRole: "CLIENT" });
+    expect(await createDealAction(input)).toMatchObject({ ok: false });
+    expect(d.crmDeal.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses team members (Setu is managers only)", async () => {
+    d.user.findFirst.mockResolvedValue({ ...ME, role: "TEAM_MEMBER", profileRole: "EMPLOYEE" });
     expect(await createDealAction(input)).toMatchObject({ ok: false });
     expect(d.crmDeal.create).not.toHaveBeenCalled();
   });

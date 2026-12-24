@@ -19,6 +19,7 @@ import {
 import { BNI_STAGE_BY_ID, bniStageOf, checkStageGate, isMember, isOpportunity, pipelineStatusText, tagsOf, textToHtml } from "../bni";
 import { dealInclude, toDeal } from "../server/data";
 import { runAsSetuUser } from "../server/guard";
+import { isManagerRole } from "@/features/ledger/server/access";
 import type { Deal } from "../types";
 import {
   KIND_INFO,
@@ -229,8 +230,9 @@ export async function userForWhatsapp(from: string): Promise<{ id: string; name:
   if (allow.length && !allow.includes(digits)) return null;
   const users = await db.user.findMany({
     where: { isActive: true, OR: [{ workMobile: { contains: digits.slice(-4) } }, { personalMobile: { contains: digits.slice(-4) } }] },
-    select: { id: true, name: true, email: true, profileRole: true, workMobile: true, personalMobile: true },
+    select: { id: true, name: true, email: true, role: true, profileRole: true, workMobile: true, personalMobile: true },
   });
-  const hits = users.filter((u) => u.profileRole !== "CLIENT" && (last10(u.workMobile) === digits || last10(u.personalMobile) === digits));
+  // Setu is managers only, so the bot answers managers only too.
+  const hits = users.filter((u) => isManagerRole(u) && (last10(u.workMobile) === digits || last10(u.personalMobile) === digits));
   return hits.length === 1 ? { id: hits[0].id, name: hits[0].name?.trim() || hits[0].email } : null;
 }
