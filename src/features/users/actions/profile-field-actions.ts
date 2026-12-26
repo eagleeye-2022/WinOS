@@ -7,21 +7,19 @@ import { ROUTES } from "@/constants/routes";
 import { canManageUser } from "@/features/attendance/team-scope";
 import { canAccessPulseAdmin, pulseAllowed, pulseDenied, pulseReaches } from "@/features/pulse-permissions/server";
 
-function roleDbFields(selected: string): { role: "TEAM_MEMBER" | "MANAGER"; profileRole: "EMPLOYEE" | "MANAGER" | "ADMIN" } {
-  if (selected === "ADMIN") return { role: "MANAGER", profileRole: "ADMIN" };
-  if (selected === "MANAGER") return { role: "MANAGER", profileRole: "MANAGER" };
-  return { role: "TEAM_MEMBER", profileRole: "EMPLOYEE" };
-}
 import {
   canEditProfileField,
   isProfileField,
   parseProfileFieldValue,
   PROFILE_FIELDS,
+  roleDbFields,
   type ProfileField,
   type ProfileFieldValue,
 } from "../profile-fields";
 import { DOCUMENT_FIELDS } from "../constants";
 import { encodeSaturdaysOff } from "../work-week";
+
+const ROLE_ADMIN_ONLY = "Only an Admin can assign roles.";
 
 export type ProfileFieldSaveResult =
   | { ok: true; value: string | null }
@@ -51,7 +49,9 @@ export async function updateProfileFieldAction(
   // "Manager" = the Pulse matrix's "Edit someone else's profile" reaches the target (it includes
   // themselves at Team / All, so they can edit every field of their own profile too).
   const isManager = await canManageUser(viewer, targetUserId, "people.edit");
-  if (!canEditProfileField(field, { id: viewer.id, isManager }, targetUserId)) {
+  const canAssignRole = await canAccessPulseAdmin(viewer);
+  if (!canEditProfileField(field, { id: viewer.id, isManager, canAssignRole }, targetUserId)) {
+    if (field === "role") return { ok: false, error: ROLE_ADMIN_ONLY };
     return { ok: false, error: `You don't have permission to change ${PROFILE_FIELDS[field].label}.` };
   }
 
@@ -60,9 +60,6 @@ export async function updateProfileFieldAction(
 
   const parsed = parseProfileFieldValue(field, raw);
   if ("error" in parsed) return { ok: false, error: parsed.error };
-  if (field === "role" && parsed.value === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
-    return { ok: false, error: "Only an Admin can assign the Admin role." };
-  }
 
   // Reporting managers: a real member, never yourself; the primary must be a manager (as in the form).
   if (PROFILE_FIELDS[field].kind === "user" && typeof parsed.value === "string") {
@@ -132,8 +129,9 @@ export async function createMemberAction(values: Partial<Record<string, string>>
     }
   }
 
-  if (data.role === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
-    fieldErrors.role = "Only an Admin can assign the Admin role.";
+  // Anyone allowed to add people adds Team Members; only an Admin gives them another role.
+  if (data.role && data.role !== "TEAM_MEMBER" && !(await canAccessPulseAdmin(viewer))) {
+    fieldErrors.role = ROLE_ADMIN_ONLY;
   }
 
   const firstError = Object.values(fieldErrors)[0];
@@ -184,12 +182,17 @@ export async function updateMemberProfileAction(
   const target = await db.user.findUnique({ where: { id: targetUserId }, select: { id: true } });
   if (!target) return { ok: false, error: "Team member not found." };
 
-  const editor = { id: viewer.id, isManager: await canManageUser(viewer, targetUserId, "people.edit") };
+  const editor = {
+    id: viewer.id,
+    isManager: await canManageUser(viewer, targetUserId, "people.edit"),
+    canAssignRole: await canAccessPulseAdmin(viewer),
+  };
   const data: Record<string, ProfileFieldValue> = {};
   const fieldErrors: Partial<Record<ProfileField, string>> = {};
   for (const [field, raw] of Object.entries(changes)) {
     if (!isProfileField(field)) return { ok: false, error: "Some of these fields can't be edited here." };
     if (!canEditProfileField(field, editor, targetUserId)) {
+      if (field === "role") return { ok: false, error: ROLE_ADMIN_ONLY };
       return { ok: false, error: `You don't have permission to change ${PROFILE_FIELDS[field].label}.` };
     }
     const parsed = parseProfileFieldValue(field, raw ?? "");
@@ -209,10 +212,6 @@ export async function updateMemberProfileAction(
     else if (field === "reportingToId" && person.role !== "MANAGER") {
       fieldErrors[field] = "The primary reporting manager must be a manager.";
     }
-  }
-
-  if (data.role === "ADMIN" && !(await canAccessPulseAdmin(viewer))) {
-    fieldErrors.role = "Only an Admin can assign the Admin role.";
   }
 
   const firstError = Object.values(fieldErrors)[0];

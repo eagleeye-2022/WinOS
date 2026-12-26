@@ -4,7 +4,7 @@
 //
 // Everyone edits their own personal / contact details. "Managers" (`isManager` — whoever the Pulse
 // matrix's "Edit someone else's profile" reaches the target for) edit every field User Management's
-// member form has: also role, work email and reporting managers.
+// member form has: also work email and reporting managers. Only admins change the role.
 
 import {
   DEPARTMENTS,
@@ -15,6 +15,7 @@ import {
   PARENT_RELATIONSHIPS,
 } from "./constants";
 import { ALL_SATURDAYS_OFF } from "@/features/attendance/utils";
+import { pulseTierOf } from "@/features/pulse-permissions/catalog";
 import { decodeSaturdaysOff } from "./work-week";
 
 /**
@@ -35,11 +36,30 @@ export interface ProfileFieldConfig {
   optionLabels?: Record<string, string>;
 }
 
+/** The Role field's values. MANAGER is Reporting Manager 1 (what every manager was before RM2 existed). */
 export const ROLE_LABELS: Record<string, string> = {
   TEAM_MEMBER: "Team Member",
-  MANAGER: "Manager",
+  MANAGER: "Reporting Manager 1",
+  RM2: "Reporting Manager 2",
   ADMIN: "Admin",
 };
+
+/** How a Role value is stored: User.role + User.profileRole (RM2 reuses the SUPPORT profile role). */
+export function roleDbFields(selected: string): {
+  role: "TEAM_MEMBER" | "MANAGER";
+  profileRole: "EMPLOYEE" | "MANAGER" | "SUPPORT" | "ADMIN";
+} {
+  if (selected === "ADMIN") return { role: "MANAGER", profileRole: "ADMIN" };
+  if (selected === "MANAGER") return { role: "MANAGER", profileRole: "MANAGER" };
+  if (selected === "RM2") return { role: "MANAGER", profileRole: "SUPPORT" };
+  return { role: "TEAM_MEMBER", profileRole: "EMPLOYEE" };
+}
+
+/** The Role value a stored user has (the reverse of roleDbFields). */
+export function roleValueOf(user: { role?: string | null; profileRole?: string | null }): string {
+  const tier = pulseTierOf(user);
+  return tier === "RM1" ? "MANAGER" : tier === "MEMBER" ? "TEAM_MEMBER" : tier;
+}
 
 export const PROFILE_FIELDS = {
   // Basic / work (manager-only)
@@ -51,7 +71,7 @@ export const PROFILE_FIELDS = {
     label: "Role",
     required: true,
     managerOnly: true,
-    options: ["TEAM_MEMBER", "MANAGER", "ADMIN"],
+    options: ["TEAM_MEMBER", "MANAGER", "RM2", "ADMIN"],
     optionLabels: ROLE_LABELS,
   },
   title: { kind: "text", label: "Designation", required: true, managerOnly: true },
@@ -94,12 +114,16 @@ export function isProfileField(field: string): field is ProfileField {
   return Object.prototype.hasOwnProperty.call(PROFILE_FIELDS, field);
 }
 
-/** Whether `viewer` may change `field` on the profile of `targetUserId`. */
+/**
+ * Whether `viewer` may change `field` on the profile of `targetUserId`. The role is for admins only
+ * (`canAssignRole`), since it decides someone's permissions.
+ */
 export function canEditProfileField(
   field: ProfileField,
-  viewer: { id: string; isManager: boolean },
+  viewer: { id: string; isManager: boolean; canAssignRole?: boolean },
   targetUserId: string
 ): boolean {
+  if (field === "role") return Boolean(viewer.canAssignRole);
   if (viewer.isManager) return true; // Managers edit anything here, on anyone (as on the edit page).
   if (viewer.id !== targetUserId) return false;
   return !(PROFILE_FIELDS[field] as ProfileFieldConfig).managerOnly;

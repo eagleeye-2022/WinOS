@@ -25,6 +25,7 @@ import {
   type PulseMatrix,
   type PulsePermissionKey,
   type PulsePermissionRow,
+  type PulseTier,
 } from "./catalog";
 
 /** Who is asking: re-read from the DB by the caller (never trust the JWT for roles). */
@@ -32,8 +33,6 @@ export interface PulseViewer {
   id: string;
   role?: string | null;
   profileRole?: string | null;
-  isPrimaryManager?: boolean;
-  isSecondaryManager?: boolean;
 }
 
 /** The matrix as saved (defaults for anything never changed). Once per request. */
@@ -63,34 +62,22 @@ export const loadPulseMatrix = cache(async (): Promise<PulseMatrix> => {
 
 /** Fresh role data for a user, or null when they're gone / deactivated. Once per request per user. */
 export const loadPulseViewer = cache(async (userId: string): Promise<PulseViewer | null> => {
-  const [user, primaryReport, secondaryReport] = await Promise.all([
-    db.user.findUnique({
-      where: { id: userId },
-      select: { id: true, role: true, profileRole: true, isActive: true },
-    }),
-    db.user.findFirst({ where: { reportingToId: userId, isActive: true }, select: { id: true } }),
-    db.user.findFirst({ where: { secondaryReportingToId: userId, isActive: true }, select: { id: true } }),
-  ]);
-  return user?.isActive
-    ? {
-        id: user.id,
-        role: user.role,
-        profileRole: user.profileRole,
-        isPrimaryManager: Boolean(primaryReport),
-        isSecondaryManager: Boolean(secondaryReport),
-      }
-    : null;
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, profileRole: true, isActive: true },
+  });
+  return user?.isActive ? { id: user.id, role: user.role, profileRole: user.profileRole } : null;
 });
 
 function isClient(viewer: PulseViewer): boolean {
   return String(viewer.profileRole ?? "").toUpperCase() === "CLIENT" || String(viewer.role ?? "").toUpperCase() === "CLIENT";
 }
 
-/** The viewer's level for `key` (clients always get the defaults). */
+/** The viewer's level for `key` (clients always get a member's defaults). */
 export async function pulseLevel(viewer: PulseViewer | null | undefined, key: PulsePermissionKey): Promise<PulseLevel> {
   if (!viewer) return "NONE";
-  const matrix = isClient(viewer) ? defaultPulseMatrix() : await loadPulseMatrix();
-  return pulseLevelFor(matrix, key, pulseTierOf(viewer));
+  if (isClient(viewer)) return pulseLevelFor(defaultPulseMatrix(), key, "MEMBER");
+  return pulseLevelFor(await loadPulseMatrix(), key, pulseTierOf(viewer));
 }
 
 /** Reaches other people (Team or All): manager screens, team lists, acting for someone else. */
@@ -101,6 +88,11 @@ export async function pulseReaches(viewer: PulseViewer | null | undefined, key: 
 /** Allowed at all (any level but Not allowed) — for on/off rows. */
 export async function pulseAllowed(viewer: PulseViewer | null | undefined, key: PulsePermissionKey): Promise<boolean> {
   return (await pulseLevel(viewer, key)) !== "NONE";
+}
+
+/** Each person's tier (Admin / RM1 / RM2 / Member), by id — the same one their permissions use. */
+export function pulseTiersOf(people: PulseViewer[]): Map<string, PulseTier> {
+  return new Map(people.map((p) => [p.id, isClient(p) ? "MEMBER" : pulseTierOf(p)]));
 }
 
 /** Every row's level for the viewer — handed to client components to show / hide controls. */

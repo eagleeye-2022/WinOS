@@ -27,7 +27,11 @@ export function ModuleSwitcher({ access, isManager }: ModuleSwitcherProps) {
   const resetModule = useNavigationStore((s) => s.resetModule);
 
   const visibleModules = SWITCHER_MODULES.filter(
-    (m) => (m.managersOnly ? isManager : isManager || !access || access[m.moduleKey] !== false)
+    // Managers-only modules (Setu, Ledger) can be switched off per manager; the others never are for them.
+    (m) => {
+      const on = !access || access[m.moduleKey] !== false;
+      return m.managersOnly ? isManager && on : isManager || on;
+    }
   );
   const activeModuleId = resolveNavModule(pathname, searchParams);
   const activeModule = NAV_MODULES.find((m) => m.id === activeModuleId);

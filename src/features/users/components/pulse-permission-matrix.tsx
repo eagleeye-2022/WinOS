@@ -162,7 +162,9 @@ export function PulsePermissionMatrix({ initialMatrix }: { initialMatrix: PulseM
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Admins (profile role Admin or Portal Owner) always have every permission. Leave steps routed to a Department
+        Each person&apos;s column comes from the Role an Admin sets on their profile. Their reporting lines decide whose
+        records &quot;Team&quot; covers. A member&apos;s primary or secondary reporting manager can approve a request, in any
+        order. Admins (profile role Admin or Portal Owner) always have every permission. Leave steps routed to a Department
         Head or HR Admin keep their own approvers.
       </p>
     </div>

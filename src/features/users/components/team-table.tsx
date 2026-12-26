@@ -3,6 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Pencil } from "lucide-react";
+import { toast } from "sonner";
+import { PULSE_TIER_BADGE } from "@/features/pulse-permissions/catalog";
 import {
   Table,
   TableBody,
@@ -43,21 +45,12 @@ import {
   deleteTeamMemberAction,
 } from "@/features/users/actions/user-actions";
 
-const ROLE_BADGE: Record<string, string> = {
-  ADMIN: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-transparent",
-  MANAGER: "bg-info/10 text-info border-transparent",
-  TEAM_MEMBER: "bg-success/10 text-success border-transparent",
-};
+const ROLE_FILTERS = ["ALL", "ADMIN", "RM1", "RM2", "MEMBER"] as const;
+type RoleFilter = (typeof ROLE_FILTERS)[number];
 
-const ROLE_LABEL: Record<string, string> = {
-  ADMIN: "Admin",
-  MANAGER: "Manager",
-  TEAM_MEMBER: "Member",
-};
-
-function effectiveRoleOf(m: TeamMemberRow): string {
-  return m.profileRole === "ADMIN" || m.profileRole === "PORTAL_OWNER" ? "ADMIN" : m.role;
-}
+/** The list opens with active members only; "Show inactive members" switches to ALL. */
+const STATUS_FILTERS = ["ACTIVE", "INACTIVE", "ALL"] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 interface TeamTableProps {
   members: TeamMemberRow[];
@@ -67,25 +60,32 @@ interface TeamTableProps {
 
 export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTableProps) {
   const router = useRouter();
-  const [roleFilter, setRoleFilter] = useUrlState("role", "ALL");
-  const [statusFilter, setStatusFilter] = useUrlState("status", "ALL");
+  const [roleFilter, setRoleFilter] = useUrlState<RoleFilter>("role", "ALL", { allowed: ROLE_FILTERS });
+  const [statusFilter, setStatusFilter] = useUrlState<StatusFilter>("status", "ACTIVE", { allowed: STATUS_FILTERS });
   const [pendingToggleId, setPendingToggleId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TeamMemberRow | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const filtered = useMemo(() => {
-    return members.filter((m) => {
-      if (roleFilter !== "ALL" && effectiveRoleOf(m) !== roleFilter) return false;
-      if (statusFilter === "ACTIVE" && !m.isActive) return false;
-      if (statusFilter === "INACTIVE" && m.isActive) return false;
-      return true;
-    });
+    return members
+      .filter((m) => {
+        if (roleFilter !== "ALL" && m.tier !== roleFilter) return false;
+        if (statusFilter === "ACTIVE" && !m.isActive) return false;
+        if (statusFilter === "INACTIVE" && m.isActive) return false;
+        return true;
+      })
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive)); // inactive members last
   }, [members, roleFilter, statusFilter]);
+  const inactiveCount = members.filter((m) => !m.isActive && (roleFilter === "ALL" || m.tier === roleFilter)).length;
 
   function handleToggle(member: TeamMemberRow, checked: boolean) {
     setPendingToggleId(member.id);
     startTransition(async () => {
-      await toggleUserLoginAction(member.id, checked);
+      try {
+        await toggleUserLoginAction(member.id, checked);
+      } catch {
+        toast.error(`Couldn't change ${member.name}'s login. Only an Admin can do this.`);
+      }
       setPendingToggleId(null);
     });
   }
@@ -94,8 +94,12 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
     if (!deleteTarget) return;
     const target = deleteTarget;
     startTransition(async () => {
-      await deleteTeamMemberAction(target.id);
-      setDeleteTarget(null);
+      try {
+        await deleteTeamMemberAction(target.id);
+        setDeleteTarget(null);
+      } catch {
+        toast.error(`Couldn't remove ${target.name}. Please try again.`);
+      }
     });
   }
 
@@ -103,19 +107,20 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
     <div className="rounded-lg border bg-card">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <div className="flex items-center gap-3">
-          <Select value={roleFilter} onValueChange={setRoleFilter}>
+          <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as RoleFilter)}>
             <SelectTrigger className="h-9 w-[160px]">
               <SelectValue placeholder="Role" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Role: All</SelectItem>
               <SelectItem value="ADMIN">Admin</SelectItem>
-              <SelectItem value="MANAGER">Manager</SelectItem>
-              <SelectItem value="TEAM_MEMBER">Member</SelectItem>
+              <SelectItem value="RM1">RM1</SelectItem>
+              <SelectItem value="RM2">RM2</SelectItem>
+              <SelectItem value="MEMBER">Member</SelectItem>
             </SelectContent>
           </Select>
 
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
             <SelectTrigger className="h-9 w-[160px]">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -125,6 +130,17 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
               <SelectItem value="INACTIVE">Inactive</SelectItem>
             </SelectContent>
           </Select>
+
+          {(inactiveCount > 0 || statusFilter !== "ACTIVE") && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9"
+              onClick={() => setStatusFilter(statusFilter === "ACTIVE" ? "ALL" : "ACTIVE")}
+            >
+              {statusFilter === "ACTIVE" ? `Show inactive members (${inactiveCount})` : "Show active members only"}
+            </Button>
+          )}
         </div>
 
         <span className="text-xs text-muted-foreground font-medium">
@@ -139,6 +155,7 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
               <TableHead className="text-center">Profile</TableHead>
               <TableHead className="text-center">Member</TableHead>
               <TableHead className="text-center">Role</TableHead>
+              <TableHead className="text-center">Reports to</TableHead>
               <TableHead className="text-center">Department</TableHead>
               <TableHead className="text-center">Login (Enable/Disable)</TableHead>
               <TableHead className="text-center">Actions</TableHead>
@@ -147,13 +164,13 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                   No team members found.
                 </TableCell>
               </TableRow>
             ) : (
               filtered.map((member) => (
-                <TableRow key={member.id}>
+                <TableRow key={member.id} className={member.isActive ? undefined : "bg-muted/40 opacity-70"}>
                   <TableCell className="text-center">
                     <div className="mx-auto flex w-fit hover:opacity-80">
                       <UserAvatar
@@ -180,9 +197,18 @@ export function TeamTable({ members, moduleColumns, onSelectUser }: TeamTablePro
                     </button>
                   </TableCell>
                   <TableCell className="text-center">
-                    <Badge className={ROLE_BADGE[effectiveRoleOf(member)] ?? ""} variant="outline">
-                      {ROLE_LABEL[effectiveRoleOf(member)] ?? member.role}
+                    <Badge
+                      className={`border-transparent ${PULSE_TIER_BADGE[member.tier].className}`}
+                      variant="outline"
+                      title={PULSE_TIER_BADGE[member.tier].hint}
+                    >
+                      {PULSE_TIER_BADGE[member.tier].label}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-center text-xs text-muted-foreground">
+                    {member.rm1Name && <div>RM1: <span className="text-foreground">{member.rm1Name}</span></div>}
+                    {member.rm2Name && <div>RM2: <span className="text-foreground">{member.rm2Name}</span></div>}
+                    {!member.rm1Name && !member.rm2Name && "—"}
                   </TableCell>
                   <TableCell className="text-center text-muted-foreground">
                     {member.department || "—"}

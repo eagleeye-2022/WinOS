@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
   });
   const db = {
     user: model(),
+    userModuleAccess: model(),
     crmDeal: model(),
     crmDealWon: model(),
     crmDealLost: model(),
@@ -93,6 +94,12 @@ describe("access", () => {
     expect(await createDealAction(input)).toMatchObject({ ok: false });
     mocks.auth.mockResolvedValue({ user: { id: "c1" } });
     d.user.findFirst.mockResolvedValue({ ...ME, id: "c1", profileRole: "CLIENT" });
+    expect(await createDealAction(input)).toMatchObject({ ok: false });
+    expect(d.crmDeal.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a manager whose Setu switch is off", async () => {
+    d.userModuleAccess.findFirst.mockResolvedValueOnce({ id: "off" });
     expect(await createDealAction(input)).toMatchObject({ ok: false });
     expect(d.crmDeal.create).not.toHaveBeenCalled();
   });

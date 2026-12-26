@@ -11,7 +11,7 @@
  *   ALL   everyone's
  * A row lists the levels that make sense for it; a row with only NONE / ALL is an on/off switch.
  *
- * Columns: Manager (User.role MANAGER or profileRole MANAGER) and Member (everyone else). Admins
+ * Columns: RM1, RM2 and Member, from the Role an Admin sets on the person's profile (pulseTierOf). Admins
  * (profileRole ADMIN / PORTAL_OWNER) always have every permission, so the matrix can never lock
  * everyone out; CLIENT users always get the defaults.
  *
@@ -28,8 +28,8 @@ export type PulseColumn = "MEMBER" | "RM1" | "RM2";
 
 export const PULSE_COLUMNS: { key: PulseColumn; label: string; hint: string }[] = [
   { key: "MEMBER", label: "Team Member", hint: "Regular team members" },
-  { key: "RM1", label: "Reporting Manager 1", hint: "Primary reporting managers (reportingToId)" },
-  { key: "RM2", label: "Reporting Manager 2", hint: "Secondary reporting managers (secondaryReportingToId)" },
+  { key: "RM1", label: "Reporting Manager 1", hint: "People whose Role is Reporting Manager 1" },
+  { key: "RM2", label: "Reporting Manager 2", hint: "People whose Role is Reporting Manager 2" },
 ];
 
 export const PULSE_LEVEL_LABEL: Record<PulseLevel, string> = {
@@ -77,7 +77,7 @@ export const PULSE_PERMISSIONS = [
 
   // People & profiles
   { key: "people.view", section: "people", label: "Open Pulse profiles", hint: "From the user card and the profile page", levels: ["OWN", "TEAM", "ALL"], defaults: { MEMBER: "OWN", RM1: "TEAM", RM2: "TEAM" } },
-  { key: "people.edit", section: "people", label: "Edit someone else's profile", hint: "Every field, incl. role, work email and reporting managers. Everyone edits their own personal details", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
+  { key: "people.edit", section: "people", label: "Edit someone else's profile", hint: "Every field, incl. work email and reporting managers; only Admins change the role. Everyone edits their own personal details", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
   { key: "people.sensitive", section: "people", label: "See bank & identity details", hint: "Aadhaar, bank account, IFSC and documents on someone else's profile", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
   { key: "people.add", section: "people", label: "Add team members", levels: ["NONE", "ALL"], defaults: { MEMBER: "NONE", RM1: "NONE", RM2: "NONE" } },
   { key: "people.documents", section: "people", label: "RTD & ICA of someone else", hint: "See and upload their RTD / ICA documents, write manager and coaching notes", levels: ["NONE", "TEAM", "ALL"], defaults: { MEMBER: "NONE", RM1: "TEAM", RM2: "TEAM" } },
@@ -155,22 +155,27 @@ export const PULSE_PROFILE_TYPE = "PULSE";
 
 export type PulseTier = "ADMIN" | "RM1" | "RM2" | "MEMBER";
 
+/** Badge text and colours for a person's tier (Users and Profile Access). */
+export const PULSE_TIER_BADGE: Record<PulseTier, { label: string; hint: string; className: string }> = {
+  ADMIN: { label: "Admin", hint: "Full access to Pulse", className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  RM1: { label: "RM1", hint: "Reporting Manager 1", className: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" },
+  RM2: { label: "RM2", hint: "Reporting Manager 2", className: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
+  MEMBER: { label: "Member", hint: "Team Member", className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
+};
+
 const ADMIN_PROFILE_ROLES = new Set(["ADMIN", "PORTAL_OWNER"]);
 
-/** Admin = profileRole ADMIN / PORTAL_OWNER; RM2 = secondary reporting manager only; RM1 = Manager / primary reporting manager. */
-export function pulseTierOf(user: {
-  role?: string | null;
-  profileRole?: string | null;
-  isPrimaryManager?: boolean;
-  isSecondaryManager?: boolean;
-}): PulseTier {
+/**
+ * The tier comes only from the role an Admin gave the person (users/profile-fields.ts → roleDbFields):
+ * Admin = profileRole ADMIN / PORTAL_OWNER; RM2 = role MANAGER + profileRole SUPPORT; RM1 = any other
+ * manager. Who reports to them decides whose records they reach (Team), never the tier.
+ */
+export function pulseTierOf(user: { role?: string | null; profileRole?: string | null }): PulseTier {
+  const role = String(user.role ?? "").toUpperCase();
   const profileRole = String(user.profileRole ?? "").toUpperCase();
   if (ADMIN_PROFILE_ROLES.has(profileRole)) return "ADMIN";
-  if (user.isSecondaryManager && !user.isPrimaryManager) return "RM2";
-  if (String(user.role ?? "").toUpperCase() === "MANAGER" || profileRole === "MANAGER" || user.isPrimaryManager) {
-    return "RM1";
-  }
-  return "MEMBER";
+  if (role === "MANAGER") return profileRole === "SUPPORT" ? "RM2" : "RM1";
+  return profileRole === "MANAGER" ? "RM1" : "MEMBER";
 }
 
 /** The level a user of this tier has for a row. */

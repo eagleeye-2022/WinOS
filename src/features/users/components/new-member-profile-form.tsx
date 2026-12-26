@@ -111,6 +111,8 @@ export type MemberProfileFormProps =
       mode: "create";
       /** Opened from Pulse (→ the new member's Pulse profile) or User Management (→ their profile there). */
       from: "pulse" | "settings";
+      /** Admins only; anyone else adds Team Members. */
+      canAssignRole: boolean;
     }
   | {
       mode: "edit";
@@ -128,8 +130,8 @@ export type MemberProfileFormProps =
     };
 
 /** Add Member page (kept as its own export for the two Add Member routes). */
-export function NewMemberProfileForm({ from }: { from: "pulse" | "settings" }) {
-  return <MemberProfileForm mode="create" from={from} />;
+export function NewMemberProfileForm({ from, canAssignRole }: { from: "pulse" | "settings"; canAssignRole: boolean }) {
+  return <MemberProfileForm mode="create" from={from} canAssignRole={canAssignRole} />;
 }
 
 export function MemberProfileForm(props: MemberProfileFormProps) {
@@ -150,7 +152,8 @@ export function MemberProfileForm(props: MemberProfileFormProps) {
   const [people, setPeople] = useState<{ managers: { id: string; name: string }[]; everyone: { id: string; name: string }[] } | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
 
-  const canEditField = (f: ProfileField) => (props.mode === "edit" ? props.canEditField(f) : true);
+  const canEditField = (f: ProfileField) => 
+    props.mode === "edit" ? props.canEditField(f) : f !== "role" || props.canAssignRole;
   const canChangePhoto = props.mode === "edit" ? props.canChangePhoto : true;
   const canEditDocuments = props.mode === "edit" ? props.canEditDocuments : true;
   const existingDocs = props.mode === "edit" ? props.documents : [];
@@ -286,7 +289,7 @@ export function MemberProfileForm(props: MemberProfileFormProps) {
     const common = {
       id: `field-${field}`,
       disabled: Boolean(saving) || !editable,
-      title: editable ? undefined : "Only a manager can change this",
+      title: editable ? undefined : field === "role" ? "Only an Admin can assign roles" : "Only a manager can change this",
       "aria-invalid": Boolean(error),
       className: cn(inputCls, error && "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"),
     };

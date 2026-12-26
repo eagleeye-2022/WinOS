@@ -7,7 +7,7 @@ import { sandwichedDaysOf } from "@/features/leave/sandwich";
 import { getUserEffortByDay, getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
 import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
-import { pulseReaches } from "@/features/pulse-permissions/server";
+import { canAccessPulseAdmin, pulseReaches } from "@/features/pulse-permissions/server";
 import {
   addDaysToKey,
   checkOutDateKey,
@@ -881,8 +881,9 @@ export async function getMyProfileData() {
   // Every field of their own profile (role, work email, reporting managers…) with "Edit someone
   // else's profile" at Team / All, which include themselves; otherwise only personal details.
   const canEditAll = viewer ? await canManageUser(viewer, viewer.id, "people.edit") : false;
+  const canAssignRole = await canAccessPulseAdmin(viewer);
   // Your own Aadhaar / bank / documents are always yours to see.
-  return user ? { ...user, canSeeSensitive: true as boolean, canEditAll } : null;
+  return user ? { ...user, canSeeSensitive: true as boolean, canEditAll, canAssignRole } : null;
 }
 
 // ── 11. GET A TEAM MEMBER'S PROFILE (manager view) ──────────────────────────
@@ -908,6 +909,8 @@ export async function getMemberProfileData(userId: string) {
     canSeeSensitive,
     /** "Edit someone else's profile" reaches them: every field is editable inline. */
     canEditAll: canEdit,
+    /** Admins only: the role decides someone's permissions. */
+    canAssignRole: await canAccessPulseAdmin(viewer),
     aadharNumber: hide ? null : user.aadharNumber,
     bankAccountNumber: hide ? null : user.bankAccountNumber,
     ifscCode: hide ? null : user.ifscCode,

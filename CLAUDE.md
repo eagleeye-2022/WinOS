@@ -104,6 +104,17 @@ permission logic should account for both:
   `"PROJECT_MANAGER"` as privileged, even though those aren't in the `ProfileRole` enum above —
   check the specific gate function rather than assuming only `TEAM_MEMBER`/`MANAGER` exist.
 
+**Roles (Admin / RM1 / RM2 / Member)**: chosen in the Role field on a person's profile, by admins only
+(`canAccessPulseAdmin`), and stored without a schema change by `roleDbFields` (`src/features/users/profile-fields.ts`):
+Admin = `MANAGER` + profileRole `ADMIN`, RM1 = `MANAGER`, RM2 = `MANAGER` + profileRole `SUPPORT`. `pulseTierOf`
+(`src/features/pulse-permissions/catalog.ts`) reads it back and picks the column of the Pulse matrix
+(`/pulse/profile-access`); reporting lines never change the tier, they only decide whose records "Team" reaches. A
+member's primary or secondary reporting manager can approve, in any order. Every server action in `src/features/users/actions/`
+checks the caller itself. Tests: `pulse-permission-tiers.test.ts`. Setu and Ledger also have a per-manager switch on
+Profile Access → User Access (`src/features/users/manager-modules.ts`): on by default, enforced by `isManagerModuleOn` in
+`getLedgerUser`, `requireSetuUser` and the WhatsApp sender lookup; admins can't be switched off, members never get in.
+Their `PermissionModule` rows are created on the first change, not seeded.
+
 **Data layer**: Prisma 7 with `@prisma/adapter-pg`, client generated to a custom output path
 (`prisma/generated/prisma`), singleton in `src/lib/db.ts`. Much action/route code casts the client
 to `any` (`const d = db as any`) to work around type friction with the custom output path — this is

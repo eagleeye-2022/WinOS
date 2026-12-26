@@ -9,6 +9,7 @@ import { canUserActOnTask } from "../utils/task-authorization";
 import { rollUpParentDates } from "../utils/parent-date-rollup";
 import { isProjectUser, projectUserWhere } from "../project-user";
 import { srijanCan, srijanDenied, srijanReach } from "../permissions/server";
+import { canAccessPulseAdmin, loadPulseViewer } from "@/features/pulse-permissions/server";
 import { openSubtasksOf, openSubtasksMessage } from "../subtask-gate";
 import { closeParentsWhenSubtasksDone, reopenParentsOfReopenedTask } from "../parent-auto-close";
 import {
@@ -83,12 +84,12 @@ import type { ChecklistCloseBlock } from "@/features/sop-checklists/types";
  */
 const PROFILE_ROLE_LABELS: Record<ProfileRoleValue, string> = {
   EMPLOYEE: "Member",
-  MANAGER: "Manager",
+  MANAGER: "Reporting Manager 1",
   CONTRACTOR: "Contractor",
   CLIENT: "Client",
   GUEST: "Guest",
   DEVELOPER: "Developer",
-  SUPPORT: "Support",
+  SUPPORT: "Reporting Manager 2",
   ADMIN: "Admin",
   PORTAL_OWNER: "Portal Owner",
 };
@@ -4280,6 +4281,11 @@ export async function inviteUserAction(
   if (!(await srijanCan(session.user.id, "workspace.users"))) {
     throw new Error(srijanDenied("workspace.users"));
   }
+  // Only admins give roles: anyone else invites Team Members, and never changes an existing user's role.
+  const canAssignRoles = await canAccessPulseAdmin(await loadPulseViewer(session.user.id));
+  if (!canAssignRoles && (role !== "TEAM_MEMBER" || (profileRole && profileRole !== "EMPLOYEE"))) {
+    throw new Error("Only an Admin can assign roles.");
+  }
 
   // The underlying Prisma `User.role` enum only has TEAM_MEMBER|MANAGER (used site-wide for
   // manager route gating). "Administrator" is represented as MANAGER + profileRole ADMIN.
@@ -4289,13 +4295,15 @@ export async function inviteUserAction(
 
   const upsertedUser = await db.user.upsert({
     where: { email },
-    update: {
-      name,
-      department,
-      role: dbRole,
-      profileRole: resolvedProfileRole,
-      title: role === "MANAGER" ? "Project Manager" : role === "ADMIN" ? "Administrator" : "Team Member",
-    },
+    update: canAssignRoles
+      ? {
+          name,
+          department,
+          role: dbRole,
+          profileRole: resolvedProfileRole,
+          title: role === "MANAGER" ? "Project Manager" : role === "ADMIN" ? "Administrator" : "Team Member",
+        }
+      : { name, department },
     create: {
       email,
       name,
@@ -4347,6 +4355,9 @@ export async function updateUserRoleAction(
   // Without this anyone signed in could make themselves a manager.
   if (!(await srijanCan(session.user.id, "workspace.users"))) {
     throw new Error(srijanDenied("workspace.users"));
+  }
+  if (!(await canAccessPulseAdmin(await loadPulseViewer(session.user.id)))) {
+    throw new Error("Only an Admin can assign roles.");
   }
 
   const dbRole = role === "TEAM_MEMBER" ? "TEAM_MEMBER" : "MANAGER";

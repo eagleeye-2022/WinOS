@@ -5,8 +5,8 @@
 // Each check names a permission; its level for the viewer decides the reach:
 //   All  → everyone          Team → themselves + their reporting tree (managedIdsFrom)
 //   Self → only themselves   Not allowed → nobody
-// The defaults give every manager "All" and everyone else "Self" / "Not allowed", which is how Pulse
-// worked before the matrix. Leave steps routed to a Department Head or HR Admin keep their own rules
+// The defaults give reporting managers (RM1 / RM2) "Team" for most rows and everyone else "Self" /
+// "Not allowed". RM1 and RM2 are equal approvers: either one can approve, there is no order. Leave steps routed to a Department Head or HR Admin keep their own rules
 // (see leave/approval-flow.ts).
 
 import { cache } from "react";

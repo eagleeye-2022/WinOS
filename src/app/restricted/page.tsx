@@ -10,6 +10,8 @@ const MODULE_LABEL: Record<string, string> = {
   PROJECTS: "Projects",
   USER_MANAGEMENT: "User Management",
   PEOPLE: "Pulse",
+  SETU: "Setu",
+  LEDGER: "Ledger",
 };
 
 function RestrictedContent() {

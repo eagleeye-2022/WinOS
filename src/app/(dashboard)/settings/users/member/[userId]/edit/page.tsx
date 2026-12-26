@@ -7,6 +7,8 @@ import {
   getManagerOptionsAction,
   getUserDetailsAction,
 } from "@/features/users/actions/user-actions";
+import { canManageUser } from "@/features/attendance/team-scope";
+import { canAccessPulseAdmin, loadPulseViewer } from "@/features/pulse-permissions/server";
 import { MemberForm } from "@/features/users/components/member-form";
 
 type Props = {
@@ -24,8 +26,10 @@ export default async function EditMemberPage({ params, searchParams }: Props) {
 
   const { userId } = await params;
   const { form } = await searchParams;
-  const userRole = (session.user as { role?: string })?.role ?? "TEAM_MEMBER";
-  const isManager = userRole === "MANAGER";
+  const viewer = await loadPulseViewer(session.user.id);
+  if (!viewer) redirect(ROUTES.login);
+  // "Manager" = the Pulse matrix lets them edit this person's profile (Admin / RM1 / RM2 by default).
+  const isManager = await canManageUser(viewer, userId, "people.edit");
   const isSelf = session.user.id === userId;
 
   if (!isManager && !isSelf) {
@@ -80,8 +84,9 @@ export default async function EditMemberPage({ params, searchParams }: Props) {
       initialData={initialData}
       managers={managers}
       allUsers={allUsers}
-      currentUserRole={userRole}
+      currentUserRole={isManager ? "MANAGER" : "TEAM_MEMBER"}
       currentUserId={session.user.id}
+      canAssignRole={await canAccessPulseAdmin(viewer)}
     />
   );
 }

@@ -11,6 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { MemberRoleTier, Project, UserType } from "../../types";
+import { useSrijanAccess } from "../../permissions/use-srijan-access";
 import { usePageViewState, usePageDraft, useClearPageDraft } from "@/lib/navigation/use-url-state";
 
 export interface InviteFormSubmission {
@@ -41,6 +42,7 @@ export function InviteMemberModal({
 }: InviteMemberModalProps) {
   // What's typed is kept as a draft (survives leaving the page and a refresh) until it's saved or the
   // form is closed.
+  const canAssignRoles = Boolean(useSrijanAccess()?.canAssignRoles);
   const draft = "invite-member";
   const clearDraft = useClearPageDraft(draft);
   const close = () => {
@@ -192,8 +194,9 @@ export function InviteMemberModal({
                   >
                     <option value="">Select Role</option>
                     <option value="TEAM_MEMBER">TEAM MEMBER</option>
-                    <option value="MANAGER">REPORTING MANAGER</option>
-                    <option value="ADMIN">ADMINISTRATOR</option>
+                    {/* Only admins give roles; RM2 is set afterwards from the user's role badge. */}
+                    {canAssignRoles && <option value="MANAGER">REPORTING MANAGER 1</option>}
+                    {canAssignRoles && <option value="ADMIN">ADMINISTRATOR</option>}
                   </select>
                   <ChevronDown
                     size={16}
