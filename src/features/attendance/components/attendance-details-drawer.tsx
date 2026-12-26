@@ -32,7 +32,7 @@ import {
   UserX,
 } from "lucide-react";
 import { AttendanceRecord, ActionRequiredItem } from "../types";
-import { checkOutDateKey, formatShortDate, istDateKey, parseTime12h } from "../utils";
+import { addDaysToKey, checkOutDateKey, formatShortDate, istDateKey, parseTime12h } from "../utils";
 import { getAttendanceEditHistoryAction, type AttendanceEditEntry } from "../actions/attendance-actions";
 import { DayReportPanel } from "@/features/dsr/components/day-report-panel";
 import { cn } from "@/lib/utils";
@@ -367,8 +367,9 @@ function MarkAbsentForm({
   );
 }
 
-/** "Date" row in the Check-in / Check-out block; a check-out after midnight is flagged "next day". */
-function DateRow({ dateKey, nextDay }: { dateKey: string; nextDay?: boolean }) {
+/** "Date" row in the Check-in / Check-out block; a check-out after the attendance day is flagged. */
+function DateRow({ dateKey, laterThan }: { dateKey: string; laterThan: string }) {
+  const flag = dateKey === laterThan ? null : dateKey === addDaysToKey(laterThan, 1) ? "next day" : "later day";
   return (
     <div className="flex items-center justify-between">
       <span className="flex items-center gap-2 text-muted-foreground">
@@ -376,7 +377,7 @@ function DateRow({ dateKey, nextDay }: { dateKey: string; nextDay?: boolean }) {
       </span>
       <span className="font-semibold text-foreground">
         {formatShortDate(dateKey)}
-        {nextDay && <span className="ml-1.5 font-medium text-amber-600 dark:text-amber-400">(next day)</span>}
+        {flag && <span className="ml-1.5 font-medium text-amber-600 dark:text-amber-400">({flag})</span>}
       </span>
     </div>
   );
@@ -797,9 +798,11 @@ export function AttendanceDetailsDrawer({
                   const photoSrc = side === "in" ? record.checkInPhoto : record.checkOutPhoto;
                   const label = side === "in" ? "Check-in" : "Check-out";
                   const fallback = side === "out" && record.status === "WORKING_NOW" ? "Working now" : "Not recorded";
-                  // Check-in is always on the record's day; check-out may be the next day (after midnight).
+                  // Check-in is always on the record's day; check-out may be on a later one.
                   const dateKey =
-                    side === "in" ? record.date : checkOutDateKey(record.date, record.checkInTime, record.checkOutTime);
+                    side === "in"
+                      ? record.date
+                      : record.checkOutDate ?? checkOutDateKey(record.date, record.checkInTime, record.checkOutTime);
                   return (
                     <div
                       key={side}
@@ -819,7 +822,7 @@ export function AttendanceDetailsDrawer({
                       </div>
 
                       <div className="space-y-2 pt-1 text-xs">
-                        {time && <DateRow dateKey={dateKey} nextDay={dateKey !== record.date} />}
+                        {time && <DateRow dateKey={dateKey} laterThan={record.date} />}
                         <TimeRow value={time} fallback={fallback} />
 
                         {time && (

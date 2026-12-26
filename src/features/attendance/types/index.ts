@@ -50,6 +50,8 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   checkInTime?: string;
   checkOutTime?: string;
+  /** "YYYY-MM-DD" the check-out was made: later than `date` when they checked out on a following day. */
+  checkOutDate?: string;
   checkInSource?: AttendanceSource;
   checkOutSource?: AttendanceSource;
   checkInLocation?: {

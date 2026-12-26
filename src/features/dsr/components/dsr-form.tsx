@@ -428,7 +428,7 @@ export function PlannedTasksSection({
                 )}
               </span>
             </td>
-            <td className={td}><PriorityBadge priority={task.priority} /></td>
+            <td className={td}><PriorityBadge priority={task.priority || link?.priority} /></td>
             <td className={td}><DueDateCell dueDate={link?.dueDate} /></td>
             {P && <td className={td}><EffortSpanCell span={span || undefined} /></td>}
             {P && (

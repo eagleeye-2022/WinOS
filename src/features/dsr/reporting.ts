@@ -218,7 +218,7 @@ export function syncReportTasksWithDsm(
     if (existing) used.add(existing);
     synced.push(
       existing
-        ? { ...existing, priority: existing.priority ?? dsm.priority }
+        ? { ...existing, priority: existing.priority || dsm.priority }
         : { text: dsm.text, priority: dsm.priority, completed: false }
     );
   }

@@ -13,7 +13,8 @@ import {
   formatClock,
   formatLongDate,
   istDateKey,
-  isOpenSessionDay,
+  formatShortDate,
+  MAX_OPEN_SESSION_DAYS,
   workedMinutesBetween,
 } from "@/features/attendance/utils";
 import type { ActionRequiredItem } from "@/features/attendance/types";
@@ -114,10 +115,10 @@ function labelInput(day: UserDay, todayKey: string): DayLabelInput {
 }
 
 /** Same rule as the attendance queries: banked minutes, plus the running session when live today. */
-function workedMinutesOf(day: UserDay, todayKey: string): number {
+function workedMinutesOf(day: UserDay): number {
   const att = day.attendance;
   if (!att) return 0;
-  if (att.isLive && att.liveSince && isOpenSessionDay(day.key, todayKey)) {
+  if (day.sessionOpen && att.liveSince) {
     return att.workedMinutes + Math.max(0, Math.floor((Date.now() - att.liveSince.getTime()) / 60_000));
   }
   return att.workedMinutes || workedMinutesBetween(att.checkInTime, att.checkOutTime) || 0;
@@ -205,17 +206,23 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
 
   // ── Today ──
   const yesterdayKey = addDaysToKey(todayKey, -1);
-  const [todayDay, yesterdayDay] = myRange.daysFor(me.id, [todayKey, yesterdayKey]);
-  // Still checked in from yesterday (past midnight): that session is the one to check out of.
-  const prev = yesterdayDay?.attendance;
-  const carriedOver = !todayDay.attendance?.isLive && Boolean(prev?.isLive && prev.liveSince && prev.checkInTime);
-  const att = carriedOver ? prev : todayDay.attendance;
+  const [todayDay] = myRange.daysFor(me.id, [todayKey]);
+  // Never checked out of an earlier day that's still open (through the next working day): that session
+  // is the one to check out of. Same rule as findOpenSession. Last month is loaded, so the whole
+  // window is always in range.
+  const earlierKeys = Array.from({ length: MAX_OPEN_SESSION_DAYS }, (_, i) => addDaysToKey(todayKey, -1 - i));
+  const carried = todayDay.attendance?.isLive
+    ? undefined
+    : myRange
+        .daysFor(me.id, earlierKeys)
+        .find((d) => d.sessionOpen && d.attendance?.liveSince && d.attendance.checkInTime);
+  const att = carried ? carried.attendance : todayDay.attendance;
   const isLive = Boolean(att?.isLive && att.liveSince);
 
   // ── Work schedule (this week, Sun → Sat) ──
   const scheduleDays = myRange.daysFor(me.id, weekKeys).map((day) => {
     const d = dateFromKey(day.key)!;
-    const minutes = day.key <= todayKey ? workedMinutesOf(day, todayKey) : 0;
+    const minutes = day.key <= todayKey ? workedMinutesOf(day) : 0;
     const dow = DAY_NAMES[d.getUTCDay()];
     const a = day.attendance;
     const live = Boolean(a?.isLive) && day.key === todayKey;
@@ -269,9 +276,10 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   // ── Today in words, from today's DailyAttendance row ──
   let todaySummary = "Not checked in yet today";
   const where = att?.checkInLocationName ? ` · ${att.checkInLocationName}` : "";
+  const since = !carried ? "" : carried.key === yesterdayKey ? " since yesterday" : ` since ${formatShortDate(carried.key)}`;
   // Flexible hours: the summary says what happened today, never at what clock time.
   if (isLive && att?.checkInTime) {
-    todaySummary = `${att.workMode === "REMOTE" ? "Working remotely" : "In office"} · checked in${carriedOver ? " since yesterday" : ""}${where}`;
+    todaySummary = `${att.workMode === "REMOTE" ? "Working remotely" : "In office"} · checked in${since}${where}`;
   } else if (att?.checkInTime && att.checkOutTime) {
     todaySummary = `Checked out for the day${where}`;
   } else if (todayDay.resolved.status === "ON_LEAVE") {
@@ -295,7 +303,7 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
       checkedOut: Boolean(att?.checkOutTime) && !isLive,
       // Remote by default; once checked in, the mode they picked.
       workMode: att?.checkInTime && att.workMode === "OFFICE" ? "OFFICE" : "REMOTE",
-      bankedMinutes: isLive ? att!.workedMinutes : workedMinutesOf(todayDay, todayKey),
+      bankedMinutes: isLive ? att!.workedMinutes : workedMinutesOf(todayDay),
       liveSince: isLive ? att!.liveSince!.toISOString() : null,
     },
     manager: manager ? toPerson(manager, presenceOf(manager.id)) : null,

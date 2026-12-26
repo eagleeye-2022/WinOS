@@ -19,6 +19,7 @@ import {
   dateFromKey,
   dateKeyFromUtc,
   effortHalfDay,
+  formatShortDate,
   HALF_DAY_EFFORT_FROM,
   isWeekendKey,
   istDateKey,
@@ -313,6 +314,8 @@ export interface MyCheckInStatus {
   bankedMinutes: number;
   /** ISO start of the live session, when live. */
   liveSince: string | null;
+  /** "24 Dec 2026" when the live session is from an earlier day that was never checked out, else null. */
+  openSince: string | null;
   /** A day the person is expected to check in: not a weekend, holiday or full-day approved leave. */
   isWorkday: boolean;
   /**
@@ -368,7 +371,7 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
     }),
   ]);
 
-  // Still checked in from yesterday (past midnight): show that session so they can check out.
+  // Never checked out of an earlier day that's still open: show that session so they can check out.
   const att = session?.carriedOver ? session.record : todayAtt;
   // Only the day's first check-in is held back by an owed report.
   const owed = att?.checkInTime || todayAtt?.checkInTime ? null : await owedReportDate(user.id, todayKey);
@@ -382,6 +385,7 @@ export async function getMyCheckInStatusAction(): Promise<MyCheckInStatus | null
     workMode: att?.checkInTime && att.workMode === "OFFICE" ? "OFFICE" : "REMOTE",
     bankedMinutes: att?.workedMinutes ?? 0,
     liveSince: isLive && att?.liveSince ? att.liveSince.toISOString() : null,
+    openSince: session?.carriedOver ? formatShortDate(session.dateKey) : null,
     isWorkday: !isWeekendKey(todayKey, user.saturdaysOff) && !holiday && !fullDayLeave,
     reportSubmitted: !owed,
     reportHref: reportHrefFor(user.role, owed),
@@ -410,8 +414,8 @@ export async function checkOutAction(payload?: {
   const now = new Date();
   const timeStr = istTimeString(now);
 
-  // Today's session, or yesterday's when they're still checked in after midnight — the check-out
-  // then goes on the day the session started.
+  // Today's session, or an earlier day's they never checked out of (open through their next working
+  // day) — the check-out then goes on the day the session started.
   const session = await findOpenSession(user.id, now);
   if (!session) {
     return fail("You are not checked in today.");

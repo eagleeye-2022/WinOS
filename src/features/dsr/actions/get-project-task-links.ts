@@ -73,6 +73,6 @@ export async function fetchDsmTasksForReportAction(
   });
   return tasks.map((t: { text: string; priority: string | null; managerPriority: string | null }) => ({
     text: t.text,
-    priority: t.managerPriority ?? t.priority ?? null,
+    priority: t.managerPriority || t.priority || null,
   }));
 }

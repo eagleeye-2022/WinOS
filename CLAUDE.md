@@ -202,8 +202,8 @@ the Zoho recording link and the ⓘ task info icon (`TaskInfoLink`, used app-wid
 server console), `REPORT_CUTOFF_HHMM`, `REPORT_CUTOFF_DAY_OFFSET`, `REPORT_RECORDING_ALLOWED_HOSTS` (default: Zoho domains),
 `APP_BASE_URL` (for the "Full report" link). Pure helpers are in `src/features/dsr/reporting.ts`.
 **Previous-day report rule** (`src/features/dsr/previous-report.ts`, managers + members, not CLIENT): the previous
-working day = the last day (≤7 days back) with a submitted DSM; a FULL_DAY leave (approved or pending) on it,
-or a manager's absent mark (`DailyAttendance` ABSENT with no times), means nothing is owed. While its report is missing, `saveDsm` refuses the
+working day = the last day (≤7 days back) with a submitted DSM, skipping unreported days with a FULL_DAY leave (approved or
+pending) or a manager's absent mark (`DailyAttendance` ABSENT with no times). Only that one report is owed, never older ones. While its report is missing, `saveDsm` refuses the
 first DSM submit (`owedReport` → pop-up linking `/report?date=…`; submitting it late redirects back to the DSM). The report page
 itself opens that owed day by default (`resolveSelfReportDate`: `?date=` any non-future day, from the Today /
 Yesterday / date buttons; else the owed day; else the open day), and a timer that *started* then logs its time to that day
@@ -243,13 +243,30 @@ No notifications. Applies to managers and members. **Not stored** — derived fr
 `loadAttendanceRange().daysFor` (which loads from the 1st of the month), so Edit times or an approved
 regularization with an earlier check-in removes it.
 
+**Late check-out** (`src/features/attendance/open-session.ts` → `findOpenSession`; pure rule `isOpenSessionDay` / `isDayOffKey` in
+`utils.ts`): someone who didn't check out can still do it through their **next working day** — rest days (their own
+`saturdaysOff`), mandatory holidays and full-day leave (approved or pending) in between are skipped, up to 28 days. The check-out is
+saved on the day the session started; until the window ends that day shows "Working now", afterwards "Missing Check-out"
+(regularize). While it's open the check-in button is Check-out for that day (`MyCheckInStatus.openSince`), then Check-in for today.
+`loadAttendanceRange` applies the same rule (`UserDay.sessionOpen`). Not stored: the actual check-out date is worked out from the
+worked minutes (`checkOutDateKey`).
+
+**Half day by effort** (`src/features/attendance/utils.ts` → `effortHalfDay`, tests `attendance-effort-half-day.test.ts`):
+from `HALF_DAY_EFFORT_FROM` (25 Dec 2026), a checked-out working day without leave and with under 4h of logged effort (all
+tasks, incl. learning) shows as "Half day" on the attendance views (`record.effortHalfDay`; Team Attendance status "Half Day")
+and as a pop-up at check-out. **Label only** — payroll, reports and `ResolvedDay` still count it fully present. Not stored:
+it follows the logged total, so adding time later clears it.
+
 **Payroll** (`src/features/payroll/`; pure rules `payroll.ts`, tests `payroll.test.ts`): Pulse → **My Payroll**
 (`/pulse/my/payroll`) and **Team Payroll** (`/pulse/team/payroll`, a member at `/pulse/team/payroll/[userId]`), month via
 `?month=YYYY-MM`. Each day of the month (1st → last) is classified from the attendance engine's `resolveDay`, so payroll
 always matches attendance: Sundays, the person's own off Saturdays (`User.saturdaysOff`), mandatory holidays and paid leave
 are paid; approved LOP leave, absences (no check-in and no leave, manager's absent mark, unregularized missing check-out) and
-sandwiched off days on LOP leave are LOP; leave pending approval / today / days ahead are paid until settled (running month =
-projection); days before joining are unpaid. Late check-ins never deduct. Net = gross × paid days ÷ calendar days. Salary is
+sandwiched off days on LOP leave are LOP; days before joining are unpaid. Late check-ins never deduct. Net pay (`computeNetPay`,
+`summary.payDays`) = net rate (monthly salary) × (present + paid leave + FL) ÷ (total days − rest days), counting only days up to
+today; FL = mandatory holidays, which are therefore inside this "working days" (the Working Days column excludes them). Today
+before check-out and leave pending approval aren't paid until settled; sandwich days don't change the pay. Clicking Net Pay in Team
+Payroll opens the formula with the person's numbers (`net-pay-dialog.tsx`). Salary is
 the `EmployeeSalary` table (history, `effectiveFrom` = 1st of a month; the loader degrades to day counts if the table is
 missing). Permissions: Pulse matrix → Payroll (`payroll.view` Self/Team/All, `payroll.salary`), admins only by default.
 Screens: month-at-a-glance strip → payroll calendar (`payroll-month-calendar.tsx`; Team Payroll has a people × days grid,

@@ -353,8 +353,8 @@ export async function saveDsr(
   revalidatePath(`/report/member/${user.id}`);
 
   if (action === "submit") {
-    // Submitting the report for the day of the person's running check-in session (today's, or
-    // yesterday's when still checked in past midnight) → the top bar opens Check-out (see
+    // Submitting the report for the day of the person's running check-in session (today's, or an
+    // earlier day's they never checked out of) → the top bar opens Check-out (see
     // CheckInChip). Not for a report for a day with no open session.
     // A previous day's report sent while not checked in (the check-in "submit your report" pop-up
     // sent them here) → the top bar opens Check-in, which the report was holding back.

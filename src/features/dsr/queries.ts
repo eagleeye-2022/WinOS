@@ -193,9 +193,10 @@ export async function getDsrStandupPrefill(dateStr?: string, userId?: string): P
   }
 
   return {
-    plannedTasks: standup.tasks.map((t: { text: string; managerPriority: string | null }) => ({
+    plannedTasks: standup.tasks.map((t: { text: string; priority: string | null; managerPriority: string | null }) => ({
       text: t.text,
-      priority: t.managerPriority ?? null,
+      // The manager's priority, else the member's own — as on the DSM cards.
+      priority: t.managerPriority || t.priority || null,
     })),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     blockers: standup.blockers.map((b: any) => ({ text: formatItemTextWithMentions(b) })),
@@ -231,6 +232,8 @@ export async function getWeeklyDsrHistory(weekOffset = 0): Promise<DsrEntryData[
 export type ProjectLinkSummary = {
   /** The DSM task's own due date, set directly by the team member — independent of any linked project task. */
   dueDate: Date | null;
+  /** The DSM task's priority (manager's, else the member's) — for report rows saved without one. */
+  priority: string | null;
   projectTaskId: string | null;
   projectTask: { id: string; code: string; title: string; project: { id: string; name: string } | null } | null;
   timeSummary: DailyTimeSummary;
@@ -264,6 +267,8 @@ export async function getDsrProjectTaskLinks(
         select: {
           text: true,
           dueDate: true,
+          priority: true,
+          managerPriority: true,
           projectTaskId: true,
           projectTask: {
             select: { id: true, code: true, title: true, project: { select: { id: true, name: true } } },
@@ -281,12 +286,17 @@ export async function getDsrProjectTaskLinks(
   // Every DSM row per text, in DSM order — two rows can share a text (e.g. two subtasks both
   // called "Manokalp"), and each report row is matched to its own one by occurrence.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const byNormalizedText: Record<string, { projectTaskId: string | null; projectTask: any; dueDate: Date | null }[]> = {};
+  const byNormalizedText: Record<string, { projectTaskId: string | null; projectTask: any; dueDate: Date | null; priority: string | null }[]> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const t of standup.tasks as any[]) {
     const key = norm(t.text);
     if (!wanted.has(key)) continue;
-    (byNormalizedText[key] ??= []).push({ projectTaskId: t.projectTaskId, projectTask: t.projectTask, dueDate: t.dueDate });
+    (byNormalizedText[key] ??= []).push({
+      projectTaskId: t.projectTaskId,
+      projectTask: t.projectTask,
+      dueDate: t.dueDate,
+      priority: t.managerPriority || t.priority || null,
+    });
     if (t.projectTaskId) linkedTaskIds.push(t.projectTaskId);
   }
   if (Object.keys(byNormalizedText).length === 0) return {};
@@ -305,6 +315,7 @@ export async function getDsrProjectTaskLinks(
     if (!match) continue;
     result[projectLinkKey(text, occurrence)] = {
       dueDate: match.dueDate,
+      priority: match.priority,
       projectTaskId: match.projectTaskId,
       projectTask: match.projectTask,
       timeSummary: (match.projectTaskId && summaries[match.projectTaskId]) || { totalMinutes: 0, firstStart: null, lastStop: null, notes: [] },

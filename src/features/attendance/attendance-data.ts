@@ -8,8 +8,11 @@ import {
   applyLatePolicy,
   dateFromKey,
   dateKeyFromUtc,
+  isDayOffKey,
+  isOpenSessionDay,
   istDateKey,
   leaveCoversKey,
+  MAX_OPEN_SESSION_DAYS,
   resolveDay,
   type LeaveSpan,
   type ResolvedDay,
@@ -39,6 +42,8 @@ export interface UserDay {
   /** Approved leave first, else pending leave covering the day. */
   leave: LeaveRow | null;
   regularization: RegularizationRow | null;
+  /** Checked in, not checked out, and still able to check out (today or through the next working day). */
+  sessionOpen: boolean;
 }
 
 export interface AttendanceRange {
@@ -74,18 +79,24 @@ export async function loadAttendanceRange(
   const endExclusive = dateFromKey(endKey)!;
   endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
+  // Whether a day's session is still open depends on the days off between it and today, so a recent
+  // range loads holidays and leave up to today as well.
+  const todayKey = istDateKey();
+  const offEndExclusive =
+    endKey < todayKey && endKey >= addDaysToKey(todayKey, -MAX_OPEN_SESSION_DAYS) ? dateFromKey(todayKey)! : endExclusive;
+
   const [attendances, holidays, leaves, regularizations, joiners] = await Promise.all([
     db.dailyAttendance.findMany({
       where: { userId: { in: userIds }, date: { gte: start, lt: endExclusive } },
     }),
     db.holiday.findMany({
-      where: { date: { gte: start, lt: endExclusive }, ...MANDATORY_HOLIDAY },
+      where: { date: { gte: start, lt: offEndExclusive }, ...MANDATORY_HOLIDAY },
     }),
     db.leaveRequest.findMany({
       where: {
         userId: { in: userIds },
         status: { in: ["APPROVED", "PENDING"] },
-        fromDate: { lt: endExclusive },
+        fromDate: { lt: offEndExclusive },
         toDate: { gte: start },
       },
       include: leaveInclude,
@@ -124,8 +135,6 @@ export async function loadAttendanceRange(
   const regMap = new Map<string, RegularizationRow>();
   for (const r of regularizations) regMap.set(`${r.userId}|${dateKeyFromUtc(r.missingDate)}`, r);
 
-  const todayKey = istDateKey();
-
   return {
     todayKey,
     daysFor(userId, keys) {
@@ -133,6 +142,8 @@ export async function loadAttendanceRange(
       const userLeaves = leavesByUser.get(userId) ?? [];
       const joinedKey = joinedKeyByUser.get(userId);
       const saturdaysOff = saturdaysOffByUser.get(userId);
+      const isOff = (key: string) =>
+        isDayOffKey(key, { isHoliday: holidayMap.has(key), saturdaysOff, leaves: userLeaves });
       const resolveKey = (key: string): UserDay => {
         const attendance = attMap.get(`${userId}|${key}`) ?? null;
         const holiday = holidayMap.get(key) ?? null;
@@ -140,6 +151,8 @@ export async function loadAttendanceRange(
         const approved = covering.filter((l) => l.status === "APPROVED");
         const pending = covering.filter((l) => l.status === "PENDING");
         const regularization = regMap.get(`${userId}|${key}`) ?? null;
+
+        const sessionOpen = Boolean(attendance?.isLive) && isOpenSessionDay(key, todayKey, isOff);
 
         const resolved = resolveDay({
           key,
@@ -158,6 +171,7 @@ export async function loadAttendanceRange(
           regularizationStatus: regularization?.status ?? null,
           beforeJoining: joinedKey !== undefined && key < joinedKey,
           saturdaysOff,
+          sessionOpen,
         });
 
         return {
@@ -167,6 +181,7 @@ export async function loadAttendanceRange(
           holiday,
           leave: approved[0] ?? pending[0] ?? null,
           regularization,
+          sessionOpen,
         };
       };
 

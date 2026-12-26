@@ -6,6 +6,8 @@ import {
   formatDayDate,
   formatIstDate,
   formatIstDateTime,
+  isDayOffKey,
+  isOpenSessionDay,
   istDateKey,
   istTimeString,
   istYear,
@@ -95,9 +97,59 @@ describe("checkOutDateKey", () => {
     expect(checkOutDateKey("2026-10-31", "10:00 AM", "12:05 AM")).toBe("2026-11-01");
   });
 
+  it("uses the worked minutes to find a check-out made days later", () => {
+    // Friday 10:00 AM → Monday 11:00 AM = 73h; → Monday 09:00 AM = 71h.
+    expect(checkOutDateKey("2026-10-16", "10:00 AM", "11:00 AM", 73 * 60)).toBe("2026-10-19");
+    expect(checkOutDateKey("2026-10-16", "10:00 AM", "09:00 AM", 71 * 60)).toBe("2026-10-19");
+    // The next day, later than the check-in time; and with a 2h break that day.
+    expect(checkOutDateKey("2026-10-15", "10:00 AM", "11:00 AM", 25 * 60)).toBe("2026-10-16");
+    expect(checkOutDateKey("2026-10-15", "10:00 AM", "11:00 AM", 23 * 60)).toBe("2026-10-16");
+    // A normal day, with or without breaks.
+    expect(checkOutDateKey("2026-10-15", "10:00 AM", "07:00 PM", 540)).toBe("2026-10-15");
+    expect(checkOutDateKey("2026-10-15", "10:00 AM", "07:00 PM", 300)).toBe("2026-10-15");
+  });
+
   it("falls back to the record's day when a time is missing", () => {
     expect(checkOutDateKey("2026-10-15", null, "01:15 AM")).toBe("2026-10-15");
     expect(checkOutDateKey("2026-10-15", "09:30 PM", null)).toBe("2026-10-15");
+  });
+});
+
+describe("isOpenSessionDay", () => {
+  // Friday 16 Oct 2026; 17–18 is the weekend, Monday is the 19th.
+  const off = (o: { saturdaysOff?: number[]; holidays?: string[]; leaves?: LeaveSpan[] } = {}) => (key: string) =>
+    isDayOffKey(key, {
+      isHoliday: (o.holidays ?? []).includes(key),
+      saturdaysOff: o.saturdaysOff,
+      leaves: o.leaves ?? [],
+    });
+
+  it("is open the same day and the next day", () => {
+    expect(isOpenSessionDay("2026-10-14", "2026-10-14", off())).toBe(true);
+    expect(isOpenSessionDay("2026-10-14", "2026-10-15", off())).toBe(true);
+    expect(isOpenSessionDay("2026-10-14", "2026-10-16", off())).toBe(false);
+    expect(isOpenSessionDay("2026-10-15", "2026-10-14", off())).toBe(false);
+  });
+
+  it("stays open over the weekend, through Monday", () => {
+    for (const today of ["2026-10-17", "2026-10-18", "2026-10-19"]) {
+      expect(isOpenSessionDay("2026-10-16", today, off())).toBe(true);
+    }
+    expect(isOpenSessionDay("2026-10-16", "2026-10-20", off())).toBe(false);
+  });
+
+  it("closes after a working Saturday", () => {
+    // The 17th is the 3rd Saturday, which this person works.
+    expect(isOpenSessionDay("2026-10-16", "2026-10-17", off({ saturdaysOff: [2, 4] }))).toBe(true);
+    expect(isOpenSessionDay("2026-10-16", "2026-10-19", off({ saturdaysOff: [2, 4] }))).toBe(false);
+  });
+
+  it("skips holidays and full-day leave, but not half-day leave", () => {
+    expect(isOpenSessionDay("2026-10-16", "2026-10-20", off({ holidays: ["2026-10-19"] }))).toBe(true);
+    const onLeave = leave({ fromDate: d("2026-10-19"), toDate: d("2026-10-20") });
+    expect(isOpenSessionDay("2026-10-16", "2026-10-21", off({ leaves: [onLeave] }))).toBe(true);
+    const half = leave({ fromDate: d("2026-10-19"), toDate: d("2026-10-19"), durationType: "HALF_DAY", durationDays: 0.5 });
+    expect(isOpenSessionDay("2026-10-16", "2026-10-20", off({ leaves: [half] }))).toBe(false);
   });
 });
 
@@ -207,6 +259,18 @@ describe("resolveDay", () => {
     // Not live any more (never checked out): still needs regularizing.
     const stale = resolveDay(day({ key: "2026-10-15", attendance: punched("09:30 PM", null, false) }));
     expect(stale).toMatchObject({ status: "ACTION_REQUIRED", action: { type: "MISSING_CHECKOUT" } });
+  });
+
+  it("a live day stays 'working now' while its session is open, then needs regularizing", () => {
+    const friday = { key: "2026-10-16", attendance: punched("09:30 AM", null, true) };
+    expect(resolveDay(day({ ...friday, todayKey: "2026-10-19", sessionOpen: true }))).toMatchObject({
+      status: "WORKING_NOW",
+      absent: 0,
+    });
+    expect(resolveDay(day({ ...friday, todayKey: "2026-10-20", sessionOpen: false }))).toMatchObject({
+      status: "ACTION_REQUIRED",
+      action: { type: "MISSING_CHECKOUT" },
+    });
   });
 
   it("a pending regularization removes the action but keeps the day flagged", () => {
