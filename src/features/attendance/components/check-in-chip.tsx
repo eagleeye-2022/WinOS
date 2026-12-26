@@ -233,7 +233,7 @@ export function CheckInChip({
         <button
           type="button"
           onClick={openCheckOut}
-          title="Check out"
+          title={status.openSince ? `You didn't check out on ${status.openSince}. Check out of that day first.` : "Check out"}
           // Checked in: just the Check-out button, sized to its label, in a light tint.
           className="flex w-fit shrink-0 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
         >
@@ -256,7 +256,8 @@ export function CheckInChip({
         isOpen={captureMode !== null}
         onClose={() => setCaptureMode(null)}
         mode={captureMode ?? "check-in"}
-        title={captureMode === "check-out" ? "Check-out" : status.checkedOut ? "Check-in again" : "Check-in"}
+        // A session from an earlier day names it, so it isn't mistaken for today's check-out.
+        title={captureMode === "check-out" ? (status.openSince ? `Check-out for ${status.openSince}` : "Check-out") : status.checkedOut ? "Check-in again" : "Check-in"}
         // Office / Remote is detected from the location (shown in the dialog, decided server-side).
         onConfirm={async ({ photo, location }) => {
           const res =

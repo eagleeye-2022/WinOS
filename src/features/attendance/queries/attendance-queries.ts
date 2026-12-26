@@ -10,6 +10,7 @@ import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
 import { pulseReaches } from "@/features/pulse-permissions/server";
 import {
   addDaysToKey,
+  checkOutDateKey,
   dateFromKey,
   dateKeyFromUtc,
   DAY_NAMES,
@@ -20,7 +21,6 @@ import {
   formatWorkedDuration,
   FULL_DAY_NAMES,
   istDateKey,
-  isOpenSessionDay,
   isWeekendKey,
   MONTH_NAMES,
   monthKeys,
@@ -88,7 +88,7 @@ function currentMonth(): { monthIndex: number; year: number } {
 function workedMinutesOf(day: UserDay): number {
   const att = day.attendance;
   if (!att) return 0;
-  if (att.isLive && att.liveSince && isOpenSessionDay(day.key, istDateKey())) {
+  if (day.sessionOpen && att.liveSince) {
     return att.workedMinutes + Math.max(0, Math.floor((Date.now() - att.liveSince.getTime()) / 60_000));
   }
   return att.workedMinutes || workedMinutesBetween(att.checkInTime, att.checkOutTime) || 0;
@@ -129,6 +129,9 @@ function toAttendanceRecord(day: UserDay): AttendanceRecord {
     status: resolved.status,
     checkInTime: att?.checkInTime || undefined,
     checkOutTime: att?.checkOutTime || undefined,
+    checkOutDate: att?.checkOutTime
+      ? checkOutDateKey(key, att.checkInTime, att.checkOutTime, att.workedMinutes)
+      : undefined,
     checkInSource: (att?.checkInSource as AttendanceSource) || undefined,
     checkOutSource: (att?.checkOutSource as AttendanceSource) || undefined,
     checkInLocation: att?.checkInLocationName

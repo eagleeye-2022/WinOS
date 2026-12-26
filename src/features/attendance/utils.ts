@@ -65,12 +65,25 @@ export function addDaysToKey(key: string, days: number): string {
   return dateKeyFromUtc(d);
 }
 
+/** How far back a session that was never checked out can still be open (a long run of days off). */
+export const MAX_OPEN_SESSION_DAYS = 28;
+
 /**
- * Days whose live session is still running: today, and yesterday (someone still checked in past
- * midnight can check out the next day — see open-session.ts).
+ * Days whose live session is still running: today, and any earlier day with only days off (`isOff`)
+ * between it and today. So someone who didn't check out can still do it through their next working
+ * day: Friday's session until the end of Monday when the weekend is off (see open-session.ts).
  */
-export function isOpenSessionDay(key: string, todayKey: string): boolean {
-  return key === todayKey || key === addDaysToKey(todayKey, -1);
+export function isOpenSessionDay(
+  key: string,
+  todayKey: string,
+  isOff: (key: string) => boolean = () => false
+): boolean {
+  if (key === todayKey) return true;
+  if (key > todayKey || key < addDaysToKey(todayKey, -MAX_OPEN_SESSION_DAYS)) return false;
+  for (let k = addDaysToKey(key, 1); k < todayKey; k = addDaysToKey(k, 1)) {
+    if (!isOff(k)) return false;
+  }
+  return true;
 }
 
 // ── Work week ────────────────────────────────────────────────────────────────
@@ -99,6 +112,25 @@ export function isWeekendKey(key: string, saturdaysOff: readonly number[] = ALL_
   const day = d.getUTCDay();
   if (day === 0) return true;
   return day === 6 && saturdaysOff.includes(Math.ceil(d.getUTCDate() / 7));
+}
+
+/**
+ * A day the person isn't expected at work: their weekend, a mandatory holiday, or full-day leave
+ * (pass approved and pending leave — neither lets them check in).
+ */
+export function isDayOffKey(
+  key: string,
+  off: {
+    isHoliday: boolean;
+    saturdaysOff?: readonly number[];
+    leaves: Pick<LeaveSpan, "fromDate" | "toDate" | "durationType">[];
+  }
+): boolean {
+  return (
+    off.isHoliday ||
+    isWeekendKey(key, off.saturdaysOff) ||
+    off.leaves.some((l) => l.durationType === "FULL_DAY" && leaveCoversKey(l, key))
+  );
 }
 
 /** Sunday→Saturday keys of the week containing `key` (Pulse weeks and month grids start on Sunday). */
@@ -197,17 +229,26 @@ export function normalizeTime(value: string): string | null {
   return mins === null ? null : formatTime12h(mins);
 }
 
-/** Minutes between check-in and check-out; null when either is missing or out <= in. */
 /**
  * The day a check-out happened. It's saved on the check-in's day, so a check-out time earlier than
- * the check-in means they checked out after midnight — the next day (see open-session.ts).
+ * the check-in means they checked out after midnight — the next day (see open-session.ts). A later
+ * day (checked out after a weekend) shows in the stored worked minutes: more than fit between the two
+ * times on one day, so each extra 24h is another day.
  */
-export function checkOutDateKey(dateKey: string, checkIn?: string | null, checkOut?: string | null): string {
+export function checkOutDateKey(
+  dateKey: string,
+  checkIn?: string | null,
+  checkOut?: string | null,
+  workedMinutes = 0
+): string {
   const a = parseTime12h(checkIn);
   const b = parseTime12h(checkOut);
-  return a !== null && b !== null && b < a ? addDaysToKey(dateKey, 1) : dateKey;
+  if (a === null || b === null) return dateKey;
+  const days = Math.max(b < a ? 1 : 0, Math.ceil((workedMinutes - (b - a)) / 1440));
+  return days > 0 ? addDaysToKey(dateKey, days) : dateKey;
 }
 
+/** Minutes between check-in and check-out; null when either is missing or out <= in. */
 export function workedMinutesBetween(checkIn?: string | null, checkOut?: string | null): number | null {
   const a = parseTime12h(checkIn);
   const b = parseTime12h(checkOut);
@@ -311,6 +352,11 @@ export interface ResolveDayInput {
   beforeJoining?: boolean;
   /** The person's off Saturdays (User.saturdaysOff); default every Saturday. */
   saturdaysOff?: readonly number[];
+  /**
+   * A live session on this day can still be checked out (isOpenSessionDay with the person's days
+   * off). Left out: today and yesterday only.
+   */
+  sessionOpen?: boolean;
 }
 
 export interface ResolvedDay {
@@ -521,8 +567,8 @@ export function resolveDay(input: ResolveDayInput): ResolvedDay {
   }
 
   if (hasIn && !hasOut) {
-    // Yesterday still live = checked in past midnight; they can check out today, so not missing yet.
-    if (isToday || (attendance?.isLive && isOpenSessionDay(key, todayKey))) {
+    // An earlier day still live can be checked out through the next working day, so not missing yet.
+    if (isToday || (attendance?.isLive && (input.sessionOpen ?? isOpenSessionDay(key, todayKey)))) {
       // Still on the clock (or checked in without going live) — counts as present for today.
       return { ...base, status: attendance?.isLive ? "WORKING_NOW" : "PRESENT", present: rest, absent: 0 };
     }
