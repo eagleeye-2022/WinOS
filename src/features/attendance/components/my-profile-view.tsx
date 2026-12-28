@@ -28,6 +28,8 @@ import { DOCUMENT_FIELDS } from "@/features/users/constants";
 import {
   canEditProfileField,
   PROFILE_FIELDS,
+  roleDbFields,
+  roleValueOf,
   type ProfileField,
   type ProfileFieldConfig,
 } from "@/features/users/profile-fields";
@@ -75,12 +77,12 @@ const NOT_SET = "Not set";
 /** Display names for the stored ProfileRole values (EMPLOYEE is shown as "Member"). */
 const PROFILE_ROLE_LABEL: Record<string, string> = {
   EMPLOYEE: "Member",
-  MANAGER: "Manager",
+  MANAGER: "Reporting Manager 1",
   CONTRACTOR: "Contractor",
   CLIENT: "Client",
   GUEST: "Guest",
   DEVELOPER: "Developer",
-  SUPPORT: "Support",
+  SUPPORT: "Reporting Manager 2",
   ADMIN: "Admin",
 };
 
@@ -612,6 +614,7 @@ export function ProfileView(props: ProfileViewProps) {
   // re-checks every save — see updateProfileFieldAction.
   const viewerIsManager = Boolean(profile.canEditAll);
   const viewerId = isSelf ? profile.id : "";
+  const editor = { id: viewerId, isManager: viewerIsManager, canAssignRole: Boolean(profile.canAssignRole) };
   const saveField = async (field: ProfileField, raw: string): Promise<string | null> => {
     const res = await updateProfileFieldAction(profile.id, field, raw).catch(() => null);
     if (!res) return "Couldn't save. Check your connection and try again.";
@@ -625,11 +628,7 @@ export function ProfileView(props: ProfileViewProps) {
         : res.value;
     setProfile((p) => {
       if (!p) return p;
-      if (field === "role") {
-        if (value === "ADMIN") return { ...p, role: "MANAGER", profileRole: "ADMIN" };
-        if (value === "MANAGER") return { ...p, role: "MANAGER", profileRole: "MANAGER" };
-        return { ...p, role: "TEAM_MEMBER", profileRole: "EMPLOYEE" };
-      }
+      if (field === "role") return { ...p, ...roleDbFields(String(value)) };
       return { ...p, [field]: value };
     });
     // A new reporting manager needs their name / photo / ID for the card.
@@ -637,15 +636,14 @@ export function ProfileView(props: ProfileViewProps) {
     return null;
   };
   /** Props for an editable detail: its stored value, plus onSave when this viewer may change it. */
-  const effectiveRole =
-    profile.profileRole === "ADMIN" || profile.profileRole === "PORTAL_OWNER" ? "ADMIN" : profile.role;
+  const effectiveRole = roleValueOf(profile);
   const edit = (field: ProfileField) => {
     const v = field === "role" ? effectiveRole : (profile as Record<string, unknown>)[field];
     return {
       field,
       label: PROFILE_FIELDS[field].label,
       raw: v instanceof Date ? toDateInput(v) : Array.isArray(v) ? encodeSaturdaysOff(v) : typeof v === "string" ? v : "",
-      onSave: canEditProfileField(field, { id: viewerId, isManager: viewerIsManager }, profile.id) ? saveField : undefined,
+      onSave: canEditProfileField(field, editor, profile.id) ? saveField : undefined,
     };
   };
   const fmtDate = (d: Date | string | null) => (d ? formatDayDate(d) : null);
@@ -743,7 +741,7 @@ export function ProfileView(props: ProfileViewProps) {
           initial={initialValues}
           image={profile.image}
           documents={profile.canSeeSensitive ? profile.documents : []}
-          canEditField={(f) => canEditProfileField(f, { id: viewerId, isManager: viewerIsManager }, profile.id)}
+          canEditField={(f) => canEditProfileField(f, editor, profile.id)}
           canChangePhoto={canChangePhoto}
           canEditDocuments={canEditDocuments}
           onCancel={() => router.push(pathname)}

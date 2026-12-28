@@ -39,6 +39,8 @@ interface MemberFormProps {
   allUsers?: ManagerOption[];
   currentUserRole?: string;
   currentUserId?: string;
+  /** Admins only: the role decides someone's permissions. */
+  canAssignRole?: boolean;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -143,7 +145,7 @@ function formFromDetails(details: MemberDetails) {
   };
 }
 
-export function MemberForm({ mode, userId, initialData, managers, allUsers, currentUserRole, currentUserId }: MemberFormProps) {
+export function MemberForm({ mode, userId, initialData, managers, allUsers, currentUserRole, currentUserId, canAssignRole = false }: MemberFormProps) {
   const router = useRouter();
   const isReadOnlyNonPersonal = currentUserRole !== "MANAGER";
   const [form, setForm] = useState(initialData ? formFromDetails(initialData) : emptyForm());
@@ -499,8 +501,8 @@ export function MemberForm({ mode, userId, initialData, managers, allUsers, curr
             />
           </Field>
           <Field label="Role" required>
-            <Select value={form.role} onValueChange={(v) => update("role", v)} disabled={isReadOnlyNonPersonal}>
-              <SelectTrigger className={isReadOnlyNonPersonal ? "bg-muted/50 text-muted-foreground cursor-not-allowed" : ""}><SelectValue placeholder="Select a role" /></SelectTrigger>
+            <Select value={form.role} onValueChange={(v) => update("role", v)} disabled={!canAssignRole}>
+              <SelectTrigger className={!canAssignRole ? "bg-muted/50 text-muted-foreground cursor-not-allowed" : ""}><SelectValue placeholder="Select a role" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="TEAM_MEMBER">Team Member</SelectItem>
                 <SelectItem value="MANAGER">Manager</SelectItem>

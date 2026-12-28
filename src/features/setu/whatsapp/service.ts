@@ -20,6 +20,7 @@ import { BNI_STAGE_BY_ID, bniStageOf, checkStageGate, isMember, isOpportunity, p
 import { dealInclude, toDeal } from "../server/data";
 import { runAsSetuUser } from "../server/guard";
 import { isManagerRole } from "@/features/ledger/server/access";
+import { isManagerModuleOn } from "@/features/users/server/manager-module-access";
 import type { Deal } from "../types";
 import {
   KIND_INFO,
@@ -234,5 +235,7 @@ export async function userForWhatsapp(from: string): Promise<{ id: string; name:
   });
   // Setu is managers only, so the bot answers managers only too.
   const hits = users.filter((u) => isManagerRole(u) && (last10(u.workMobile) === digits || last10(u.personalMobile) === digits));
+  // …and not a manager whose Setu switch an admin turned off (Profile Access → User Access).
+  if (hits.length === 1 && !(await isManagerModuleOn(hits[0], "SETU"))) return null;
   return hits.length === 1 ? { id: hits[0].id, name: hits[0].name?.trim() || hits[0].email } : null;
 }

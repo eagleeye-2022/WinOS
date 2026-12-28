@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { canAccessPulseAdmin, loadPulseViewer, pulseTiersOf } from "@/features/pulse-permissions/server";
+import { pulseTierOf, type PulseTier } from "@/features/pulse-permissions/catalog";
+import { MANAGER_MODULES, managerModule } from "@/features/users/manager-modules";
 import { PROFILE_CONFIG } from "@/features/users/permission-config";
 import type {
   ProfileType,
@@ -172,6 +175,7 @@ export interface PermissionModuleView {
 }
 
 export async function getPermissionMatrixAction(profileType: ProfileType): Promise<PermissionModuleView[]> {
+  await requirePermissionEditor();
   await ensureSeeded(profileType);
 
   const roles = PROFILE_CONFIG[profileType].roles.map((r) => r.role);
@@ -220,6 +224,7 @@ export interface UserModuleAccessRow {
   email: string;
   image: string | null;
   role: string;
+  tier: PulseTier;
   isActive: boolean;
   access: Record<string, boolean>; // moduleKey -> enabled
 }
@@ -261,17 +266,23 @@ export async function getModuleAccessMapAction(): Promise<ModuleAccessMap> {
     (accessByUser[row.userId] ??= {})[key] = row.enabled;
   }
 
-  return { modules, accessByUser };
+  // Setu and Ledger always come last, whether or not their rows exist yet (see manager-modules.ts).
+  const managerModules = MANAGER_MODULES.map(
+    (m) => modules.find((row) => row.key === m.key) ?? { id: m.key, key: m.key, name: m.name }
+  );
+  return { modules: [...modules.filter((m) => !managerModule(m.key)), ...managerModules], accessByUser };
 }
 
 export async function getUserModuleAccessAction(): Promise<UserModuleAccessView> {
+  await requirePermissionEditor();
   const [{ modules, accessByUser }, users] = await Promise.all([
     getModuleAccessMapAction(),
     db.user.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true, image: true, role: true, isActive: true },
+      select: { id: true, name: true, email: true, image: true, role: true, profileRole: true, isActive: true },
     }),
   ]);
+  const tiers = pulseTiersOf(users);
 
   return {
     modules,
@@ -281,6 +292,7 @@ export async function getUserModuleAccessAction(): Promise<UserModuleAccessView>
       email: u.email,
       image: u.image,
       role: u.role,
+      tier: tiers.get(u.id) ?? "MEMBER",
       isActive: u.isActive,
       access: Object.fromEntries(
         modules.map((m) => [m.key, accessByUser[u.id]?.[m.key] ?? true])
@@ -298,29 +310,30 @@ export async function getMyModuleAccessAction(): Promise<{
   const userId = session?.user?.id;
   if (!userId) return { role: null, access: {} };
 
-  const [{ modules, accessByUser }, role] = await Promise.all([
+  const [{ modules, accessByUser }, me] = await Promise.all([
     getModuleAccessMapAction(),
-    db.user.findUnique({ where: { id: userId }, select: { role: true } }).then((u) => u?.role ?? null),
+    db.user.findUnique({ where: { id: userId }, select: { role: true, profileRole: true } }),
   ]);
+  const isAdmin = Boolean(me) && pulseTierOf(me!) === "ADMIN";
 
   return {
-    role,
+    role: me?.role ?? null,
     access: Object.fromEntries(
-      modules.map((m) => [m.key, accessByUser[userId]?.[m.key] ?? true])
+      modules.map((m) => [
+        m.key,
+        // Setu / Ledger can't be switched off for an admin (same as isManagerModuleOn).
+        (isAdmin && Boolean(managerModule(m.key))) || (accessByUser[userId]?.[m.key] ?? true),
+      ])
     ),
   };
 }
 
-/** Writes here change who can do what, so only managers (same gate as /settings/profile-access). */
+/** Permissions are read and changed by admins only (same gate as the /pulse/profile-access page). */
 async function requirePermissionEditor(): Promise<void> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
-  const me = await db.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true, isActive: true },
-  });
-  if (!me?.isActive || me.role !== "MANAGER") {
-    throw new Error("Only managers can change permissions.");
+  if (!(await canAccessPulseAdmin(await loadPulseViewer(session.user.id)))) {
+    throw new Error("Only an Admin can manage permissions.");
   }
 }
 
@@ -330,13 +343,29 @@ export async function setUserModuleAccessAction(
   enabled: boolean
 ): Promise<void> {
   await requirePermissionEditor();
+  // Setu / Ledger come with their key as the id until their row exists: create it on first use.
+  const managers = managerModule(moduleId);
+  if (managers) {
+    const row = await db.permissionModule.upsert({
+      where: { profileType_key: { profileType: "USER", key: managers.key } },
+      create: {
+        profileType: "USER",
+        key: managers.key,
+        name: managers.name,
+        order: USER_SEED_MODULES.length + MANAGER_MODULES.indexOf(managers),
+      },
+      update: {},
+      select: { id: true },
+    });
+    moduleId = row.id;
+  }
   await db.userModuleAccess.upsert({
     where: { userId_moduleId: { userId, moduleId } },
     create: { userId, moduleId, enabled },
     update: { enabled },
   });
 
-  revalidatePath("/settings/profile-access");
+  revalidatePath("/pulse/profile-access");
 }
 
 export interface UpdatePermissionRuleInput {
@@ -368,5 +397,5 @@ export async function updatePermissionRuleAction(input: UpdatePermissionRuleInpu
     },
   });
 
-  revalidatePath("/settings/profile-access");
+  revalidatePath("/pulse/profile-access");
 }

@@ -6,6 +6,7 @@
 // creator and its members (LedgerMember rows) — not to every manager.
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isManagerModuleOn } from "@/features/users/server/manager-module-access";
 
 export type LedgerSessionUser = { id: string; name: string; email: string };
 
@@ -32,13 +33,15 @@ export async function getLedgerUser(): Promise<LedgerSessionUser | null> {
     select: { id: true, name: true, email: true, role: true, profileRole: true, isActive: true },
   });
   if (!user || !user.isActive || !isManagerRole(user)) return null;
+  // Profile Access → User Access: an admin can switch Ledger off for a manager.
+  if (!(await isManagerModuleOn(user, "LEDGER"))) return null;
   return { id: user.id, name: user.name || user.email, email: user.email };
 }
 
 /** Same as getLedgerUser, but throws — for actions whose callers expect a thrown error. */
 export async function requireLedgerUser(): Promise<LedgerSessionUser> {
   const user = await getLedgerUser();
-  if (!user) throw new Error("Only managers can use Ledger.");
+  if (!user) throw new Error("You don't have access to Ledger.");
   return user;
 }
 

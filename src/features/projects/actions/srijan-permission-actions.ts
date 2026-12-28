@@ -17,16 +17,16 @@ import {
   type PermissionRow,
   type SrijanMatrix,
 } from "../permissions/catalog";
-import { buildSrijanAccess, loadSrijanActor, loadSrijanMatrix } from "../permissions/server";
+import { canAccessPulseAdmin, loadPulseViewer } from "@/features/pulse-permissions/server";
+import { buildSrijanAccess, loadSrijanMatrix } from "../permissions/server";
 import type { SrijanAccess } from "../permissions/client";
 
-/** Who may open and change the Srijan matrix: managers and admins (same as the settings page). */
+/** Who may open and change the Srijan matrix: admins only — same gate as its page, /pulse/profile-access. */
 async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error: string }> {
   const session = await auth();
   if (!session?.user?.id) return { ok: false, error: "Unauthorized" };
-  const actor = await loadSrijanActor(session.user.id);
-  if (!actor || actor.isClient || actor.tier === "MEMBER") {
-    return { ok: false, error: "Only managers can change Srijan permissions." };
+  if (!(await canAccessPulseAdmin(await loadPulseViewer(session.user.id)))) {
+    return { ok: false, error: "Only an Admin can change Srijan permissions." };
   }
   return { ok: true };
 }
@@ -35,7 +35,11 @@ async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error:
 export async function getMySrijanAccessAction(): Promise<SrijanAccess | null> {
   const session = await auth();
   if (!session?.user?.id) return null;
-  return buildSrijanAccess(session.user.id);
+  const [access, canAssignRoles] = await Promise.all([
+    buildSrijanAccess(session.user.id),
+    loadPulseViewer(session.user.id).then(canAccessPulseAdmin),
+  ]);
+  return access && { ...access, canAssignRoles };
 }
 
 export async function getSrijanMatrixAction(): Promise<{ success: true; matrix: SrijanMatrix } | { success: false; error: string }> {

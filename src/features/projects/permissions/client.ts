@@ -32,6 +32,8 @@ export interface SrijanAccess {
   ownedProjectIds: string[];
   /** External CLIENT user (profileRole CLIENT). */
   isClient?: boolean;
+  /** Admins only: may change someone's role on the Users page. */
+  canAssignRoles?: boolean;
 }
 
 export interface UiTarget {

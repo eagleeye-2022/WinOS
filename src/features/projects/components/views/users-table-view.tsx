@@ -29,13 +29,14 @@ import {
 import { ClientPermissionsModal } from "../modals/client-permissions-modal";
 import { srijanAllows, srijanAllowsSomewhere } from "../../permissions/client";
 import { useSrijanAccess } from "../../permissions/use-srijan-access";
+import { roleDbFields } from "@/features/users/profile-fields";
 import { toast } from "@/components/shared/toast";
 import { PageTitle } from "@/components/shared/page-header";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 
 const ROLE_BADGE_CONFIG: Record<MemberRoleTier, { label: string; className: string }> = {
   ADMIN: { label: "ADMINISTRATOR", className: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" },
-  MANAGER: { label: "REPORTING MANAGER", className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  MANAGER: { label: "REPORTING MANAGER 1", className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
   TEAM_MEMBER: { label: "TEAM MEMBER", className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
 };
 
@@ -71,6 +72,7 @@ export function UsersTableView({
   // "Manage client access" in at least one project.
   const srijanAccess = useSrijanAccess();
   const canManageUsers = srijanAllows(srijanAccess, "workspace.users");
+  const canAssignRoles = canManageUsers && Boolean(srijanAccess?.canAssignRoles);
   const canInvite =
     activeTab === "PORTAL" ? canManageUsers : srijanAllowsSomewhere(srijanAccess, "clients.manage");
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -330,7 +332,8 @@ export function UsersTableView({
                         <td className="py-3 px-4 border-r whitespace-nowrap relative">
                           <button
                             type="button"
-                            disabled={!canManageUsers}
+                            disabled={!canAssignRoles}
+                            title={canAssignRoles ? "Change role" : "Only an Admin can assign roles"}
                             onClick={() =>
                               setEditingUserId(editingUserId === user.id ? null : user.id)
                             }
@@ -338,10 +341,12 @@ export function UsersTableView({
                               ROLE_BADGE_CONFIG[user.role]?.className || "bg-muted text-muted-foreground"
                             }`}
                           >
-                            {ROLE_BADGE_CONFIG[user.role]?.label || user.role}
+                            {user.role === "MANAGER" && user.profileRole === "SUPPORT"
+                              ? "REPORTING MANAGER 2"
+                              : ROLE_BADGE_CONFIG[user.role]?.label || user.role}
                           </button>
 
-                          {canManageUsers && editingUserId === user.id && (
+                          {canAssignRoles && editingUserId === user.id && (
                             <RoleEditorPopover
                               user={user}
                               onClose={() => setEditingUserId(null)}
@@ -558,16 +563,18 @@ function RoleEditorPopover({
           <div>
             <label className="text-xs font-semibold text-muted-foreground">System Role</label>
             <select
-              value={role}
+              value={role === "MANAGER" && profileRole === "SUPPORT" ? "RM2" : role}
               onChange={(e) => {
-                const next = e.target.value as MemberRoleTier;
-                setRole(next);
-                if (next === "ADMIN") setProfileRole("ADMIN");
+                // Stored as role + portal profile, so the two selects move together.
+                const next = roleDbFields(e.target.value);
+                setRole(e.target.value === "ADMIN" ? "ADMIN" : next.role);
+                setProfileRole(next.profileRole);
               }}
               className="mt-1 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="TEAM_MEMBER">Team Member</option>
-              <option value="MANAGER">Reporting Manager</option>
+              <option value="MANAGER">Reporting Manager 1</option>
+              <option value="RM2">Reporting Manager 2</option>
               <option value="ADMIN">Administrator</option>
             </select>
           </div>
@@ -577,12 +584,22 @@ function RoleEditorPopover({
             </label>
             <select
               value={profileRole}
-              onChange={(e) => setProfileRole(e.target.value as ProfileRoleValue)}
+              onChange={(e) => {
+                const next = e.target.value as ProfileRoleValue;
+                setProfileRole(next);
+                if (next === "ADMIN") setRole("ADMIN");
+                else if (next === "MANAGER" || next === "SUPPORT") setRole("MANAGER");
+                else if (role === "ADMIN" && next !== "PORTAL_OWNER") setRole("TEAM_MEMBER");
+              }}
               className="mt-1 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
               {PROFILE_ROLE_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
-                  {opt.charAt(0) + opt.slice(1).toLowerCase().replace("_", " ")}
+                  {opt === "MANAGER"
+                    ? "Reporting Manager 1"
+                    : opt === "SUPPORT"
+                      ? "Reporting Manager 2"
+                      : opt.charAt(0) + opt.slice(1).toLowerCase().replace("_", " ")}
                 </option>
               ))}
             </select>

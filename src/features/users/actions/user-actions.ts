@@ -8,7 +8,47 @@ import { ROUTES } from "@/constants/routes";
 import { calculateAge } from "@/lib/fmt";
 import { DEPARTMENTS } from "@/features/users/constants";
 import { getModuleAccessMapAction } from "@/features/users/actions/permission-actions";
+import { auth } from "@/lib/auth";
+import { canManageUser } from "@/features/attendance/team-scope";
+import {
+  canAccessPulseAdmin,
+  loadPulseViewer,
+  pulseAllowed,
+  pulseDenied,
+  pulseTiersOf,
+  type PulseViewer,
+} from "@/features/pulse-permissions/server";
+import type { PulseTier } from "@/features/pulse-permissions/catalog";
+import { canEditProfileField, isProfileField, roleDbFields } from "@/features/users/profile-fields";
 import type { UserRole } from "@/types";
+
+// Every action here can be called straight from the browser, so each one checks who is asking:
+// the Users screen (lists, login on/off, remove) is admins only, as is its page; the rest follow the
+// Pulse matrix ("Add team members", "Edit someone else's profile", "See bank & identity details").
+
+async function requireViewer(): Promise<PulseViewer> {
+  const session = await auth();
+  const viewer = session?.user?.id ? await loadPulseViewer(session.user.id) : null;
+  if (!viewer) throw new Error("Unauthorized");
+  return viewer;
+}
+
+async function requirePulseAdmin(): Promise<void> {
+  if (!(await canAccessPulseAdmin(await requireViewer()))) throw new Error("Only an Admin can manage users.");
+}
+
+/** Whether they may edit every field of this person's profile. */
+async function requireProfileEditor(userId: string): Promise<void> {
+  if (!(await canManageUser(await requireViewer(), userId, "people.edit"))) throw new Error(pulseDenied("people.edit"));
+}
+
+/** Their own photo, or someone's whose profile they may edit. */
+async function requirePhotoEditor(userId: string): Promise<void> {
+  const viewer = await requireViewer();
+  if (viewer.id !== userId && !(await canManageUser(viewer, userId, "people.edit"))) {
+    throw new Error("You can only change your own photo.");
+  }
+}
 
 export interface TeamMemberRow {
   id: string;
@@ -16,6 +56,11 @@ export interface TeamMemberRow {
   email: string;
   initials: string;
   role: UserRole;
+  /** Admin / RM1 / RM2 / Member, as the Pulse matrix sees them. */
+  tier: PulseTier;
+  /** Names of their primary (RM1) and secondary (RM2) reporting managers. */
+  rm1Name: string | null;
+  rm2Name: string | null;
   profileRole?: string | null;
   image: string | null;
   title: string | null;
@@ -78,10 +123,14 @@ function formatDate(d: Date | null) {
 }
 
 export async function getTeamMembersAction(): Promise<TeamMemberRow[]> {
+  await requirePulseAdmin();
   const [users, { modules, accessByUser }] = await Promise.all([
     db.user.findMany({ orderBy: { createdAt: "asc" } }),
     getModuleAccessMapAction(),
   ]);
+  const tiers = pulseTiersOf(users);
+  const nameById = new Map(users.map((u) => [u.id, u.name || u.email]));
+  const nameOf = (id: string | null) => (id ? nameById.get(id) ?? null : null);
 
   return users.map((u) => {
     const name = u.name || u.email;
@@ -91,6 +140,9 @@ export async function getTeamMembersAction(): Promise<TeamMemberRow[]> {
       email: u.email,
       initials: getInitials(name),
       role: u.role,
+      tier: tiers.get(u.id) ?? "MEMBER",
+      rm1Name: nameOf(u.reportingToId),
+      rm2Name: nameOf(u.secondaryReportingToId),
       profileRole: u.profileRole,
       image: u.image || null,
       title: u.title,
@@ -106,11 +158,13 @@ export async function getTeamMembersAction(): Promise<TeamMemberRow[]> {
 }
 
 export async function getModuleAccessColumnsAction(): Promise<ModuleAccessColumn[]> {
+  await requirePulseAdmin();
   const { modules } = await getModuleAccessMapAction();
   return modules;
 }
 
 export async function getManagerOptionsAction(): Promise<ManagerOption[]> {
+  await requireViewer();
   const users = await db.user.findMany({
     where: { role: "MANAGER" },
     select: { id: true, name: true, email: true },
@@ -119,7 +173,9 @@ export async function getManagerOptionsAction(): Promise<ManagerOption[]> {
   return users.map((u) => ({ id: u.id, name: u.name || u.email }));
 }
 
+/** Names for the assignee pickers (Srijan boards and templates use it too), so any signed-in user. */
 export async function getAllUserOptionsAction(): Promise<ManagerOption[]> {
+  await requireViewer();
   const users = await db.user.findMany({
     select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
@@ -206,6 +262,9 @@ function assertRequiredFields(input: MemberFormInput) {
 }
 
 export async function addTeamMemberAction(input: MemberFormInput): Promise<{ id: string }> {
+  const viewer = await requireViewer();
+  if (!(await pulseAllowed(viewer, "people.add"))) throw new Error(pulseDenied("people.add"));
+  if (input.role !== "TEAM_MEMBER" && !(await canAccessPulseAdmin(viewer))) throw new Error("Only an Admin can assign roles.");
   const email = input.email.trim().toLowerCase();
   if (!email) throw new Error("Work email is required");
   assertRequiredFields(input);
@@ -253,7 +312,23 @@ export interface UpdateTeamMemberInput extends MemberFormInput {
   id: string;
 }
 
+const SENSITIVE_FIELDS = ["aadharNumber", "bankAccountNumber", "ifscCode"];
+
+/**
+ * Saves the full member form. Fields the viewer may not change (their own role or manager, say) are
+ * left as they are, and so are bank / identity details they aren't allowed to see.
+ */
 export async function updateTeamMemberAction(input: UpdateTeamMemberInput): Promise<void> {
+  const viewer = await requireViewer();
+  const [isManager, seesSensitive, canAssignRole, current] = await Promise.all([
+    canManageUser(viewer, input.id, "people.edit"),
+    canManageUser(viewer, input.id, "people.sensitive"),
+    canAccessPulseAdmin(viewer),
+    db.user.findUnique({ where: { id: input.id }, select: { role: true } }),
+  ]);
+  if (!isManager && viewer.id !== input.id) throw new Error(pulseDenied("people.edit"));
+  const keepsSensitive = !seesSensitive && viewer.id !== input.id;
+
   const email = input.email.trim().toLowerCase();
   if (!email) throw new Error("Work email is required");
   assertRequiredFields(input);
@@ -267,36 +342,45 @@ export async function updateTeamMemberAction(input: UpdateTeamMemberInput): Prom
     throw new Error("A user cannot report to themselves");
   }
 
-  await db.user.update({
-    where: { id: input.id },
-    data: {
-      name: `${input.firstName} ${input.lastName}`.trim(),
-      email,
-      role: input.role,
-      title: input.designation || null,
-      employeeId: input.employeeId.trim(),
-      department: input.department,
-      location: input.location,
-      employmentType: input.employmentType || null,
-      dateOfJoining: toDate(input.dateOfJoining) || null,
-      dateOfConfirmation: toDate(input.dateOfConfirmation) || null,
-      reportingToId: input.reportingToId || null,
-      secondaryReportingToId: input.secondaryReportingToId || null,
-      dateOfBirth: toDate(input.dateOfBirth) || null,
-      gender: input.gender,
-      maritalStatus: input.maritalStatus || null,
-      workMobile: input.workMobile || null,
-      personalMobile: input.personalMobile.trim(),
-      parentGuardianName: input.parentGuardianName || null,
-      parentGuardianRelationship: input.parentGuardianRelationship || null,
-      parentGuardianMobile: input.parentGuardianMobile || null,
-      permanentAddress: input.permanentAddress || null,
-      personalEmail: input.personalEmail || null,
-      aadharNumber: input.aadharNumber || null,
-      bankAccountNumber: input.bankAccountNumber || null,
-      ifscCode: input.ifscCode || null,
-    },
-  });
+  const data = {
+    name: `${input.firstName} ${input.lastName}`.trim(),
+    email,
+    role: input.role,
+    title: input.designation || null,
+    employeeId: input.employeeId.trim(),
+    department: input.department,
+    location: input.location,
+    employmentType: input.employmentType || null,
+    dateOfJoining: toDate(input.dateOfJoining) || null,
+    dateOfConfirmation: toDate(input.dateOfConfirmation) || null,
+    reportingToId: input.reportingToId || null,
+    secondaryReportingToId: input.secondaryReportingToId || null,
+    dateOfBirth: toDate(input.dateOfBirth) || null,
+    gender: input.gender,
+    maritalStatus: input.maritalStatus || null,
+    workMobile: input.workMobile || null,
+    personalMobile: input.personalMobile.trim(),
+    parentGuardianName: input.parentGuardianName || null,
+    parentGuardianRelationship: input.parentGuardianRelationship || null,
+    parentGuardianMobile: input.parentGuardianMobile || null,
+    permanentAddress: input.permanentAddress || null,
+    personalEmail: input.personalEmail || null,
+    aadharNumber: input.aadharNumber || null,
+    bankAccountNumber: input.bankAccountNumber || null,
+    ifscCode: input.ifscCode || null,
+  };
+  const allowed = Object.fromEntries(
+    Object.entries(data).filter(
+      ([field]) =>
+        isProfileField(field) &&
+        field !== "role" &&
+        canEditProfileField(field, { id: viewer.id, isManager }, input.id) &&
+        !(keepsSensitive && SENSITIVE_FIELDS.includes(field))
+    )
+  ) as Partial<typeof data>;
+  // This form only knows Member / Manager, so an unchanged role is left alone (keeps RM2 and Admin).
+  const roleFields = canAssignRole && current && input.role !== current.role ? roleDbFields(input.role) : {};
+  await db.user.update({ where: { id: input.id }, data: { ...allowed, ...roleFields } });
 
   revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
@@ -335,6 +419,11 @@ export interface MemberDetails {
 }
 
 export async function getUserDetailsAction(userId: string): Promise<MemberDetails | null> {
+  const viewer = await requireViewer();
+  const isSelf = viewer.id === userId;
+  if (!isSelf && !(await canManageUser(viewer, userId, "people.edit"))) return null;
+  const seesSensitive = isSelf || (await canManageUser(viewer, userId, "people.sensitive"));
+
   const user = await db.user.findUnique({
     where: { id: userId },
     include: { documents: true },
@@ -369,10 +458,12 @@ export async function getUserDetailsAction(userId: string): Promise<MemberDetail
     parentGuardianMobile: user.parentGuardianMobile || "",
     permanentAddress: user.permanentAddress || "",
     personalEmail: user.personalEmail || "",
-    aadharNumber: user.aadharNumber || "",
-    bankAccountNumber: user.bankAccountNumber || "",
-    ifscCode: user.ifscCode || "",
-    documents: user.documents.map((d) => ({ kind: d.kind, fileName: d.fileName, fileUrl: d.fileUrl })),
+    aadharNumber: (seesSensitive && user.aadharNumber) || "",
+    bankAccountNumber: (seesSensitive && user.bankAccountNumber) || "",
+    ifscCode: (seesSensitive && user.ifscCode) || "",
+    documents: seesSensitive
+      ? user.documents.map((d) => ({ kind: d.kind, fileName: d.fileName, fileUrl: d.fileUrl }))
+      : [],
   };
 }
 
@@ -391,6 +482,7 @@ async function saveUploadedFile(file: File): Promise<{ url: string; fileName: st
 }
 
 export async function uploadUserDocumentAction(userId: string, kind: string, formData: FormData): Promise<void> {
+  await requireProfileEditor(userId);
   const file = formData.get("file") as File | null;
   if (!file) return;
 
@@ -407,12 +499,14 @@ export async function saveUserDocumentRecordAction(
   fileName: string,
   fileUrl: string
 ): Promise<void> {
+  await requireProfileEditor(userId);
   await db.userDocument.create({
     data: { userId, kind, fileName, fileUrl },
   });
 }
 
 export async function deleteUserDocumentAction(userId: string, kind: string): Promise<void> {
+  await requireProfileEditor(userId);
   await db.userDocument.deleteMany({
     where: { userId, kind },
   });
@@ -421,6 +515,7 @@ export async function deleteUserDocumentAction(userId: string, kind: string): Pr
 }
 
 export async function uploadProfileImageAction(userId: string, formData: FormData): Promise<{ url: string }> {
+  await requirePhotoEditor(userId);
   const file = formData.get("file") as File | null;
   if (!file) throw new Error("No file provided");
 
@@ -433,6 +528,7 @@ export async function uploadProfileImageAction(userId: string, formData: FormDat
 }
 
 export async function updateUserImageAction(userId: string, imageUrl: string | null): Promise<{ url: string | null }> {
+  await requirePhotoEditor(userId);
   const finalUrl = imageUrl && imageUrl.trim() ? imageUrl.trim() : null;
   await db.user.update({ where: { id: userId }, data: { image: finalUrl } });
   revalidatePath(ROUTES.pulseUsers);
@@ -441,18 +537,21 @@ export async function updateUserImageAction(userId: string, imageUrl: string | n
 }
 
 export async function toggleUserLoginAction(userId: string, isActive: boolean): Promise<void> {
+  await requirePulseAdmin();
   await db.user.update({ where: { id: userId }, data: { isActive } });
   revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 
 export async function deleteTeamMemberAction(userId: string): Promise<void> {
+  await requirePulseAdmin();
   await db.user.delete({ where: { id: userId } });
   revalidatePath(ROUTES.pulseUsers);
   revalidatePath(ROUTES.settingsUsers);
 }
 
 export async function getEmployeeTreeAction(): Promise<EmployeeTreeNode[]> {
+  await requirePulseAdmin();
   const users = await db.user.findMany({
     select: { id: true, name: true, image: true, email: true, title: true, role: true, reportingToId: true },
     orderBy: { createdAt: "asc" },
@@ -487,6 +586,7 @@ export async function getEmployeeTreeAction(): Promise<EmployeeTreeNode[]> {
 }
 
 export async function getDepartmentTreeAction(): Promise<DepartmentTreeGroup[]> {
+  await requirePulseAdmin();
   const users = await db.user.findMany({
     orderBy: { createdAt: "asc" },
   });

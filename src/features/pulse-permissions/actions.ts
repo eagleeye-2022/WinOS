@@ -12,22 +12,20 @@ import {
   isPulsePermissionKey,
   pulseLevelToStored,
   pulsePermissionRow,
-  pulseTierOf,
   type PulseColumn,
   type PulseLevel,
   type PulseMatrix,
   type PulsePermissionRow,
 } from "./catalog";
-import { loadPulseMatrix, loadPulseViewer } from "./server";
+import { canAccessPulseAdmin, loadPulseMatrix, loadPulseViewer } from "./server";
 
-/** Who may open and change the Pulse matrix: Pulse managers and admins. */
+/** Who may open and change the Pulse matrix: admins only — same gate as the /pulse/profile-access page. */
 async function requireMatrixEditor(): Promise<{ ok: true } | { ok: false; error: string }> {
   const session = await auth();
   if (!session?.user?.id) return { ok: false, error: "Unauthorized" };
   const viewer = await loadPulseViewer(session.user.id);
-  const profileRole = String(viewer?.profileRole ?? "").toUpperCase();
-  if (!viewer || profileRole === "CLIENT" || pulseTierOf(viewer) === "MEMBER") {
-    return { ok: false, error: "Only managers can change Pulse permissions." };
+  if (!(await canAccessPulseAdmin(viewer))) {
+    return { ok: false, error: "Only an Admin can change Pulse permissions." };
   }
   return { ok: true };
 }

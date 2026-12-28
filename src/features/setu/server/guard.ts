@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isManagerRole } from "@/features/ledger/server/access";
+import { isManagerModuleOn } from "@/features/users/server/manager-module-access";
 import type { TeamMember } from "../types";
 import { isoDate, nextCode } from "../utils";
 import { toTeamMember } from "./data";
@@ -29,15 +30,22 @@ export function runAsSetuUser<T>(userId: string, fn: () => Promise<T>): Promise<
 const guardSelect = { id: true, name: true, email: true, title: true, isActive: true, role: true, profileRole: true } as const;
 
 /**
- * The signed-in user, re-read from the DB (guards against a stale JWT after a DB reset).
- * Setu is managers only (same rule as Ledger: `isManagerRole`); everyone else, CLIENT logins
- * included, is refused.
+ * Setu is managers only (same rule as Ledger: `isManagerRole`), and an admin can switch it off for a
+ * manager on Profile Access → User Access.
+ */
+export async function canUseSetu(user: { id: string; isActive: boolean; role: string; profileRole: string | null }): Promise<boolean> {
+  return user.isActive && isManagerRole(user) && (await isManagerModuleOn(user, "SETU"));
+}
+
+/**
+ * The signed-in user, re-read from the DB (guards against a stale JWT after a DB reset), when they
+ * may use Setu; everyone else, CLIENT logins included, is refused.
  */
 export async function requireSetuUser(): Promise<TeamMember | null> {
   const acting = actingUser.getStore();
   if (acting) {
     const user = await db.user.findUnique({ where: { id: acting }, select: guardSelect });
-    return user && user.isActive && isManagerRole(user) ? toTeamMember(user) : null;
+    return user && (await canUseSetu(user)) ? toTeamMember(user) : null;
   }
   const session = await auth();
   if (!session?.user?.id) return null;
@@ -45,8 +53,7 @@ export async function requireSetuUser(): Promise<TeamMember | null> {
     where: { OR: [{ id: session.user.id }, ...(session.user.email ? [{ email: session.user.email }] : [])] },
     select: guardSelect,
   });
-  if (!user || !user.isActive || !isManagerRole(user)) return null;
-  return toTeamMember(user);
+  return user && (await canUseSetu(user)) ? toTeamMember(user) : null;
 }
 
 export const UNAUTHORIZED = "Your session is no longer valid or you don't have access to Setu. Please sign in again.";
