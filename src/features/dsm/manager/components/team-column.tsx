@@ -8,6 +8,7 @@ import { DayBadgeChip } from "./day-badge-chip";
 import { MEMBER_DAY_BADGE_LABEL } from "../day-badge";
 import type { TeamGroup, MemberSubmissionCard, MemberLeaveInfo } from "../queries";
 import { isFullDayLeave, leavePartLabel } from "../leave-utils";
+import { isDsmSubmitted, notSubmittedLast } from "../../utils";
 import { getInitials } from "@/lib/avatar";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { UserName } from "@/components/shared/user-card";
@@ -311,13 +312,8 @@ export function TeamColumn({ group, colorIndex = 0, selectedDateStr }: Props) {
 
       {/* Member cards (internal scroll — keeps the column height fixed) */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1.5 dsm-columns-scrollbar">
-        {group.members.map((card) => {
-          const isSubmitted =
-            card.status === "SUBMITTED" ||
-            card.status === "PENDING_REVIEW" ||
-            card.status === "REVIEWED";
-
-          return isSubmitted ? (
+        {notSubmittedLast(group.members).map((card) => {
+          return isDsmSubmitted(card.status) ? (
             <SubmittedCard key={card.userId} card={card} selectedDateStr={selectedDateStr} />
           ) : (
             <PendingMemberCard key={card.userId} card={card} teamId={group.teamId} selectedDateStr={selectedDateStr} />

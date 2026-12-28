@@ -25,7 +25,25 @@ import {
   formatTaskListName,
   countTasksWithoutProject,
   isNotAlignedTaskLink,
+  notSubmittedLast,
 } from "@/features/dsm/utils";
+
+// ── All DSM column order ──────────────────────────────────────────────────────
+
+describe("notSubmittedLast", () => {
+  const m = (id: string, status: string | null) => ({ id, status });
+  const ids = (list: { id: string }[]) => list.map((x) => x.id);
+
+  it("moves everyone without a submitted DSM to the bottom, keeping the order in each part", () => {
+    const members = [m("a", null), m("b", "REVIEWED"), m("c", "DRAFT"), m("d", "SUBMITTED"), m("e", "MISSED"), m("f", "PENDING_REVIEW")];
+    expect(ids(notSubmittedLast(members))).toEqual(["b", "d", "f", "a", "c", "e"]);
+  });
+
+  it("changes nothing when all or none have submitted", () => {
+    expect(ids(notSubmittedLast([m("a", "SUBMITTED"), m("b", "REVIEWED")]))).toEqual(["a", "b"]);
+    expect(ids(notSubmittedLast([m("a", null), m("b", null)]))).toEqual(["a", "b"]);
+  });
+});
 
 // ── NAT (Not Aligned Task) ────────────────────────────────────────────────────
 
