@@ -22,9 +22,11 @@ function reportLines(s: PayrollSummary): Line[] {
     { label: "Paid leave", days: formatDays(s.paidLeave) },
     { label: "Unpaid leave (LOP)", days: formatDays(s.unpaidLeave) },
     { label: "Absent", days: formatDays(s.absent) },
+    { label: "Sandwich days (off days next to an absence)", days: formatDays(s.sandwichAbsence) },
+    ...(s.sandwichNormalised > 0 ? [{ label: "Sandwich days normalised by a manager", days: String(s.sandwichNormalised) }] : []),
     ...(s.sandwichLop > 0 ? [{ label: "Sandwiched off days on LOP leave", days: formatDays(s.sandwichLop) }] : []),
     { label: "LOP days", days: formatDays(s.lopDays) },
-    { label: `Payable days${soFar} (present + paid leave + holidays)`, days: formatDays(s.payDays.payableDays) },
+    { label: `Payable days${soFar} (present + paid leave + holidays − sandwich)`, days: formatDays(s.payDays.payableDays) },
     { label: "Working days for pay (total − rest days)", days: String(s.payDays.workingDays) },
     ...(s.pay
       ? [

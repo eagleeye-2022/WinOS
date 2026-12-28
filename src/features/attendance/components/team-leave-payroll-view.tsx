@@ -94,7 +94,7 @@ export function TeamLeavePayrollView() {
                 <th className="py-4 px-6 text-center">Loss of Pay</th>
                 <th
                   className="py-4 px-6 text-center"
-                  title="Rest days / holidays charged as leave under the sandwich policy (approved leave starting this month)"
+                  title="Rest days / holidays charged under the sandwich policy: on approved leave starting this month, and next to absences (normalised days left out)"
                 >
                   Sandwich Days
                 </th>

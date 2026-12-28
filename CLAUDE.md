@@ -237,6 +237,15 @@ Shown as a top-left Sonner toast in the apply form (`<SonnerToaster />` from `co
 root layout next to the older bottom-right `components/shared/toast` system), on the request details, and as "Sandwich Days" in Pulse → Team Leave
 for Payroll.
 
+**Absence sandwich** (`absenceSandwichKeys` in `sandwich.ts`; DB side `src/features/leave/absence-sandwich-server.ts`; tests
+`absence-sandwich.test.ts`): from `ABSENCE_SANDWICH_FROM` (1 Dec 2026), a **full** absence (no check-in, no check-out, no leave; a
+missing check-out alone doesn't count) next to off days follows the same run-of-3 rule, and those off days are LOP and **reduce Net
+Pay**. Off days already claimed by leave, worked, or before joining aren't charged; only days up to today. Not stored: regularizing
+or applying leave for the absence removes it. **Normalise** (waive / charge again, whole off-day stretch): managers only, never for
+themselves (`normaliseSandwichAction`, "attendance.edit" reach), from the attendance day drawer on a member's attendance or
+payroll page; stored in the `VerificationToken` table as `sandwich-ok:<userId>:<date>` rows (no schema change). Shown as "Sandwich"
+on the attendance views and as the Sandwich column in payroll.
+
 **Work From Home notices** (`src/features/wfh/`; pure rules `wfh.ts`, tests `wfh.test.ts`): **informational only** —
 a person tells their manager in advance; nothing reads it except its own tabs (not attendance, leave balances,
 payroll, sandwich, DSM or Report). Tabs: Pulse → My Leaves → Work From Home (`/pulse/my/leaves/wfh`, apply for today or
@@ -275,9 +284,9 @@ it follows the logged total, so adding time later clears it.
 always matches attendance: Sundays, the person's own off Saturdays (`User.saturdaysOff`), mandatory holidays and paid leave
 are paid; approved LOP leave, absences (no check-in and no leave, manager's absent mark, unregularized missing check-out) and
 sandwiched off days on LOP leave are LOP; days before joining are unpaid. Late check-ins never deduct. Net pay (`computeNetPay`,
-`summary.payDays`) = net rate (monthly salary) × (present + paid leave + FL) ÷ (total days − rest days), counting only days up to
+`summary.payDays`) = net rate (monthly salary) × (present + paid leave + FL − absence sandwich days) ÷ (total days − rest days), counting only days up to
 today; FL = mandatory holidays, which are therefore inside this "working days" (the Working Days column excludes them). Today
-before check-out and leave pending approval aren't paid until settled; sandwich days don't change the pay. Clicking Net Pay in Team
+before check-out and leave pending approval aren't paid until settled; sandwich days charged on LOP *leave* don't change the pay. Clicking Net Pay in Team
 Payroll opens the formula with the person's numbers (`net-pay-dialog.tsx`). Salary is
 the `EmployeeSalary` table (history, `effectiveFrom` = 1st of a month; the loader degrades to day counts if the table is
 missing). Permissions: Pulse matrix → Payroll (`payroll.view` Self/Team/All, `payroll.salary`), admins only by default.

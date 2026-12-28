@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { loadAttendanceRange, MANDATORY_HOLIDAY, type UserDay } from "../attendance-data";
 import { sandwichedDaysOf } from "@/features/leave/sandwich";
+import { ABSENCE_SANDWICH_PAD, loadAbsenceSandwich } from "@/features/leave/absence-sandwich-server";
 import { getUserEffortByDay, getUsersDayEffortMinutes } from "@/features/dsm/queries";
 import { canManageUser, managedUserIds, scopeWhere } from "../team-scope";
 import type { PulsePermissionKey } from "@/features/pulse-permissions/catalog";
@@ -25,6 +26,7 @@ import {
   MONTH_NAMES,
   monthKeys,
   netHours,
+  offDayLabel,
   rollupMonth,
   shiftDiff,
   SHIFT_END,
@@ -223,7 +225,12 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
     return null;
   };
   const [range, effortByDay, effortToday] = await Promise.all([
-    loadAttendanceRange([userId], keys[0], keys[keys.length - 1]),
+    // Padded: an absence just outside the shown weeks can sandwich an off day inside them.
+    loadAttendanceRange(
+      [userId],
+      addDaysToKey(keys[0], -ABSENCE_SANDWICH_PAD),
+      addDaysToKey(keys[keys.length - 1], ABSENCE_SANDWICH_PAD)
+    ),
     // Effort hours column (billable / non-billable).
     getUserEffortByDay(userId, keys[0], keys[keys.length - 1]).catch(effortFailed),
     // Today's total includes a timer still running, as on Team Attendance.
@@ -239,8 +246,24 @@ export async function getMyAttendanceData(monthIndex?: number, year?: number, fo
   const monthSet = new Set(inMonth);
   const monthDays = days.filter((d) => monthSet.has(d.key));
 
+  // Off days charged for an absence. Best effort here: the log still loads without the marks.
+  const absenceSandwich = await loadAbsenceSandwich(range, [userId], keys[0], keys[keys.length - 1])
+    .then((m) => m.get(userId) ?? null)
+    .catch((err) => {
+      console.error("[getMyAttendanceData] sandwich lookup failed:", err);
+      return null;
+    });
+
   const records = days.map((d) => {
-    const record: AttendanceRecord = { ...toAttendanceRecord(d), effortHalfDay: halfDayMark(d, effortMinutesOn(d.key)) };
+    const sandwich = absenceSandwich?.days.find((s) => s.key === d.key);
+    const record: AttendanceRecord = {
+      ...toAttendanceRecord(d),
+      effortHalfDay: halfDayMark(d, effortMinutesOn(d.key)),
+      sandwich: sandwich
+        ? { normalised: sandwich.normalised && { by: sandwich.normalised.by, note: sandwich.normalised.note } }
+        : undefined,
+      inSandwich: absenceSandwich?.runKeys.has(d.key) || undefined,
+    };
     const effort = effortByDay?.get(d.key);
     return effort ? { ...record, effort } : record;
   });
@@ -577,7 +600,7 @@ function toShiftItem(day: UserDay, base: Partial<ShiftSummaryItem> & { id: strin
   const { resolved, attendance: att } = day;
 
   if (!resolved.isWorkingDay) {
-    return { ...base, status: "Weekend", workMode: "Weekend" };
+    return { ...base, status: "Weekend", workMode: "Weekend", offLabel: offDayLabel(day.key) };
   }
   if (att?.checkInTime) {
     const minutes = workedMinutesOf(day);
@@ -786,8 +809,16 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
     select: teamUserSelect,
     orderBy: { name: "asc" },
   });
-  const range = await loadAttendanceRange(users.map((u) => u.id), all[0], all[all.length - 1]);
-  const sandwichByUser = await sandwichDaysByUser(users.map((u) => u.id), all[0], all[all.length - 1]);
+  const userIds = users.map((u) => u.id);
+  const range = await loadAttendanceRange(
+    userIds,
+    addDaysToKey(all[0], -ABSENCE_SANDWICH_PAD),
+    addDaysToKey(all[all.length - 1], ABSENCE_SANDWICH_PAD)
+  );
+  const [sandwichByUser, absenceSandwich] = await Promise.all([
+    sandwichDaysByUser(userIds, all[0], all[all.length - 1]),
+    loadAbsenceSandwich(range, userIds, all[0], all[all.length - 1]),
+  ]);
 
   return users.map((u): LeavePayrollRecord => {
     const monthDays = range.daysFor(u.id, all);
@@ -820,7 +851,11 @@ export async function getTeamLeavePayrollData(monthIndex?: number, year?: number
       payableDays,
       lossOfPay,
       paidDays: Math.max(0, Math.round((payableDays - lossOfPay) * 100) / 100),
-      sandwichDays: sandwichByUser.get(u.id) ?? 0,
+      // Charged on leave + charged for absences (without the ones a manager normalised).
+      sandwichDays:
+        Math.round(
+          ((sandwichByUser.get(u.id) ?? 0) + (absenceSandwich.get(u.id)?.days ?? []).filter((d) => !d.normalised).length) * 100
+        ) / 100,
       lossOfPayBreakdown: {
         unpaidLeave: Math.round((unpaidLeave + unexplainedAbsence) * 100) / 100,
         halfDayUnpaid: Math.round(halfDayUnpaid * 100) / 100,

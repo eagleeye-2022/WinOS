@@ -32,13 +32,13 @@ export function NetPayDialog({
           <div className="grid gap-4 text-sm">
             <section className="grid gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">Formula</h3>
-              <Fraction top="Net Rate × (Present Days + Paid Leave + FL)" bottom="Working Days (Total Days − Rest Days)" />
+              <Fraction top="Net Rate × (Present Days + Paid Leave + FL − Sandwich)" bottom="Working Days (Total Days − Rest Days)" />
             </section>
 
             <section className="grid gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">With values</h3>
               <Fraction
-                top={`${formatInr(pay.gross)} × (${formatDays(d.present)} + ${formatDays(d.paidLeave)} + ${formatDays(d.festivalLeave)})`}
+                top={`${formatInr(pay.gross)} × (${formatDays(d.present)} + ${formatDays(d.paidLeave)} + ${formatDays(d.festivalLeave)} − ${d.sandwich})`}
                 bottom={`${d.workingDays} (${d.totalDays} − ${d.restDays})`}
               />
             </section>
@@ -48,6 +48,7 @@ export function NetPayDialog({
               <Row label="Present Days" value={formatDays(d.present)} />
               <Row label="Paid Leave" value={formatDays(d.paidLeave)} />
               <Row label="FL (festival holidays)" value={formatDays(d.festivalLeave)} />
+              <Row label="Sandwich (off days next to an absence)" value={String(d.sandwich)} />
               <Row label="Working Days (holidays included)" value={String(d.workingDays)} />
             </dl>
 

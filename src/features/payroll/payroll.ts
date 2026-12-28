@@ -17,7 +17,9 @@
 //      total days in the month − rest days (Sundays + the person's Saturdays off), so holidays are
 //      in both halves and a full month pays the full salary. Only days up to today count; a day not settled
 //      yet (today before check-out, leave awaiting approval) is added once it is.
-//      The formula has no term for sandwiched off days: they show in the LOP days but don't change the pay.
+//      Off days sandwiched by an absence (leave/sandwich.ts → absenceSandwichKeys) are taken off the payable
+//      days unless a manager normalised them. The ones charged on loss-of-pay leave have no term here:
+//      they show in the LOP days but don't change the pay.
 
 import { dateFromKey, MONTH_NAMES, type ResolvedDay } from "@/features/attendance/utils";
 
@@ -56,6 +58,10 @@ export interface PayrollDayInput {
   checkIn?: string | null;
   checkOut?: string | null;
   leaveName?: string | null;
+  /** An off day next to an absence (sandwich rule): charged, or waived by a manager. */
+  sandwich?: "CHARGED" | "NORMALISED";
+  /** Any day of a charged stretch, its absences included (display only). */
+  inSandwich?: boolean;
 }
 
 export interface PayrollDay {
@@ -79,6 +85,10 @@ export interface PayrollDay {
   checkOut?: string;
   leaveName?: string;
   holidayName?: string;
+  /** Off day next to an absence: CHARGED counts as LOP, NORMALISED (by a manager) stays paid. */
+  sandwich?: "CHARGED" | "NORMALISED";
+  /** Any day of a charged stretch, its absences included (display only — counts use `sandwich`). */
+  inSandwich?: boolean;
 }
 
 /** The day counts of the net pay formula. */
@@ -94,7 +104,9 @@ export interface PayDays {
   paidLeave: number;
   /** Festival leave (FL): the holidays so far. */
   festivalLeave: number;
-  /** present + paidLeave + festivalLeave */
+  /** Off days charged for an absence (not the normalised ones). */
+  sandwich: number;
+  /** present + paidLeave + festivalLeave − sandwich, never below 0 */
   payableDays: number;
 }
 
@@ -103,7 +115,7 @@ export interface PayCalc {
   gross: number;
   /** Gross ÷ working days (PayDays.workingDays). */
   perDay: number;
-  /** Per-day rate × (absent + unpaid leave) days; already left out of `net`. */
+  /** Per-day rate × (absent + unpaid leave + absence sandwich) days; already left out of `net`. */
   lopDeduction: number;
   net: number;
 }
@@ -137,13 +149,17 @@ export interface PayrollSummary {
   absent: number;
   /** Off days charged on loss-of-pay leave by the sandwich rule. */
   sandwichLop: number;
+  /** Off days charged because of an absence; these also reduce the net pay. */
+  sandwichAbsence: number;
+  /** Absence sandwich days a manager normalised (not charged). */
+  sandwichNormalised: number;
   /** Working days not settled yet (today / future / leave pending). */
   open: number;
   /** Days with leave awaiting approval. */
   pendingLeave: number;
   /** Days counted absent until regularized (missing check-out, regularization pending). */
   needsRegularization: number;
-  /** unpaidLeave + absent + sandwichLop */
+  /** unpaidLeave + absent + sandwichLop + sandwichAbsence */
   lopDays: number;
   /** calendarDays − beforeJoining − lopDays */
   paidDays: number;
@@ -197,6 +213,7 @@ export function classifyPayrollDay(d: PayrollDayInput, todayKey: string): Payrol
     checkOut: d.checkOut ?? undefined,
     leaveName: d.leaveName ?? undefined,
     holidayName: d.holidayName ?? undefined,
+    inSandwich: d.inSandwich || undefined,
   };
   const zero = { present: 0, paidLeave: 0, unpaidLeave: 0, absent: 0, open: 0, needsRegularization: false };
 
@@ -207,6 +224,19 @@ export function classifyPayrollDay(d: PayrollDayInput, todayKey: string): Payrol
   if (!r.isWorkingDay) {
     const dow = dateFromKey(d.key)?.getUTCDay();
     const kind: PayrollDayKind = d.isHoliday ? "HOLIDAY" : dow === 0 ? "SUNDAY" : "SATURDAY_OFF";
+    if (d.sandwich) {
+      const charged = d.sandwich === "CHARGED";
+      return {
+        key: d.key,
+        kind,
+        ...zero,
+        paid: charged ? 0 : 1,
+        lop: charged ? 1 : 0,
+        sandwich: d.sandwich,
+        note: charged ? "Sandwich day (next to an absence)" : "Sandwich day normalised by a manager",
+        ...extras,
+      };
+    }
     return { key: d.key, kind, ...zero, paid: 1, lop: 0, ...extras };
   }
 
@@ -241,7 +271,7 @@ export function classifyPayrollDay(d: PayrollDayInput, todayKey: string): Payrol
   };
 }
 
-/** Net pay = gross × payable days ÷ working days, in whole rupees. `lopDays` = absent + unpaid leave days. */
+/** Net pay = gross × payable days ÷ working days, in whole rupees. `lopDays` = absent + unpaid leave + absence sandwich days. */
 export function computeNetPay(gross: number, d: Pick<PayDays, "payableDays" | "workingDays">, lopDays: number): PayCalc {
   const share = (days: number) => (d.workingDays > 0 ? (gross * days) / d.workingDays : 0);
   return {
@@ -285,8 +315,9 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
   const absent = sum((d) => d.absent);
   // Sandwiched off days are paid days off unless charged on LOP leave; never more than the days off.
   const offDays = count("SUNDAY") + count("SATURDAY_OFF") + count("HOLIDAY");
-  const sandwichLop = round2(Math.min(offDays, Math.max(0, input.sandwichLop ?? 0)));
-  const lopDays = round2(unpaidLeave + absent + sandwichLop);
+  const sandwichAbsence = days.filter((d) => d.sandwich === "CHARGED").length;
+  const sandwichLop = round2(Math.min(offDays - sandwichAbsence, Math.max(0, input.sandwichLop ?? 0)));
+  const lopDays = round2(unpaidLeave + absent + sandwichLop + sandwichAbsence);
   const paidDays = round2(Math.max(0, calendarDays - beforeJoining - lopDays));
 
   // The net pay formula's days. Rest days cover the whole month, also before joining, so someone who
@@ -308,7 +339,8 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
     present: presentSoFar,
     paidLeave: paidLeaveSoFar,
     festivalLeave,
-    payableDays: round2(presentSoFar + paidLeaveSoFar + festivalLeave),
+    sandwich: sandwichAbsence,
+    payableDays: round2(Math.max(0, presentSoFar + paidLeaveSoFar + festivalLeave - sandwichAbsence)),
   };
 
   const status: PayrollSummary["status"] =
@@ -337,13 +369,15 @@ export function buildPayroll(input: BuildPayrollInput): { summary: PayrollSummar
       unpaidLeave,
       absent,
       sandwichLop,
+      sandwichAbsence,
+      sandwichNormalised: days.filter((d) => d.sandwich === "NORMALISED").length,
       open: sum((d) => d.open),
       pendingLeave: days.filter((d) => d.kind === "PENDING" && d.note === "Leave pending approval").length,
       needsRegularization: days.filter((d) => d.needsRegularization).length,
       lopDays,
       paidDays,
       payDays,
-      pay: typeof gross === "number" && gross > 0 ? computeNetPay(gross, payDays, round2(unpaidLeave + absent)) : null,
+      pay: typeof gross === "number" && gross > 0 ? computeNetPay(gross, payDays, round2(unpaidLeave + absent + sandwichAbsence)) : null,
     },
   };
 }

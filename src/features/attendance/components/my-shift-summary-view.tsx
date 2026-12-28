@@ -81,7 +81,7 @@ export function MyShiftSummaryView() {
             <option value="All">All Modes</option>
             <option value="Office">Office</option>
             <option value="Remote">Remote</option>
-            <option value="Weekend">Rest Day</option>
+            <option value="Weekend">Weekend / Rest Day</option>
           </select>
         </div>
       </div>
@@ -133,7 +133,7 @@ export function MyShiftSummaryView() {
                       {item.status === "Weekend" && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-zinc-100 text-zinc-600 border border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-400">
                           <Minus className="w-3 h-3" />
-                          Rest Day
+                          {item.offLabel ?? "Rest Day"}
                         </span>
                       )}
                       {item.status === "Absent" && (
@@ -154,7 +154,7 @@ export function MyShiftSummaryView() {
                         ) : (
                           <Minus className="w-3 h-3 text-muted-foreground" />
                         )}
-                        <span>{item.workMode === "Weekend" ? "Rest Day" : item.workMode}</span>
+                        <span>{item.workMode === "Weekend" ? item.offLabel ?? "Rest Day" : item.workMode}</span>
                       </span>
                     </td>
                   </tr>

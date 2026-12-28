@@ -162,7 +162,13 @@ export function PayrollDashboard({
                     onClick={onOpenDay ? () => onOpenDay(d.key) : undefined}
                     className={cn(onOpenDay && "cursor-pointer")}
                   >
-                    <TableCell className="py-2.5 font-medium whitespace-nowrap">{formatDayKey(d.key)}</TableCell>
+                    <TableCell className="relative py-2.5 font-medium whitespace-nowrap">
+                      {/* Every day of a sandwich, absences included: the same vertical line as on the attendance views */}
+                      {d.inSandwich && (
+                        <span aria-hidden className="absolute inset-y-1.5 left-1.5 w-1 rounded-full bg-rose-500 dark:bg-rose-400" />
+                      )}
+                      {formatDayKey(d.key)}
+                    </TableCell>
                     <TableCell className="py-2.5">
                       <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-medium", DAY_KIND_STYLE[d.kind])}>
                         {PAYROLL_DAY_LABEL[d.kind]}
@@ -171,7 +177,11 @@ export function PayrollDashboard({
                     {/* <TableCell className="py-2.5 text-muted-foreground whitespace-nowrap">
                       {d.checkIn ? `${d.checkIn} → ${d.checkOut ?? "—"}` : "—"}
                     </TableCell> */}
-                    <TableCell className="py-2.5 text-muted-foreground">{d.holidayName ?? d.leaveName ?? "—"}</TableCell>
+                    <TableCell className="py-2.5 text-muted-foreground">
+                      {[d.holidayName ?? d.leaveName, d.inSandwich ? "Sandwich" : d.sandwich === "NORMALISED" && "Sandwich (normalised)"]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </TableCell>
                     <TableCell className="py-2.5 text-right whitespace-nowrap">
                       {effort.byDay[d.key]?.total ? (
                         <span className="font-medium text-foreground tabular-nums">{hrs(effort.byDay[d.key].total)}</span>
@@ -223,7 +233,9 @@ function CalculationTable({ summary: s, effort }: { summary: PayrollSummary; eff
     { label: "Late Check-in", value: String(s.lateCheckIns) },
     { label: "Paid Leave", value: formatDays(s.paidLeave) },
     { label: "Unpaid Leave", value: formatDays(s.unpaidLeave), tone: bad(s.unpaidLeave) },
-    ...(s.sandwichLop > 0 ? [{ label: "Sandwich (LOP)", value: formatDays(s.sandwichLop), tone: "bad" as const }] : []),
+    // Off days next to an absence (deducted from the pay), and any charged on loss-of-pay leave.
+    { label: "Sandwich", value: formatDays(s.sandwichAbsence + s.sandwichLop), tone: bad(s.sandwichAbsence + s.sandwichLop) },
+    ...(s.sandwichNormalised > 0 ? [{ label: "Sandwich Normalised", value: String(s.sandwichNormalised), tone: "muted" as const }] : []),
     // Unpaid leave + absent + sandwich — absent days are counted here, not in a column of their own.
     { label: "ABS / UPL", value: formatDays(s.lopDays), tone: bad(s.lopDays) },
   ];

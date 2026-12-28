@@ -72,6 +72,10 @@ export interface AttendanceRecord {
   actionRequiredReason?: string;
   /** A manager marked this working day absent (markAttendanceAbsentAction). */
   markedAbsent?: boolean;
+  /** Off day charged because of an absence next to it (sandwich rule); `normalised` = waived by a manager. */
+  sandwich?: { normalised?: { by: string; note?: string } };
+  /** Any day of a charged sandwich — its absences, weekends and holidays (display only). */
+  inSandwich?: boolean;
   /** Late check-in (after 10:05 AM) — informational only, nothing is deducted (flexible hours). */
   late?: { count: number; reason: string };
   /** Checked out with under 4h of effort logged: shown as a half day (label only, no deduction). */
@@ -129,7 +133,7 @@ export interface TeamMemberAttendance {
   /**
    * "Not Checked In": today, no check-in yet — the day isn't over, so not absent (yet).
    * "Half Day": checked out with under 4h of effort logged (effortHalfDay).
-   * "Rest Day": Sunday, their off Saturday or a holiday, with no check-in.
+   * "Rest Day": Sunday, their off Saturday or a holiday, with no check-in (shown as "Weekend" on Sundays).
    */
   status: "Working Now" | "Present" | "Half Day" | "On Leave" | "Absent" | "Not Checked In" | "Rest Day";
   leaveType?: string; // "Casual Leave", "Sick Leave"
@@ -213,6 +217,8 @@ export interface ShiftSummaryItem {
     label: string; // "+00:21" or "-00:12"
   };
   workMode: "Remote" | "Office" | "Weekend";
+  /** What to call an off day (status "Weekend"): "Weekend" on Sundays, else "Rest Day". */
+  offLabel?: string;
 }
 
 export interface TeamPayrollItem {
