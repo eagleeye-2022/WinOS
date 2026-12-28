@@ -126,6 +126,7 @@ import {
   endActiveTimerAction,
   getActiveTimerAction,
 } from "../../actions/active-timer-actions";
+import { timerRefusalTitle } from "../../timer-rules";
 import { TaskMultiOwnerSelect } from "../task-multi-owner-select";
 import { TaskPlannedWorkField } from "../task-planned-work-field";
 import { taskDayCount, type PlannedWork } from "../../planned-work";
@@ -1442,11 +1443,7 @@ export function SingleTaskWorkspaceView({
         setActiveTimerStatus(previousStatus);
         setActiveTimerStartTime(previousStartTime);
         showTimerNotice(
-          "code" in res && res.code === "NOT_PROJECT_USER"
-            ? "You're not a user of this project"
-            : "code" in res && res.code === "SUBTASKS_OPEN"
-              ? "Subtasks not done"
-              : "Couldn't start the timer",
+          timerRefusalTitle("code" in res ? res.code : undefined),
           res.error || "Something went wrong starting the timer. Please try again."
         );
       }

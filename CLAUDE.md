@@ -132,6 +132,12 @@ custom templates and saved edits of built-in ones (same id as the built-in, whic
 `src/features/projects/template-utils.ts`) with phase codes `P1`, `P2`… so the task board shows only
 their own columns.
 
+**Srijan timer: subtasks only** (`src/features/projects/timer-rules.ts` → `isMainTaskTimerBlocked`, tests
+`srijan-timer-rules.test.ts`): `createActiveTimerAction` refuses a main task (no `parentTaskId`) with `code: "MAIN_TASK_TIMER"`,
+shown as a pop-up asking for a subtask. Still timed directly: EED Core's daily tasks (Internal Meetings, …), NAT tasks (DSM rows
+started with no task picked) and WhyFi School cards. `TimerWidget` asks `getTimerTaskRefusalAction` before stopping another
+running timer. A timer already running on a main task can still be stopped, and time can still be added by hand. Ledger's copy has no such rule.
+
 **Setu (BNI networking)**: `src/features/setu/` ↔ `/setu/*` (`/setu` and `/sales` → `/setu/my-day`). Concept from the
 original Setu artefact, visuals from the Setu Figma. Five feature tabs under one header (`components/bni/setu-shell.tsx`:
 title, chapter chip, live stats) and in the sidebar (`nav.ts`), plus a read-only **Insights** tab (`/setu/insights`, `components/bni/insights-view.tsx`, pure maths in

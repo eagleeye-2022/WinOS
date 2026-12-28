@@ -8,7 +8,9 @@ import {
   createActiveTimerAction,
   endActiveTimerAction,
   getActiveTimerAction,
+  getTimerTaskRefusalAction,
 } from "../actions/active-timer-actions";
+import { timerRefusalTitle } from "../timer-rules";
 import { createTimeLogAction } from "../actions/project-actions";
 import { formatTimePeriodRange, isSameLocalDay, toLocalDateString } from "../utils/time-helpers";
 import { useActiveTimerContext, type ActiveTimerData } from "../context/active-timer-context";
@@ -214,7 +216,8 @@ export function TimerWidget({
 
   /**
    * Only one timer can run per user. If one is running on another task, ask before replacing it,
-   * and save its effort log so the time isn't silently lost. Returns false if the user cancels.
+   * and save its effort log so the time isn't silently lost. Returns false if the user cancels, or
+   * if the new task can't be timed (after saying why).
    */
   const stopOtherRunningTimer = async (target: { taskId?: string; taskCode?: string }): Promise<boolean> => {
     const current = await getActiveTimerAction();
@@ -224,6 +227,13 @@ export function TimerWidget({
       (!!target.taskId && running.taskId === target.taskId) ||
       (!!target.taskCode && (running.taskId === target.taskCode || running.task?.code === target.taskCode));
     if (isThisTask) return true;
+
+    // Don't stop the running timer for a task that can't be timed (a main task, or open subtasks).
+    const refusal = await getTimerTaskRefusalAction(target.taskCode || target.taskId || "");
+    if (refusal) {
+      showCannotStart(timerRefusalTitle(refusal.code), refusal.error);
+      return false;
+    }
 
     const runningTitle = running.task?.title || running.task?.code || "another task";
     const ok = await confirm({
@@ -407,11 +417,7 @@ export function TimerWidget({
       // ever being saved.
       setIsExpanded(defaultExpanded);
       showCannotStart(
-        "code" in res && res.code === "NOT_PROJECT_USER"
-          ? "You're not a user of this project"
-          : "code" in res && res.code === "SUBTASKS_OPEN"
-            ? "Subtasks not done"
-            : "Couldn't start the timer",
+        timerRefusalTitle("code" in res ? res.code : undefined),
         res.error || "Something went wrong starting the timer. Please try again."
       );
       return;
