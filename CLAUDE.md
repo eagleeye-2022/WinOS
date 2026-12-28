@@ -108,7 +108,8 @@ permission logic should account for both:
 (`canAccessPulseAdmin`), and stored without a schema change by `roleDbFields` (`src/features/users/profile-fields.ts`):
 Admin = `MANAGER` + profileRole `ADMIN`, RM1 = `MANAGER`, RM2 = `MANAGER` + profileRole `SUPPORT`. `pulseTierOf`
 (`src/features/pulse-permissions/catalog.ts`) reads it back and picks the column of the Pulse matrix
-(`/pulse/profile-access`); reporting lines never change the tier, they only decide whose records "Team" reaches. A
+(`/pulse/profile-access`). The Srijan matrix (`src/features/projects/permissions/catalog.ts`, `srijanTierOf`) has the same
+columns: its `MANAGER` key is RM1, and an RM2 cell never saved follows RM1's. Reporting lines never change the tier, they only decide whose records "Team" reaches. A
 member's primary or secondary reporting manager can approve, in any order. Every server action in `src/features/users/actions/`
 checks the caller itself. Tests: `pulse-permission-tiers.test.ts`. Setu and Ledger also have a per-manager switch on
 Profile Access → User Access (`src/features/users/manager-modules.ts`): on by default, enforced by `isManagerModuleOn` in

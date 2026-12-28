@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   SRIJAN_PERMISSIONS,
+  cellsFromRules,
   decide,
   defaultMatrix,
   levelToStored,
   levelsFor,
   reach,
   sanitizeLevel,
+  srijanTierOf,
   storedToLevel,
+  type Column,
   type Level,
   type PermissionRow,
   type SrijanMatrix,
@@ -15,7 +18,7 @@ import {
 
 const ROWS = SRIJAN_PERMISSIONS as readonly PermissionRow[];
 
-function withCell(key: string, column: "MANAGER" | "OWNER" | "MEMBER", level: Level): SrijanMatrix {
+function withCell(key: string, column: Column, level: Level): SrijanMatrix {
   const m = defaultMatrix();
   m[key] = { ...m[key], [column]: level };
   return m;
@@ -104,6 +107,41 @@ describe("decide — changed cells", () => {
   it("the Manager column can restrict managers", () => {
     const m = withCell("logs.approve", "MANAGER", "NONE");
     expect(decide(m, "logs.approve", "MANAGER")).toBe(false);
+  });
+});
+
+describe("Reporting Manager 1 / 2", () => {
+  const row = ROWS.find((r) => r.key === "projects.delete")!;
+
+  it("reads the tier from the role set on the profile", () => {
+    expect(srijanTierOf({ role: "MANAGER", profileRole: "ADMIN" })).toBe("ADMIN");
+    expect(srijanTierOf({ role: "MANAGER", profileRole: "MANAGER" })).toBe("MANAGER");
+    expect(srijanTierOf({ role: "MANAGER", profileRole: null })).toBe("MANAGER");
+    expect(srijanTierOf({ role: "MANAGER", profileRole: "SUPPORT" })).toBe("RM2");
+    expect(srijanTierOf({ role: "TEAM_MEMBER", profileRole: "SUPPORT" })).toBe("MEMBER");
+    expect(srijanTierOf({ role: "TEAM_MEMBER", profileRole: "EMPLOYEE" })).toBe("MEMBER");
+  });
+
+  it("gives RM2 the same defaults as RM1", () => {
+    const m = defaultMatrix();
+    for (const r of ROWS) expect(m[r.key].RM2).toBe(m[r.key].MANAGER);
+  });
+
+  it("an RM2 cell never saved follows the saved RM1 cell; a saved one is its own", () => {
+    const rm1Off = { role: "MANAGER", ...levelToStored("NONE") };
+    expect(cellsFromRules(row, [rm1Off])).toMatchObject({ MANAGER: "NONE", RM2: "NONE", MEMBER: "NONE" });
+    expect(cellsFromRules(row, [rm1Off, { role: "SUPPORT", ...levelToStored("PROJECT") }])).toMatchObject({
+      MANAGER: "NONE",
+      RM2: "PROJECT",
+    });
+    expect(cellsFromRules(row, [])).toEqual({ ...row.defaults, RM2: "ALL" });
+  });
+
+  it("decides and reaches with the RM2 cell only", () => {
+    const m = withCell("projects.delete", "RM2", "NONE");
+    expect(decide(m, "projects.delete", "RM2")).toBe(false);
+    expect(decide(m, "projects.delete", "MANAGER")).toBe(true);
+    expect(reach(m, "projects.delete", "RM2")).toEqual({ level: "NONE", ownedProjects: false });
   });
 });
 
