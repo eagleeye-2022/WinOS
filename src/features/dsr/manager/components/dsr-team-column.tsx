@@ -7,6 +7,7 @@ import { ROUTES } from "@/constants/routes";
 import { SendReminderButton } from "@/features/dsm/manager/components/send-reminder-button";
 import { DayBadgeChip } from "@/features/dsm/manager/components/day-badge-chip";
 import { MEMBER_DAY_BADGE_LABEL } from "@/features/dsm/manager/day-badge";
+import { isDsmSubmitted, notSubmittedLast } from "@/features/dsm/utils";
 import type { DsrTeamGroup, DsrMemberCard } from "../queries";
 import { formatMinutes } from "../../reporting";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -234,13 +235,8 @@ export function DsrTeamColumn({ group, colorIndex = 0, selectedDateStr }: { grou
 
       {/* Member cards (internal scroll — keeps the column height fixed) */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1.5 dsm-columns-scrollbar">
-        {group.members.map((card) => {
-          const isSubmitted =
-            card.status === "SUBMITTED" ||
-            card.status === "PENDING_REVIEW" ||
-            card.status === "REVIEWED";
-
-          return isSubmitted ? (
+        {notSubmittedLast(group.members).map((card) => {
+          return isDsmSubmitted(card.status) ? (
             <DsrSubmittedCard key={card.userId} card={card} selectedDateStr={selectedDateStr} />
           ) : (
             <DsrPendingMemberCard key={card.userId} card={card} teamId={group.teamId} selectedDateStr={selectedDateStr} />
