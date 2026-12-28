@@ -58,5 +58,8 @@ calendar-api-settings.json
 !/scripts/export-location-data.mjs
 /exports
 
+# Files uploaded through the app (check-in selfies, profile photos, attachments)
+/public/uploads/
+
 # Old test videos from the removed in-app report recorder (safe to delete)
 /storage/

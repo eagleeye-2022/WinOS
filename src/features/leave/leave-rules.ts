@@ -1,7 +1,7 @@
 // Pure leave-policy rules used by applyLeaveAction / approveLeaveRequestAction.
 // DB-free (dates are "YYYY-MM-DD" keys) so they can be unit-tested.
 
-import { addDaysToKey, dateFromKey, isWeekendKey } from "@/features/attendance/utils";
+import { addDaysToKey, dateFromKey, isWeekendKey, offDayLabel } from "@/features/attendance/utils";
 import { OFFICE_LOCATION, PERMANENT_WFH, PERMANENT_WFO, WFH_LOCATION } from "@/features/users/constants";
 
 export type LeaveDurationType = "FULL_DAY" | "HALF_DAY" | "EARLY_LEAVE" | "QUARTER_DAY" | "HOURLY";
@@ -100,7 +100,7 @@ export function countLeaveDays(args: {
 
   if (isPartialDay(durationType)) {
     if (fromKey !== toKey) return { error: `${DURATION_LABEL[durationType]} leave must be on a single date.` };
-    if (isOff(fromKey)) return { error: "That date is a rest day or holiday — no leave is needed." };
+    if (isOff(fromKey)) return { error: `That date is a ${offDayLabel(fromKey).toLowerCase()} or holiday — no leave is needed.` };
     const days =
       durationType === "HALF_DAY"
         ? 0.5

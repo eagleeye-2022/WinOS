@@ -27,6 +27,7 @@ import {
   LATE_CHECKIN_CUTOFF,
   leaveFractionOnDay,
   normalizeTime,
+  offDayLabel,
   parseTime12h,
   workedMinutesBetween,
 } from "../utils";
@@ -517,7 +518,7 @@ export async function submitRegularizationAction(payload: {
   const saturdaysOff = onBehalf
     ? (await db.user.findUnique({ where: { id: userId }, select: { saturdaysOff: true } }))?.saturdaysOff
     : actor.saturdaysOff;
-  if (isWeekendKey(key, saturdaysOff)) return fail("That date is a rest day — request a comp-off instead.");
+  if (isWeekendKey(key, saturdaysOff)) return fail(`That date is a ${offDayLabel(key).toLowerCase()} — request a comp-off instead.`);
 
   const checkIn = normalizeTime(payload.checkInTime);
   const checkOut = normalizeTime(payload.checkOutTime);

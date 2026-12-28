@@ -65,8 +65,9 @@ describe("previousMonthRange", () => {
 });
 
 describe("scheduleDayLabel", () => {
-  it("marks rest days", () => {
-    expect(scheduleDayLabel(input("2026-10-25"))).toEqual({ label: "Rest Day", tone: "warning" });
+  it("marks Sundays as Weekend and off Saturdays as Rest Day", () => {
+    expect(scheduleDayLabel(input("2026-10-25"))).toEqual({ label: "Weekend", tone: "warning" });
+    expect(scheduleDayLabel(input("2026-10-24"))).toEqual({ label: "Rest Day", tone: "warning" });
   });
   it("marks a past working day with no attendance as absent", () => {
     expect(scheduleDayLabel(input("2026-10-27"))).toEqual({ label: "Absent", tone: "danger" });
