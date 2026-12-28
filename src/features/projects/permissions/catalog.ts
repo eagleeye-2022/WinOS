@@ -10,10 +10,15 @@
  *   ALL      everywhere
  * A row lists the levels that make sense for it; a row with only NONE/ALL is a plain on/off switch.
  *
- * Columns: Manager (User.role MANAGER and the other manager-tier roles), Project Owner (the
- * project's owner, only inside that project, and only on rows with an `OWNER` default), Member
- * (everyone else, except CLIENT users, who keep their own read-only rules). A profileRole ADMIN
+ * Columns, from the Role an Admin sets on the person's profile (srijanTierOf): Reporting Manager 1
+ * (key MANAGER, what every manager was before RM2 existed), Reporting Manager 2, Member (everyone
+ * else, except CLIENT users, who keep their own read-only rules), and Project Owner (the project's
+ * owner, only inside that project, and only on rows with an `OWNER` default). A profileRole ADMIN
  * user always has every permission, so the matrix can never lock everyone out.
+ *
+ * RM2 has the same defaults as RM1, and an RM2 cell that was never saved follows the saved RM1 one
+ * (it was the shared Manager column); changing RM1 first pins RM2 to what it had, so the columns
+ * are independent.
  *
  * Storage: the existing PermissionModule / PermissionAction / PermissionRule tables, no schema
  * change (see server.ts). Nothing is written until an admin changes a cell; until then the
@@ -21,12 +26,14 @@
  */
 
 export type Level = "NONE" | "OWN" | "PROJECT" | "ALL";
-export type Column = "MANAGER" | "OWNER" | "MEMBER";
+/** MANAGER is Reporting Manager 1. */
+export type Column = "MANAGER" | "RM2" | "OWNER" | "MEMBER";
 
 export const COLUMNS: { key: Column; label: string; hint: string }[] = [
-  { key: "MANAGER", label: "Manager", hint: "Managers and admins-in-role" },
+  { key: "MEMBER", label: "Team Member", hint: "Regular team members (clients excluded)" },
   { key: "OWNER", label: "Project Owner", hint: "Owner of the project — applies inside that project only" },
-  { key: "MEMBER", label: "Member", hint: "Everyone else (clients excluded)" },
+  { key: "MANAGER", label: "Reporting Manager 1", hint: "People whose Role is Reporting Manager 1" },
+  { key: "RM2", label: "Reporting Manager 2", hint: "People whose Role is Reporting Manager 2" },
 ];
 
 export const LEVEL_LABEL: Record<Level, string> = {
@@ -62,7 +69,7 @@ export interface PermissionRow {
   label: string;
   hint?: string;
   levels: Level[];
-  /** OWNER present → the Project Owner column applies to this row. */
+  /** MANAGER is the default of both RM1 and RM2. OWNER present → the Project Owner column applies to this row. */
   defaults: { MANAGER: Level; OWNER?: Level; MEMBER: Level };
 }
 
@@ -121,6 +128,11 @@ export function hasOwnerColumn(row: PermissionRow): boolean {
   return row.defaults.OWNER !== undefined;
 }
 
+/** A column's default for a row; undefined when the column doesn't apply to it. */
+export function defaultLevel(row: PermissionRow, column: Column): Level | undefined {
+  return row.defaults[column === "RM2" ? "MANAGER" : column];
+}
+
 /** Levels a column may pick for a row. The owner column never offers ALL (that isn't owner-specific). */
 export function levelsFor(row: PermissionRow, column: Column): Level[] {
   return column === "OWNER" ? row.levels.filter((l) => l !== "ALL") : row.levels;
@@ -136,13 +148,13 @@ export type SrijanMatrix = Record<string, Partial<Record<Column, Level>>>;
 
 export function defaultMatrix(): SrijanMatrix {
   const m: SrijanMatrix = {};
-  for (const row of SRIJAN_PERMISSIONS as readonly PermissionRow[]) m[row.key] = { ...row.defaults };
+  for (const row of SRIJAN_PERMISSIONS as readonly PermissionRow[]) m[row.key] = { ...row.defaults, RM2: row.defaults.MANAGER };
   return m;
 }
 
 /** Keeps a stored level only when the row still offers it for that column; otherwise the default. */
 export function sanitizeLevel(row: PermissionRow, column: Column, level: Level | null | undefined): Level | undefined {
-  const fallback = row.defaults[column];
+  const fallback = defaultLevel(row, column);
   if (fallback === undefined) return undefined;
   return level && levelsFor(row, column).includes(level) ? level : fallback;
 }
@@ -170,17 +182,45 @@ export function storedToLevel(stored: { enabled: boolean; scope: string }): Leve
 }
 
 /** PermissionRule.role used for each column. PORTAL_OWNER stands for "owner of this project". */
-export const COLUMN_ROLE: Record<Column, "MANAGER" | "PORTAL_OWNER" | "EMPLOYEE"> = {
+export const COLUMN_ROLE: Record<Column, "MANAGER" | "SUPPORT" | "PORTAL_OWNER" | "EMPLOYEE"> = {
   MANAGER: "MANAGER",
+  RM2: "SUPPORT",
   OWNER: "PORTAL_OWNER",
   MEMBER: "EMPLOYEE",
 };
 
 export const SRIJAN_PROFILE_TYPE = "SRIJAN";
 
+/** A row's cells from its saved rules (defaults for the rest; an unsaved RM2 follows RM1). */
+export function cellsFromRules(
+  row: PermissionRow,
+  rules: { role: string; enabled: boolean; scope: string }[]
+): Partial<Record<Column, Level>> {
+  const cells: Partial<Record<Column, Level>> = {};
+  for (const { key: column } of COLUMNS) {
+    const rule =
+      rules.find((r) => r.role === COLUMN_ROLE[column]) ??
+      (column === "RM2" ? rules.find((r) => r.role === COLUMN_ROLE.MANAGER) : undefined);
+    const level = sanitizeLevel(row, column, rule && storedToLevel(rule));
+    if (level) cells[column] = level;
+  }
+  return cells;
+}
+
 // ── Decisions ──────────────────────────────────────────────────────────────────────────────────
 
-export type Tier = "ADMIN" | "MANAGER" | "MEMBER";
+/** MANAGER is Reporting Manager 1. */
+export type Tier = "ADMIN" | "MANAGER" | "RM2" | "MEMBER";
+
+const MANAGER_TIER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "PROJECT_MANAGER", "MANAGER"]);
+
+/** The tier from the stored role (users/profile-fields.ts → roleDbFields): RM2 = manager + profileRole SUPPORT. */
+export function srijanTierOf(user: { role?: string | null; profileRole?: string | null }): Tier {
+  const profileRole = String(user.profileRole ?? "").toUpperCase();
+  if (profileRole === "ADMIN") return "ADMIN";
+  if (!MANAGER_TIER_ROLES.has(String(user.role ?? "").toUpperCase())) return "MEMBER";
+  return profileRole === "SUPPORT" ? "RM2" : "MANAGER";
+}
 
 /** What we know about the thing being acted on, relative to the acting user. */
 export interface Target {
@@ -213,8 +253,9 @@ function ownerLevelAllows(level: Level | undefined, t: Target): boolean {
 /** Whether a user of this tier may do `row` on `target`, under `matrix`. */
 export function decide(matrix: SrijanMatrix, key: SrijanPermissionKey, tier: Tier, target: Target = {}): boolean {
   if (tier === "ADMIN") return true;
-  const cells = matrix[key] ?? permissionRow(key).defaults;
+  const cells: Partial<Record<Column, Level>> = matrix[key] ?? permissionRow(key).defaults;
   if (tier === "MANAGER") return levelAllows(cells.MANAGER, target);
+  if (tier === "RM2") return levelAllows(cells.RM2 ?? cells.MANAGER, target);
   return levelAllows(cells.MEMBER, target) || ownerLevelAllows(cells.OWNER, target);
 }
 
@@ -225,8 +266,9 @@ export function decide(matrix: SrijanMatrix, key: SrijanPermissionKey, tier: Tie
  */
 export function reach(matrix: SrijanMatrix, key: SrijanPermissionKey, tier: Tier): { level: Level; ownedProjects: boolean } {
   if (tier === "ADMIN") return { level: "ALL", ownedProjects: false };
-  const cells = matrix[key] ?? permissionRow(key).defaults;
+  const cells: Partial<Record<Column, Level>> = matrix[key] ?? permissionRow(key).defaults;
   if (tier === "MANAGER") return { level: cells.MANAGER ?? "NONE", ownedProjects: false };
+  if (tier === "RM2") return { level: cells.RM2 ?? cells.MANAGER ?? "NONE", ownedProjects: false };
   const member = cells.MEMBER ?? "NONE";
   return { level: member, ownedProjects: cells.OWNER === "PROJECT" && member !== "ALL" && member !== "PROJECT" };
 }

@@ -16,16 +16,14 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import { LEARNING_PROJECT_CATEGORY } from "@/features/whyfi/constants";
 import {
-  COLUMN_ROLE,
   SRIJAN_PERMISSIONS,
   SRIJAN_PROFILE_TYPE,
+  cellsFromRules,
   decide,
   defaultMatrix,
   permissionRow,
   reach,
-  sanitizeLevel,
-  storedToLevel,
-  type Column,
+  srijanTierOf,
   type Level,
   type PermissionRow,
   type SrijanMatrix,
@@ -34,8 +32,6 @@ import {
 } from "./catalog";
 import type { SrijanAccess } from "./client";
 
-const MANAGER_TIER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "PROJECT_MANAGER", "MANAGER"]);
-
 /** The matrix as saved (defaults for anything never changed). Once per request. */
 export const loadSrijanMatrix = cache(async (): Promise<SrijanMatrix> => {
   const matrix = defaultMatrix();
@@ -43,20 +39,11 @@ export const loadSrijanMatrix = cache(async (): Promise<SrijanMatrix> => {
     where: { profileType: SRIJAN_PROFILE_TYPE },
     select: { actions: { select: { key: true, rules: { select: { role: true, enabled: true, scope: true } } } } },
   });
-  const columnByRole = new Map<string, Column>(
-    (Object.entries(COLUMN_ROLE) as [Column, string][]).map(([col, role]) => [role, col])
-  );
   const rows = new Map<string, PermissionRow>((SRIJAN_PERMISSIONS as readonly PermissionRow[]).map((r) => [r.key, r]));
   for (const mod of modules) {
     for (const action of mod.actions) {
       const row = rows.get(action.key);
-      if (!row) continue;
-      for (const rule of action.rules) {
-        const column = columnByRole.get(rule.role);
-        if (!column) continue;
-        const level = sanitizeLevel(row, column, storedToLevel({ enabled: rule.enabled, scope: rule.scope }));
-        if (level) matrix[row.key][column] = level;
-      }
+      if (row) matrix[row.key] = cellsFromRules(row, action.rules);
     }
   }
   return matrix;
@@ -79,8 +66,7 @@ export const loadSrijanActor = cache(async (userId: string): Promise<SrijanActor
   if (!user || user.isActive === false) return null;
   const role = String(user.role || "").toUpperCase();
   const profileRole = String(user.profileRole || "").toUpperCase();
-  const tier: Tier = profileRole === "ADMIN" ? "ADMIN" : MANAGER_TIER_ROLES.has(role) ? "MANAGER" : "MEMBER";
-  return { id: user.id, name: user.name, email: user.email, tier, isClient: profileRole === "CLIENT" || role === "CLIENT" };
+  return { id: user.id, name: user.name, email: user.email, tier: srijanTierOf(user), isClient: profileRole === "CLIENT" || role === "CLIENT" };
 });
 
 interface ProjectFacts {

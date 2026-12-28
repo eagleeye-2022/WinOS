@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, useTransition } from "react";
-import { ChevronDown, Crown, Download, User, UserCog } from "lucide-react";
+import { ChevronDown, Crown, Download, Lock, ShieldCheck, User, UserCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   OWNER_LEVEL_LABEL,
   SECTIONS,
   SRIJAN_PERMISSIONS,
+  isToggleRow,
   levelsFor,
   type Column,
   type Level,
@@ -29,12 +30,14 @@ const ROWS = SRIJAN_PERMISSIONS as readonly PermissionRow[];
 // const VISIBLE_COLUMNS = COLUMNS;
 const VISIBLE_COLUMNS = COLUMNS.filter((c) => c.key !== "OWNER");
 
-const COLUMN_ICON: Record<Column, typeof User> = { MANAGER: UserCog, OWNER: Crown, MEMBER: User };
+const COLUMN_ICON: Record<Column, typeof User> = { MEMBER: User, OWNER: Crown, MANAGER: UserCheck, RM2: UserCog };
 const COLUMN_TONE: Record<Column, string> = {
-  MANAGER: "text-violet-600 dark:text-violet-400",
-  OWNER: "text-amber-600 dark:text-amber-400",
   MEMBER: "text-sky-600 dark:text-sky-400",
+  OWNER: "text-emerald-600 dark:text-emerald-400",
+  MANAGER: "text-indigo-600 dark:text-indigo-400",
+  RM2: "text-violet-600 dark:text-violet-400",
 };
+const COLUMN_LABEL = Object.fromEntries(COLUMNS.map((c) => [c.key, c.label])) as Record<Column, string>;
 
 function labelFor(column: Column, level: Level): string {
   return (column === "OWNER" ? OWNER_LEVEL_LABEL : LEVEL_LABEL)[level];
@@ -50,7 +53,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
   }
 
   function exportCsv() {
-    const head = ["Section", "Permission", ...VISIBLE_COLUMNS.map((c) => c.label)];
+    const head = ["Section", "Permission", ...VISIBLE_COLUMNS.map((c) => c.label), "Admin"];
     const lines = ROWS.map((row) => [
       SECTIONS.find((s) => s.key === row.section)?.label ?? row.section,
       row.label,
@@ -58,6 +61,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
         const level = matrix[row.key]?.[c.key];
         return level ? labelFor(c.key, level) : "—";
       }),
+      "All",
     ]);
     const csv = [head, ...lines].map((cells) => cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -84,7 +88,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full min-w-[760px] border-collapse text-sm">
+        <table className="w-full min-w-[820px] border-collapse text-sm">
           <thead>
             <tr className="border-b bg-muted/40">
               <th className="w-[34%] px-4 py-3 text-left font-semibold text-foreground">Permissions</th>
@@ -98,6 +102,11 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
                   </th>
                 );
               })}
+              <th title="Admins always have full access" className="border-l px-4 py-3 text-center font-semibold">
+                <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                  <ShieldCheck size={14} /> Admin
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -107,7 +116,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
               return (
                 <Fragment key={section.key}>
                   <tr className="border-b bg-muted/20">
-                    <td colSpan={VISIBLE_COLUMNS.length + 1} className="px-2 py-2">
+                    <td colSpan={VISIBLE_COLUMNS.length + 2} className="px-2 py-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -142,6 +151,15 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
                             />
                           </td>
                         ))}
+                        <td className="border-l px-4 py-2.5 text-center">
+                          <span
+                            title="Admins always have full access"
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+                          >
+                            <Lock size={11} />
+                            {isToggleRow(row) ? "Allowed" : "All"}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                 </Fragment>
@@ -151,7 +169,7 @@ export function SrijanPermissionMatrix({ initialMatrix }: { initialMatrix: Srija
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Admins (profile role Admin) always have every permission. Client users keep their own read-only access.
+        Each person&apos;s column comes from the Role an Admin sets on their profile. Admins always have every permission. Client users keep their own read-only access.
       </p>
     </div>
   );
@@ -202,7 +220,7 @@ function PermissionCell({
         <Switch
           checked={isOn}
           disabled={pending}
-          aria-label={`${row.label} — ${column.toLowerCase()}`}
+          aria-label={`${row.label} — ${COLUMN_LABEL[column]}`}
           className="h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
           onCheckedChange={(on) => save(on ? lastOn ?? onOptions[0] : "NONE")}
         />

@@ -8,6 +8,8 @@ import {
   SECTIONS,
   SRIJAN_PERMISSIONS,
   SRIJAN_PROFILE_TYPE,
+  cellsFromRules,
+  defaultLevel,
   isPermissionKey,
   levelToStored,
   levelsFor,
@@ -62,7 +64,7 @@ export async function updateSrijanPermissionAction(
 
   if (!isPermissionKey(rowKey)) return { success: false, error: "Unknown permission." };
   const row = permissionRow(rowKey);
-  if (row.defaults[column] === undefined) return { success: false, error: "This column doesn't apply to that permission." };
+  if (defaultLevel(row, column) === undefined) return { success: false, error: "This column doesn't apply to that permission." };
   if (!levelsFor(row, column).includes(level)) return { success: false, error: "That option isn't available here." };
 
   const sectionOrder = SECTIONS.findIndex((s) => s.key === row.section);
@@ -86,8 +88,17 @@ export async function updateSrijanPermissionAction(
         order: actionOrder,
       },
       update: {},
-      select: { id: true },
+      select: { id: true, rules: { select: { role: true, enabled: true, scope: true } } },
     });
+    // An RM2 cell never saved follows RM1's; pin what it has now so changing RM1 leaves RM2 alone.
+    if (column === "MANAGER" && !action.rules.some((r) => r.role === COLUMN_ROLE.RM2)) {
+      const rm2 = levelToStored(cellsFromRules(row, action.rules).RM2!);
+      await db.permissionRule.upsert({
+        where: { role_actionId: { role: COLUMN_ROLE.RM2, actionId: action.id } },
+        create: { role: COLUMN_ROLE.RM2, actionId: action.id, enabled: rm2.enabled, scope: rm2.scope },
+        update: {},
+      });
+    }
     const stored = levelToStored(level);
     await db.permissionRule.upsert({
       where: { role_actionId: { role: COLUMN_ROLE[column], actionId: action.id } },
