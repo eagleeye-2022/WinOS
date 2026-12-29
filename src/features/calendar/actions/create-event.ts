@@ -126,61 +126,66 @@ export async function createCalendarEvent(
   });
 
   const attendeeData = Array.from(attendeeDataMap.values());
+
+  // Scheduled from a saved support-need row: check it before anything is created or sent.
   const supportNeedId = getStr(formData, "supportNeedId");
-
-  // 2. Save event in PostgreSQL Database for cross-user collaboration
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const createdDbEvent = await (db as any).calendarEvent.create({
-    data: {
-      title,
-      description,
-      location,
-      meetingType,
-      meetingMode,
-      isRecording,
-      meetingLink,
-      alertType,
-      start,
-      end,
-      isAllDay,
-      recurrenceRule,
-      organizerId: userId,
-      attendees: {
-        createMany: {
-          data: attendeeData,
-        },
-      },
-    },
-  });
-
-  // 2b. If this event was scheduled from a support-need row, link it back
-  // atomically here rather than in a separate client round-trip after the
-  // fact — a two-step version was racy and could silently leave the
-  // support-need row unlinked.
+  let supportNeedOwnerId: string | null = null;
   if (supportNeedId) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const existing = await (db as any).standupSupportNeed.findUnique({
+      const need = await (db as any).standupSupportNeed.findUnique({
         where: { id: supportNeedId },
-        select: { entry: { select: { userId: true } } },
+        select: { eventId: true, entry: { select: { userId: true } } },
       });
-      const isOwnerOrManager =
-        existing && (existing.entry.userId === userId || session.user.role === "MANAGER");
-      if (isOwnerOrManager) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (db as any).standupSupportNeed.update({
-          where: { id: supportNeedId },
-          data: { eventId: createdDbEvent.id },
-        });
-        revalidatePath("/support");
-        revalidatePath("/dsm");
-        revalidatePath(`/dsm/member/${existing.entry.userId}`);
-        revalidatePath("/dsm/all");
-        revalidatePath("/dsm/my");
-      }
+      if (!need) return { message: "This support item no longer exists. Refresh the page and try again." };
+      if (need.entry.userId !== userId && session.user.role !== "MANAGER") return { message: "Unauthorized" };
+      if (need.eventId) return { message: "A meeting is already scheduled for this. Refresh the page to see it." };
+      supportNeedOwnerId = need.entry.userId;
     } catch (err) {
-      console.warn("[calendar] Failed to link support need to new event:", err);
+      console.error("[calendar] Failed to load support need:", err);
+      return { message: "Could not create the event. Please try again." };
     }
+  }
+
+  // 2. Save event in PostgreSQL Database for cross-user collaboration
+  let createdDbEvent: { id: string };
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    createdDbEvent = await (db as any).calendarEvent.create({
+      data: {
+        title,
+        description,
+        location,
+        meetingType,
+        meetingMode,
+        isRecording,
+        meetingLink,
+        alertType,
+        start,
+        end,
+        isAllDay,
+        recurrenceRule,
+        organizerId: userId,
+        attendees: {
+          createMany: {
+            data: attendeeData,
+          },
+        },
+        // Linked in the same write, so a meeting never exists without its support-need row.
+        ...(supportNeedOwnerId ? { supportNeeds: { connect: { id: supportNeedId } } } : {}),
+      },
+    });
+  } catch (err) {
+    console.error("[calendar] Failed to create event:", err);
+    return { message: "Could not create the event. Please try again." };
+  }
+
+  if (supportNeedOwnerId) {
+    revalidatePath("/support");
+    revalidatePath("/dsm");
+    revalidatePath(`/dsm/member/${supportNeedOwnerId}`);
+    revalidatePath("/dsm/all");
+    revalidatePath("/dsm/my");
   }
 
   // 3. Send notifications & emails to invited participants

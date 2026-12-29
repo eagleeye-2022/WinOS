@@ -304,7 +304,27 @@ export function parseRule(json: string | null | undefined): RecurrenceRule | nul
 
 // ── Occurrence expansion ────────────────────────────────────────────────────
 
-/** Safety cap on generated occurrences per event, so an "until"-less rule can't loop forever. */
+/**
+ * A Zoho RRULE as our rule. Ours has no "ends after N times", so COUNT becomes the date of the
+ * last occurrence; a monthly BYDAY ("second Tuesday") becomes our "same weekday" mode.
+ */
+export function parseZohoRule(rrule: string | undefined, start: Date, end: Date): RecurrenceRule | null {
+  const parsed = parseRule(rrule);
+  if (!parsed || !rrule) return parsed;
+
+  const rule: RecurrenceRule =
+    parsed.freq === "MONTHLY"
+      ? { freq: "MONTHLY", interval: parsed.interval, monthlyMode: parsed.byDay ? "DAY" : "DATE", until: parsed.until }
+      : parsed;
+
+  const count = Number(/COUNT=(\d+)/i.exec(rrule)?.[1] ?? 0);
+  if (count < 1 || rule.until) return rule;
+  const farAhead = new Date(start.getTime() + 100 * 366 * 86_400_000);
+  const last = expandOccurrences(start, end, rule, start, farAhead)[count - 1];
+  return last ? { ...rule, until: localDateInputValue(last.start) } : rule;
+}
+
+/** Safety cap on generated occurrences per call, so an "until"-less rule can't loop forever. */
 const MAX_OCCURRENCES = 730;
 
 /**
@@ -346,8 +366,18 @@ export function expandOccurrences(
     }
   }
 
+  // Jump close to the range (a couple of days early, to be safe) instead of walking there from the
+  // first occurrence, so a long-running series doesn't use up MAX_OCCURRENCES before reaching it.
+  const skipDays = Math.max(
+    0,
+    Math.floor((rangeStart.getTime() - duration - eventStart.getTime()) / 86_400_000) - 2,
+  );
+
   if (rule.freq === "DAILY") {
-    let y = startParts.year, m = startParts.month, d = startParts.day;
+    const first = new Date(
+      Date.UTC(startParts.year, startParts.month - 1, startParts.day + Math.floor(skipDays / interval) * interval),
+    );
+    let y = first.getUTCFullYear(), m = first.getUTCMonth() + 1, d = first.getUTCDate();
     for (let i = 0; i < MAX_OCCURRENCES; i++) {
       if (!withinUntil(y, m, d) || pastRange(y, m, d)) break;
       addIfInRange(y, m, d);
@@ -361,8 +391,12 @@ export function expandOccurrences(
     const daysSinceMonday = (startDow + 6) % 7;
     const mondayUTC = startUTC - daysSinceMonday * 86_400_000;
 
+    // Whole repeat periods only, so "every 2 weeks" keeps its rhythm.
+    const periodDays = 7 * interval;
+    const firstOffset = Math.floor(skipDays / periodDays) * periodDays;
+
     let count = 0;
-    for (let offset = 0; count < MAX_OCCURRENCES && offset < MAX_OCCURRENCES * 8; offset++) {
+    for (let offset = firstOffset; count < MAX_OCCURRENCES && offset < firstOffset + MAX_OCCURRENCES * 8; offset++) {
       const weekIndex = Math.floor(offset / 7);
       const cursorUTC = mondayUTC + offset * 86_400_000;
       const cursor = new Date(cursorUTC);

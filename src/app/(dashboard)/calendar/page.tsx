@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ROUTES } from "@/constants/routes";
-import { getCalendarEvents, getZohoConnectionStatus, getViewRange, CalendarWorkspace } from "@/features/calendar";
+import { getCalendarEvents, getEventFocusDate, getZohoConnectionStatus, getViewRange, CalendarWorkspace } from "@/features/calendar";
 import { getWorkspaceUsers } from "@/features/notes";
 
 type Props = {
@@ -16,7 +16,9 @@ export default async function CalendarPage({ searchParams }: Props) {
   const connectionStatus = await getZohoConnectionStatus();
 
   const view = sp.view === "month" ? "month" : "week";
-  const anchorDate = sp.date ? new Date(sp.date) : new Date();
+  // A notification link (?event=…) has no date: show the week the event is in.
+  const requestedDate = sp.date ? new Date(sp.date) : sp.event ? await getEventFocusDate(sp.event) : null;
+  const anchorDate = requestedDate && !isNaN(requestedDate.getTime()) ? requestedDate : new Date();
 
   const { rangeStart, rangeEnd } = getViewRange(view, anchorDate);
 
@@ -36,7 +38,6 @@ export default async function CalendarPage({ searchParams }: Props) {
       currentUserEmail={session.user.email ?? ""}
       connectedBanner={sp.connected === "1"}
       errorBanner={sp.error}
-      focusEventId={sp.event}
     />
   );
 }

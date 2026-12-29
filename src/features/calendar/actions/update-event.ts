@@ -4,9 +4,10 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { getStr, validateText } from "@/lib/action-utils";
-import { getValidZohoAccessToken, updateZohoEvent } from "@/lib/zoho-calendar";
+import { updateSyncedZohoEvent } from "@/lib/zoho-calendar";
 import { CALENDAR_TIMEZONE, fromDateTimeLocalValue, toTitleCase } from "../utils";
 import { parseRule, serializeRule, toRRuleString } from "../recurrence";
+import { canManageEvent, planAttendeeChanges, resolveSeriesTimes } from "../event-edit";
 
 export type UpdateEventState = {
   errors?: { title?: string[]; start?: string[]; end?: string[] };
@@ -15,6 +16,9 @@ export type UpdateEventState = {
 };
 
 const TITLE_MAX = 200;
+const SAVE_FAILED = "Could not save the event. Please try again.";
+
+type Attendee = { id: string; userId: string | null; email: string };
 
 export async function updateCalendarEvent(
   _prevState: UpdateEventState,
@@ -28,19 +32,11 @@ export async function updateCalendarEvent(
   if (!eventId) return { message: "Missing eventId" };
 
   const title = toTitleCase(getStr(formData, "title"));
-  const description = getStr(formData, "description");
   const startStr = getStr(formData, "start");
   const endStr = getStr(formData, "end");
-  const isAllDay = getStr(formData, "isAllDay") === "on";
-  const location = getStr(formData, "location");
-  const meetingType = getStr(formData, "meetingType") || "online";
-  const meetingMode = getStr(formData, "meetingMode") || "audio";
-  const meetingLink = getStr(formData, "meetingLink");
-  const alertType = getStr(formData, "alertType") || "zia";
-  const isRecording = getStr(formData, "isRecording") === "true";
-  const recurrenceRule = serializeRule(parseRule(getStr(formData, "recurrenceRule")));
+  const occurrenceStartStr = getStr(formData, "occurrenceStart");
   const participantIds = formData.getAll("participantIds") as string[];
-  const previousParticipantIds = new Set(formData.getAll("previousParticipantIds") as string[]);
+  const previousParticipantIds = formData.getAll("previousParticipantIds") as string[];
 
   const errors: UpdateEventState["errors"] = {};
   errors.title = validateText("Title", title, TITLE_MAX);
@@ -48,133 +44,142 @@ export async function updateCalendarEvent(
   if (!endStr) errors.end = ["End time is required"];
   if (errors.title || errors.start || errors.end) return { errors };
 
-  const start = fromDateTimeLocalValue(startStr);
-  const end = fromDateTimeLocalValue(endStr);
-  if (end <= start) {
+  const pickedStart = fromDateTimeLocalValue(startStr);
+  const pickedEnd = fromDateTimeLocalValue(endStr);
+  if (isNaN(pickedStart.getTime())) return { errors: { start: ["Enter a valid start time"] } };
+  if (isNaN(pickedEnd.getTime()) || pickedEnd <= pickedStart) {
     return { errors: { end: ["End time must be after start time"] } };
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const invitees = await (db as any).user.findMany({
-    where: { id: { in: participantIds } },
-    select: { id: true, email: true },
-  });
+  const d = db as any;
 
-  // Update DB Event
+  let zohoEventId: string | null = null;
+  let organizerId = userId;
+  let addedUsers: { id: string; email: string }[] = [];
+  let attendeeEmails: string[] = [];
+  let saved: { description: string | null; isAllDay: boolean; recurrenceRule: string | null; start: Date; end: Date };
+
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (db as any).calendarEvent.update({
+    const existing = await d.calendarEvent.findUnique({
       where: { id: eventId },
-      data: {
-        title,
-        description,
-        location,
-        meetingType,
-        meetingMode,
-        isRecording,
-        meetingLink,
-        alertType,
-        start,
-        end,
-        isAllDay,
-        recurrenceRule,
+      select: {
+        organizerId: true,
+        start: true,
+        recurrenceRule: true,
+        zohoEventId: true,
+        attendees: { select: { id: true, userId: true, email: true } },
+        supportNeeds: { select: { id: true }, take: 1 },
       },
     });
+    if (!existing) return { message: "This event no longer exists." };
 
-    // Delete all attendees and re-insert from the current selection — the
-    // organizer is only re-added if they explicitly checked themselves in
-    // the participant list, same as any other participant.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (db as any).calendarEventAttendee.deleteMany({ where: { eventId } });
+    const allowed = canManageEvent(
+      { organizerId: existing.organizerId, linkedToSupportNeed: existing.supportNeeds.length > 0 },
+      { id: userId, role: session.user.role },
+    );
+    if (!allowed) return { message: "Only the organizer can edit this event." };
+    zohoEventId = existing.zohoEventId;
+    organizerId = existing.organizerId;
 
-    if (invitees.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (db as any).calendarEventAttendee.createMany({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data: invitees.map((u: any) => ({
+    const previousRule = parseRule(existing.recurrenceRule);
+    // A form that wasn't given the event's rule doesn't send one: leave it as it is.
+    const nextRule = formData.has("recurrenceRule") ? parseRule(getStr(formData, "recurrenceRule")) : previousRule;
+    const { start, end } = resolveSeriesTimes({
+      seriesStart: existing.start,
+      previousRule,
+      nextRule,
+      occurrenceStart: occurrenceStartStr ? fromDateTimeLocalValue(occurrenceStartStr) : null,
+      start: pickedStart,
+      end: pickedEnd,
+    });
+
+    const users: { id: string; email: string }[] = await d.user.findMany({
+      where: { id: { in: [...participantIds, ...previousParticipantIds] } },
+      select: { id: true, email: true },
+    });
+    const { removeAttendeeIds, addUsers } = planAttendeeChanges({
+      existing: existing.attendees,
+      previousIds: previousParticipantIds,
+      selectedIds: participantIds,
+      users,
+    });
+
+    // Only write what the form actually sent, so fields it doesn't have are never blanked.
+    const data: Record<string, unknown> = { title, start, end, recurrenceRule: serializeRule(nextRule) };
+    for (const field of ["description", "location", "meetingLink"]) {
+      if (formData.has(field)) data[field] = getStr(formData, field);
+    }
+
+    [saved] = await d.$transaction([
+      d.calendarEvent.update({
+        where: { id: eventId },
+        data,
+        select: { description: true, isAllDay: true, recurrenceRule: true, start: true, end: true },
+      }),
+      d.calendarEventAttendee.deleteMany({ where: { eventId, id: { in: removeAttendeeIds } } }),
+      d.calendarEventAttendee.createMany({
+        data: addUsers.map((u) => ({
           eventId,
           userId: u.id,
           email: u.email,
           status: u.id === userId ? "ACCEPTED" : "NEEDS_ACTION",
-          role: u.id === userId ? "ORGANIZER" : "PARTICIPANT",
+          role: u.id === existing.organizerId ? "ORGANIZER" : "PARTICIPANT",
         })),
         skipDuplicates: true,
-      });
-    }
+      }),
+    ]);
+
+    addedUsers = addUsers;
+    attendeeEmails = [
+      ...(existing.attendees as Attendee[]).filter((a) => !removeAttendeeIds.includes(a.id)).map((a) => a.email),
+      ...addUsers.map((u) => u.email),
+    ];
   } catch (err) {
-    console.warn("[calendar] DB update skipped or failed:", err);
+    console.error("[calendar] Failed to update event:", err);
+    return { message: SAVE_FAILED };
   }
 
-  // Send Notifications to newly invited users
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const newlyInvited = invitees.filter((u: any) => !previousParticipantIds.has(u.id));
+  // Notify newly invited people. The event is already saved, so a failure here isn't a failed save.
+  const newlyInvited = addedUsers.filter((u) => u.id !== userId);
   if (newlyInvited.length > 0) {
-    const organizerId = session.user.id;
     const organizerName = session.user.name ?? session.user.email ?? "A teammate";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (db as any).notification.createMany({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      data: newlyInvited.map((u: any) => ({
-        type: "CALENDAR_INVITE",
-        title: "Calendar Invite",
-        message: `${organizerName} invited you to "${title}"`,
-        userId: u.id,
-        createdById: organizerId,
-        relatedEntryId: eventId,
-      })),
-    });
+    try {
+      await d.notification.createMany({
+        data: newlyInvited.map((u) => ({
+          type: "CALENDAR_INVITE",
+          title: "Calendar Invite",
+          message: `${organizerName} invited you to "${title}"`,
+          userId: u.id,
+          createdById: userId,
+          relatedEntryId: eventId,
+        })),
+      });
+    } catch (err) {
+      console.error("[calendar] Failed to notify new attendees:", err);
+    }
   }
 
   // Update Zoho Calendar if connected
   try {
-    const etagStr = getStr(formData, "etag");
-    const etag = etagStr ? Number(etagStr) : Date.now();
-    const token = await getValidZohoAccessToken(session.user.id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const dbEvent = await (db as any).calendarEvent.findUnique({
-      where: { id: eventId },
-      select: { zohoEventId: true },
-    });
-
-    const targetZohoId = dbEvent?.zohoEventId || eventId;
-
-    if (token && token.calendarUid && targetZohoId) {
-      const parsedRule = parseRule(recurrenceRule);
-      const rruleStr = toRRuleString(parsedRule, start);
-
-      const zohoRes = await updateZohoEvent(
-        token.accessToken,
-        token.apiDomain,
-        token.calendarUid,
-        targetZohoId,
-        {
-          title,
-          description,
-          start,
-          end,
-          isAllDay,
-          timezone: CALENDAR_TIMEZONE,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          attendeeEmails: invitees.map((u: any) => u.email),
-          rrule: rruleStr,
-        },
-        etag,
-      );
-
-      if (zohoRes.id && dbEvent && !dbEvent.zohoEventId) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (db as any).calendarEvent.update({
-          where: { id: eventId },
-          data: { zohoEventId: zohoRes.id },
-        });
-      }
+    if (zohoEventId) {
+      const synced = await updateSyncedZohoEvent(organizerId, zohoEventId, {
+        title,
+        description: saved.description ?? "",
+        start: saved.start,
+        end: saved.end,
+        isAllDay: saved.isAllDay,
+        timezone: CALENDAR_TIMEZONE,
+        attendeeEmails,
+        rrule: toRRuleString(parseRule(saved.recurrenceRule), saved.start),
+      });
+      if (!synced) console.warn(`[calendar] Zoho copy ${zohoEventId} not found; not updated.`);
     }
   } catch (err) {
-    console.warn("[calendar] Zoho update skipped/failed:", err);
+    console.error("[calendar] Zoho update failed:", err);
   }
 
   revalidatePath("/calendar");
   revalidatePath("/zohocalendar");
-  return { message: "updated" };
+  return { message: "updated", eventId };
 }
-

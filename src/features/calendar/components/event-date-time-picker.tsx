@@ -14,6 +14,8 @@ type Props = {
   now: Date;
   startError?: string;
   endError?: string;
+  /** Editing an existing event: its date may already have passed, and the browser must let it save. */
+  allowPast?: boolean;
 };
 
 type Period = "AM" | "PM";
@@ -91,11 +93,11 @@ function isSameMinute(a: Date, b: Date): boolean {
 }
 
 function formatDateLabel(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: CALENDAR_TIMEZONE }).format(date);
 }
 
 function formatTimeLabel(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: CALENDAR_TIMEZONE }).format(date);
 }
 
 const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -242,7 +244,7 @@ function MinuteSelect({
   );
 }
 
-export function EventDateTimePicker({ start, end, onStartChange, onEndChange, now, startError, endError }: Props) {
+export function EventDateTimePicker({ start, end, onStartChange, onEndChange, now, startError, endError, allowPast }: Props) {
   const startDayStr = dateInputValue(start);
   const nowDayStr = dateInputValue(now);
   const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
@@ -292,10 +294,16 @@ export function EventDateTimePicker({ start, end, onStartChange, onEndChange, no
   const startParts = to12Hour(startIst.hour24);
   const endParts = to12Hour(endIst.hour24);
 
+  // Moving the start keeps the meeting's length.
+  function moveStart(newStart: Date) {
+    const duration = end.getTime() - start.getTime();
+    onStartChange(newStart);
+    onEndChange(new Date(newStart.getTime() + (duration > 0 ? duration : DEFAULT_DURATION_MS)));
+  }
+
   function selectQuick(newStart: Date, id: string) {
     setSelected(id);
-    onStartChange(newStart);
-    onEndChange(new Date(newStart.getTime() + DEFAULT_DURATION_MS));
+    moveStart(newStart);
   }
 
   function updateCustomStart(patch: Partial<{ dateStr: string; hour12: number; minute: number; period: Period }>) {
@@ -305,8 +313,16 @@ export function EventDateTimePicker({ start, end, onStartChange, onEndChange, no
       patch.minute ?? startIst.minute,
       patch.period ?? startParts.period,
     );
-    onStartChange(next);
-    onEndChange(new Date(next.getTime() + DEFAULT_DURATION_MS));
+    moveStart(next);
+  }
+
+  // The date box can be empty or half typed ("0002-12-28" while the year is being entered). That
+  // text is only shown, never applied, until it's a real date; leaving the box restores the date.
+  const [dateDraft, setDateDraft] = useState<string | null>(null);
+  function handleDateInput(value: string) {
+    const isComplete = /^[2-9]\d{3}-\d{2}-\d{2}$/.test(value);
+    setDateDraft(isComplete ? null : value);
+    if (isComplete) updateCustomStart({ dateStr: value });
   }
 
   function updateEnd(patch: Partial<{ hour12: number; minute: number; period: Period }>) {
@@ -395,9 +411,10 @@ export function EventDateTimePicker({ start, end, onStartChange, onEndChange, no
               <CalendarIcon size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="date"
-                value={dateInputValue(start)}
-                min={dateInputValue(now)}
-                onChange={(e) => updateCustomStart({ dateStr: e.target.value })}
+                value={dateDraft ?? dateInputValue(start)}
+                min={allowPast ? undefined : dateInputValue(now)}
+                onChange={(e) => handleDateInput(e.target.value)}
+                onBlur={() => setDateDraft(null)}
                 className="w-full rounded-md border border-input bg-background py-1.5 pl-7 pr-2 text-xs text-foreground outline-none focus:border-primary"
               />
             </div>
@@ -424,7 +441,7 @@ export function EventDateTimePicker({ start, end, onStartChange, onEndChange, no
           </div>
         )}
 
-        {/* End time (auto = start + 1h, manually adjustable) */}
+        {/* End time (follows the start, manually adjustable) */}
         <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
           <span className="text-xs font-medium text-muted-foreground">Ends</span>
           <div className="flex items-center gap-1.5">

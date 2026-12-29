@@ -1,54 +1,76 @@
 // Pure helpers — no server imports, fully unit-testable.
-// Calendar times are wall-clock (local timezone), unlike dsm/utils.ts which
+// Calendar dates and times are IST wall-clock, unlike dsm/utils.ts which
 // is UTC-anchored for pure date (no time-of-day) comparisons.
 
 import { toTitleText } from "@/lib/utils";
 
 export const CALENDAR_TIMEZONE = "Asia/Kolkata";
 
-/** Monday–Sunday days containing `anchor`. */
-export function getWeekDays(anchor: Date): Date[] {
-  const dayOfWeek = anchor.getDay(); // 0=Sun
-  const daysSinceMonday = (dayOfWeek + 6) % 7;
-  const monday = new Date(anchor);
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(anchor.getDate() - daysSinceMonday);
+// Every day boundary below is an IST one, whatever timezone the server (often UTC) or browser is
+// in. IST is a fixed +05:30 with no daylight saving, so plain arithmetic is exact.
+const IST_OFFSET_MS = 330 * 60_000;
+export const DAY_MS = 86_400_000;
 
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
-    return d;
-  });
+/** Calendar date and time of day in IST (month is 0-11, weekday 0 = Sunday). */
+export function istParts(date: Date): { year: number; month: number; day: number; weekday: number; minutes: number } {
+  const d = new Date(date.getTime() + IST_OFFSET_MS);
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth(),
+    day: d.getUTCDate(),
+    weekday: d.getUTCDay(),
+    minutes: d.getUTCHours() * 60 + d.getUTCMinutes(),
+  };
+}
+
+/** The instant an IST date starts. Out-of-range days/months roll over, as in `new Date(y, m, d)`. */
+export function istMidnight(year: number, month: number, day: number): Date {
+  return new Date(Date.UTC(year, month, day) - IST_OFFSET_MS);
+}
+
+/** First and last instant of the IST day containing `date`. */
+export function istDayRange(date: Date): { start: Date; end: Date } {
+  const { year, month, day } = istParts(date);
+  const start = istMidnight(year, month, day);
+  return { start, end: new Date(start.getTime() + DAY_MS - 1) };
+}
+
+/** Monday–Sunday days containing `anchor` (each at IST midnight). */
+export function getWeekDays(anchor: Date): Date[] {
+  const { year, month, day, weekday } = istParts(anchor);
+  const monday = day - ((weekday + 6) % 7);
+  return Array.from({ length: 7 }, (_, i) => istMidnight(year, month, monday + i));
 }
 
 /** 6-week (42-day) grid for the month containing `anchor`, including leading/trailing days. */
 export function getMonthGridDays(anchor: Date): Date[] {
-  const firstOfMonth = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-  const leadingDays = (firstOfMonth.getDay() + 6) % 7; // Mon=0
-  const gridStart = new Date(firstOfMonth);
-  gridStart.setDate(firstOfMonth.getDate() - leadingDays);
-
-  return Array.from({ length: 42 }, (_, i) => {
-    const d = new Date(gridStart);
-    d.setDate(gridStart.getDate() + i);
-    return d;
-  });
+  const { year, month } = istParts(anchor);
+  const leadingDays = (istParts(istMidnight(year, month, 1)).weekday + 6) % 7; // Mon=0
+  return Array.from({ length: 42 }, (_, i) => istMidnight(year, month, 1 - leadingDays + i));
 }
 
-/** Start/end range covering a full week or month view, used to query Zoho. */
+/** Start/end range covering a full week or month view, used to load events. */
 export function getViewRange(view: "week" | "month", anchor: Date): { rangeStart: Date; rangeEnd: Date } {
-  if (view === "week") {
-    const days = getWeekDays(anchor);
-    const rangeStart = days[0];
-    const rangeEnd = new Date(days[6]);
-    rangeEnd.setHours(23, 59, 59, 999);
-    return { rangeStart, rangeEnd };
+  const days = view === "week" ? getWeekDays(anchor) : getMonthGridDays(anchor);
+  return { rangeStart: days[0], rangeEnd: istDayRange(days[days.length - 1]).end };
+}
+
+/** `date` moved by `count` months, kept inside the target month (31 Jan + 1 → 28 Feb, not 3 Mar). */
+export function addMonthsClamped(date: Date, count: number): Date {
+  const { year, month, day } = istParts(date);
+  const lastDay = new Date(Date.UTC(year, month + count + 1, 0)).getUTCDate();
+  const timeOfDay = date.getTime() - istDayRange(date).start.getTime();
+  return new Date(istMidnight(year, month + count, Math.min(day, lastDay)).getTime() + timeOfDay);
+}
+
+/** Only http(s) links may be opened from an event; anything else (javascript:, plain text) is null. */
+export function safeMeetingUrl(link: string | null | undefined): string | null {
+  try {
+    const url = new URL((link ?? "").trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
   }
-  const days = getMonthGridDays(anchor);
-  const rangeStart = days[0];
-  const rangeEnd = new Date(days[days.length - 1]);
-  rangeEnd.setHours(23, 59, 59, 999);
-  return { rangeStart, rangeEnd };
 }
 
 export function isSameDay(
@@ -60,11 +82,7 @@ export function isSameDay(
   const dateB = b instanceof Date ? b : new Date(b);
   if (isNaN(dateA.getTime()) || isNaN(dateB.getTime())) return false;
 
-  return (
-    dateA.getFullYear() === dateB.getFullYear() &&
-    dateA.getMonth() === dateB.getMonth() &&
-    dateA.getDate() === dateB.getDate()
-  );
+  return istDayRange(dateA).start.getTime() === istDayRange(dateB).start.getTime();
 }
 
 /** Format a date like "Jul 29" */
@@ -150,10 +168,7 @@ export type EventDateTimeErrors = { start?: string; end?: string };
 export function validateEventDateTime(start: Date, end: Date, now: Date = new Date()): EventDateTimeErrors {
   const errors: EventDateTimeErrors = {};
 
-  const startDateOnly = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  const todayOnly = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  if (startDateOnly < todayOnly) {
+  if (start < istDayRange(now).start) {
     errors.start = "You cannot schedule an event for a previous date.";
   } else if (start.getTime() <= now.getTime()) {
     errors.start = "Start time must be later than the current time.";
@@ -162,16 +177,32 @@ export function validateEventDateTime(start: Date, end: Date, now: Date = new Da
   if (!errors.start) {
     if (end.getTime() <= start.getTime()) {
       errors.end = "End time must be later than start time.";
-    } else if (
-      end.getFullYear() !== start.getFullYear() ||
-      end.getMonth() !== start.getMonth() ||
-      end.getDate() !== start.getDate()
-    ) {
+    } else if (!isSameDay(start, end)) {
       errors.end = "Event cannot continue into the next day. Please select an end time on the same date.";
     }
   }
 
   return errors;
+}
+
+/**
+ * Suggested start for a new 30-minute meeting: 5 PM IST today; once that's (nearly) past, the next
+ * half hour; when no half hour is left before midnight, 5 PM tomorrow.
+ */
+export function defaultMeetingStart(now: Date = new Date()): Date {
+  const HALF_HOUR = 30 * 60_000;
+  const FIVE_PM = 17 * 60 * 60_000;
+  const { start: today } = istDayRange(now);
+  // A few minutes to fill in the form before the time passes.
+  const earliest = now.getTime() + 5 * 60_000;
+
+  const fivePm = today.getTime() + FIVE_PM;
+  if (fivePm >= earliest) return new Date(fivePm);
+
+  // IST half hours are UTC half hours too, so rounding the timestamp is enough.
+  const next = Math.ceil(earliest / HALF_HOUR) * HALF_HOUR;
+  const tomorrow = today.getTime() + DAY_MS;
+  return new Date(next + HALF_HOUR < tomorrow ? next : tomorrow + FIVE_PM);
 }
 
 /** Event titles: same title case as task / iNotes titles (keeps "TTG", "iNote" as typed). */

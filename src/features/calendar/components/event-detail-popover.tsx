@@ -2,15 +2,12 @@
 
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { UserName } from "@/components/shared/user-card";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { X, Pencil, Trash2, Clock, Crown, User as UserIcon, Loader2, Repeat } from "lucide-react";
+import { X, Pencil, Trash2, Clock, Crown, User as UserIcon, Loader2, Repeat, MapPin, Link as LinkIcon } from "lucide-react";
 import { deleteCalendarEvent, type DeleteEventState } from "../actions/delete-event";
-import {
-  respondToCalendarInvite,
-  type RespondToInviteState,
-} from "../actions/respond-to-invite";
-import { formatFullDate } from "../utils";
+import { respondToCalendarInvite } from "../actions/respond-to-invite";
+import { CALENDAR_TIMEZONE, formatFullDate, isSameDay, istParts, safeMeetingUrl } from "../utils";
 import { describeRule } from "../recurrence";
 import type { CalendarEventView } from "../queries";
 
@@ -22,6 +19,16 @@ type Props = {
   onRespond?: (status: string) => void;
 };
 
+type InviteResponse = "accept" | "tentative" | "decline";
+
+const RESPONSES: { response: InviteResponse; status: string; label: string; activeClass: string }[] = [
+  { response: "accept", status: "ACCEPTED", label: "Accept", activeClass: "border-success/30 bg-success/10 text-success" },
+  { response: "tentative", status: "TENTATIVE", label: "Maybe", activeClass: "border-warning/30 bg-warning/10 text-warning" },
+  { response: "decline", status: "DECLINED", label: "Decline", activeClass: "border-destructive/30 bg-destructive/10 text-destructive" },
+];
+
+const STATUS_ALIASES: Record<string, string> = { ACCEPT: "ACCEPTED", DECLINE: "DECLINED", MAYBE: "TENTATIVE" };
+
 export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, onRespond }: Props) {
   const router = useRouter();
   const [localStatus, setLocalStatus] = useState<string | null>(null);
@@ -30,28 +37,48 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
     deleteCalendarEvent,
     {},
   );
-  const [respondState, respondAction, respondPending] = useActionState<
-    RespondToInviteState,
-    FormData
-  >(respondToCalendarInvite, {});
+  const [respondPending, startRespond] = useTransition();
+  const [pendingResponse, setPendingResponse] = useState<InviteResponse | null>(null);
+  const [respondError, setRespondError] = useState<string | null>(null);
 
-  const isOrganizer =
-    !event.organizerEmail || event.organizerEmail.toLowerCase() === currentUserEmail.toLowerCase();
+  const isFromZoho = event.source === "zoho";
+  // A Zoho event without an organizer isn't necessarily the user's own.
+  const isOrganizer = event.organizerEmail
+    ? event.organizerEmail.toLowerCase() === currentUserEmail.toLowerCase()
+    : !isFromZoho;
 
-  if (deleteState.message === "deleted") {
+  // Close only once the server has deleted it; a refusal or failure stays on screen instead.
+  const isDeleted = deleteState.message === "deleted";
+  useEffect(() => {
+    if (!isDeleted) return;
     router.refresh();
     onClose();
-    return null;
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDeleted]);
+  if (isDeleted) return null;
+
+  // Older views carry the location inside the description ("Location: …").
+  const isLocationText = event.description?.startsWith("Location: ") ?? false;
+  const location = event.location || (isLocationText ? event.description.replace("Location: ", "") : "");
+  const description = isLocationText ? "" : event.description;
+  const meetingUrl = safeMeetingUrl(event.meetingLink);
 
   // Format Date Badge (e.g. Month: "AUGUST", Day: "17")
-  const monthName = new Intl.DateTimeFormat("en-US", { month: "long" }).format(event.start).toUpperCase();
-  const dayNum = event.start.getDate();
+  const monthName = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: CALENDAR_TIMEZONE })
+    .format(event.start)
+    .toUpperCase();
+  const dayNum = istParts(event.start).day;
 
   // Format Time Range (e.g. "Today (04:30 PM to 05:30 PM)")
-  const startTimeStr = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true }).format(event.start);
-  const endTimeStr = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true }).format(event.end);
-  const isToday = new Date().toDateString() === event.start.toDateString();
+  const timeFormat = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: CALENDAR_TIMEZONE,
+  });
+  const startTimeStr = timeFormat.format(event.start);
+  const endTimeStr = timeFormat.format(event.end);
+  const isToday = isSameDay(new Date(), event.start);
   const datePrefix = isToday ? "Today" : formatFullDate(event.start);
 
   // Attendees Stats Calculation
@@ -70,14 +97,27 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
   });
 
   const rawStatus = (localStatus || currentUserAttendee?.status)?.toUpperCase() || "NEEDS_ACTION";
-  const currentUserStatus =
-    rawStatus === "ACCEPT" ? "ACCEPTED" : rawStatus === "DECLINE" ? "DECLINED" : rawStatus;
+  const currentUserStatus = STATUS_ALIASES[rawStatus] ?? rawStatus;
+  const canRespond = !isOrganizer && !isFromZoho && Boolean(currentUserAttendee);
 
-  const hasResponded =
-    currentUserStatus === "ACCEPTED" ||
-    currentUserStatus === "DECLINED" ||
-    currentUserStatus === "TENTATIVE" ||
-    currentUserStatus === "MAYBE";
+  function respond(response: InviteResponse, status: string) {
+    setPendingResponse(response);
+    setRespondError(null);
+    startRespond(async () => {
+      const formData = new FormData();
+      formData.set("eventId", event.id);
+      formData.set("response", response);
+      const result = await respondToCalendarInvite({}, formData);
+      // The new answer is shown only once it's saved.
+      if (result.message === "responded") {
+        setLocalStatus(status);
+        onRespond?.(status);
+        router.refresh();
+      } else {
+        setRespondError(result.message ?? "Could not save your answer. Please try again.");
+      }
+    });
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-overlay backdrop-blur-xs animate-in fade-in duration-200">
@@ -126,16 +166,6 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
                 <h3 className="text-lg font-bold text-foreground truncate leading-snug">
                   {event.title}
                 </h3>
-
-                {/* Organizer Profile Pill / Tag */}
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-xs text-foreground">
-                  <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
-                  <span className="font-medium truncate max-w-[150px]">
-                    {event.description?.startsWith("Location: ")
-                      ? event.description.replace("Location: ", "")
-                      : event.description || "test"}
-                  </span>
-                </div>
               </div>
             </div>
 
@@ -143,7 +173,7 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
             <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
               <Clock size={15} className="text-muted-foreground shrink-0" />
               <span>
-                {datePrefix} ({startTimeStr} to {endTimeStr})
+                {datePrefix} ({event.isAllDay ? "All day" : `${startTimeStr} to ${endTimeStr}`})
               </span>
               <span className="text-muted-foreground font-semibold">Asia/Calcutta</span>
             </div>
@@ -153,6 +183,35 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
                 <Repeat size={14} className="text-muted-foreground shrink-0" />
                 <span>{describeRule(event.recurrenceRule, event.start)}</span>
               </div>
+            )}
+
+            {location && (
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <MapPin size={15} className="shrink-0" />
+                <span className="min-w-0 break-words">{location}</span>
+              </div>
+            )}
+
+            {event.meetingLink && (
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <LinkIcon size={15} className="shrink-0" />
+                {meetingUrl ? (
+                  <a
+                    href={meetingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-w-0 break-all font-medium text-primary hover:underline"
+                  >
+                    {event.meetingLink}
+                  </a>
+                ) : (
+                  <span className="min-w-0 break-all">{event.meetingLink}</span>
+                )}
+              </div>
+            )}
+
+            {description && (
+              <p className="whitespace-pre-wrap break-words text-xs text-foreground">{description}</p>
             )}
 
             {/* Host Indicator */}
@@ -168,10 +227,14 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
             <div className="text-xs text-foreground font-medium">
               {isOrganizer ? (
                 <span>You&apos;re the host of this meeting. Get started!</span>
+              ) : currentUserStatus === "TENTATIVE" ? (
+                <span className="text-warning font-semibold">You may attend this event.</span>
               ) : currentUserStatus === "ACCEPTED" ? (
                 <span className="text-success font-semibold">✓ You have accepted this invitation.</span>
               ) : currentUserStatus === "DECLINED" ? (
                 <span className="text-destructive font-semibold">✕ You declined this invitation.</span>
+              ) : isFromZoho && !currentUserAttendee ? (
+                <span>This event is in your Zoho Calendar.</span>
               ) : (
                 <span>You are invited to participate in this event.</span>
               )}
@@ -243,75 +306,50 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
             </div>
           </div>
 
-          {respondState.message && respondState.message !== "responded" && (
+          {respondError && (
             <p className="text-xs text-destructive bg-destructive/10 p-2.5 rounded border border-destructive/20">
-              {respondState.message}
+              {respondError}
+            </p>
+          )}
+          {deleteState.message && (
+            <p className="text-xs text-destructive bg-destructive/10 p-2.5 rounded border border-destructive/20">
+              {deleteState.message}
             </p>
           )}
         </div>
 
         {/* Action Footer */}
         <div className="bg-background border-t border-border px-6 py-4 flex items-center justify-end gap-3">
-          {!isOrganizer && (
-            <>
-              {hasResponded ? (
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-full px-4 py-1.5 text-xs font-semibold border ${
-                      currentUserStatus === "ACCEPTED"
-                        ? "bg-success/10 border-success/30 text-success"
-                        : "bg-danger/10 border-danger/30 text-danger"
-                    }`}
-                  >
-                    {currentUserStatus === "ACCEPTED" ? "✓ Accepted" : "✕ Declined"}
-                  </span>
-                </div>
-              ) : (
-                <>
-                  <form
-                    action={async (formData) => {
-                      setLocalStatus("ACCEPTED");
-                      onRespond?.("ACCEPTED");
-                      await respondAction(formData);
-                      router.refresh();
-                    }}
-                  >
-                    <input type="hidden" name="eventId" value={event.id} />
-                    <input type="hidden" name="response" value="accept" />
-                    <button
-                      type="submit"
-                      disabled={respondPending}
-                      className="flex items-center gap-1.5 rounded-full bg-success px-5 py-2 text-xs font-semibold text-success-foreground hover:opacity-90 disabled:opacity-50 transition-all shadow-2xs"
-                    >
-                      {respondPending && <Loader2 size={13} className="animate-spin" />}
-                      Accept
-                    </button>
-                  </form>
-                  <form
-                    action={async (formData) => {
-                      setLocalStatus("DECLINED");
-                      onRespond?.("DECLINED");
-                      await respondAction(formData);
-                      router.refresh();
-                    }}
-                  >
-                    <input type="hidden" name="eventId" value={event.id} />
-                    <input type="hidden" name="response" value="decline" />
-                    <button
-                      type="submit"
-                      disabled={respondPending}
-                      className="flex items-center gap-1.5 rounded-full border border-border bg-card px-5 py-2 text-xs font-semibold text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-                    >
-                      {respondPending && <Loader2 size={13} className="animate-spin" />}
-                      Decline
-                    </button>
-                  </form>
-                </>
-              )}
-            </>
+          {isFromZoho && (
+            <p className="mr-auto text-xs text-muted-foreground">
+              This event was created in Zoho Calendar. Change or answer it there.
+            </p>
           )}
 
-          {isOrganizer && (
+          {/* The current answer is highlighted; picking another one changes it. */}
+          {canRespond &&
+            RESPONSES.map(({ response, status, label, activeClass }) => {
+              const isCurrent = currentUserStatus === status;
+              return (
+                <button
+                  key={response}
+                  type="button"
+                  aria-pressed={isCurrent}
+                  disabled={respondPending || isCurrent}
+                  onClick={() => respond(response, status)}
+                  className={`flex items-center gap-1.5 rounded-full border px-5 py-2 text-xs font-semibold transition-colors ${
+                    isCurrent
+                      ? activeClass
+                      : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                  }`}
+                >
+                  {respondPending && pendingResponse === response && <Loader2 size={13} className="animate-spin" />}
+                  {label}
+                </button>
+              );
+            })}
+
+          {isOrganizer && !isFromZoho && (
             <>
               <button
                 type="button"
@@ -321,14 +359,12 @@ export function EventDetailPopover({ event, currentUserEmail, onClose, onEdit, o
                 <Pencil size={13} /> Update Meeting
               </button>
               <form
-                action={async (formData) => {
+                action={(formData) => {
                   const confirmMessage = event.recurrenceRule
                     ? "This is a recurring event. Deleting it will remove the entire series. Continue?"
                     : "Are you sure you want to delete this event?";
                   if (confirm(confirmMessage)) {
-                    await deleteAction(formData);
-                    router.refresh();
-                    onClose();
+                    deleteAction(formData);
                   }
                 }}
               >

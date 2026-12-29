@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { getValidZohoAccessToken, listZohoCalendars } from "@/lib/zoho-calendar";
+import { getOwnZohoAccessToken, listZohoCalendars } from "@/lib/zoho-calendar";
 
 export async function GET() {
   const session = await auth();
@@ -9,7 +9,7 @@ export async function GET() {
   }
 
   try {
-    const tokenInfo = await getValidZohoAccessToken(session.user.id);
+    const tokenInfo = await getOwnZohoAccessToken(session.user.id);
     if (!tokenInfo) {
       return NextResponse.json(
         { error: "Zoho Calendar account not connected. Please connect via OAuth first." },

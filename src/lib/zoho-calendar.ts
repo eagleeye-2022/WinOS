@@ -73,6 +73,8 @@ export type NewZohoEventInput = {
   isAllDay: boolean;
   timezone: string;
   attendeeEmails: string[];
+  /** Answers to keep, by lower-case email. Anyone not listed is sent as not answered yet. */
+  attendeeStatuses?: Map<string, string>;
   rrule?: string;
 };
 
@@ -255,9 +257,16 @@ export async function getMasterZohoToken(): Promise<{ accessToken: string; apiDo
  * it first if it's expired/about to expire. Returns null if the user hasn't
  * connected a Zoho account yet.
  */
-export async function getValidZohoAccessToken(
-  userId: string,
-): Promise<{ accessToken: string; apiDomain: string; calendarUid: string | null } | null> {
+export async function getValidZohoAccessToken(userId: string): Promise<ZohoToken | null> {
+  // Falls back to the shared organization account. Only for writing WinOS events to Zoho — never
+  // use it to list events, or everyone would see the whole organization's calendar.
+  return (await getOwnZohoAccessToken(userId)) ?? (await getMasterZohoToken());
+}
+
+export type ZohoToken = { accessToken: string; apiDomain: string; calendarUid: string | null };
+
+/** Token for the user's own connected Zoho account; null when they haven't connected one. */
+export async function getOwnZohoAccessToken(userId: string): Promise<ZohoToken | null> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const account = (await (db as any).zohoAccount.findUnique({ where: { userId } })) as
     | ZohoAccountRow
@@ -294,16 +303,6 @@ export async function getValidZohoAccessToken(
       accessToken,
       apiDomain,
       calendarUid,
-    };
-  }
-
-  // Option 2 Fallback: Organization Master Account
-  const master = await getMasterZohoToken();
-  if (master) {
-    return {
-      accessToken: master.accessToken,
-      apiDomain: master.apiDomain,
-      calendarUid: master.calendarUid,
     };
   }
 
@@ -424,8 +423,9 @@ function buildEventData(input: NewZohoEventInput) {
     description: input.description ?? "",
     dateandtime: {
       timezone: input.timezone,
-      start: toZohoDateTimeString(input.start),
-      end: toZohoDateTimeString(input.end),
+      // All-day events take plain dates.
+      start: input.isAllDay ? toZohoDateString(input.start) : toZohoDateTimeString(input.start),
+      end: input.isAllDay ? toZohoDateString(input.end) : toZohoDateTimeString(input.end),
     },
     isallday: input.isAllDay,
   };
@@ -435,7 +435,10 @@ function buildEventData(input: NewZohoEventInput) {
   }
 
   if (input.attendeeEmails && input.attendeeEmails.length > 0) {
-    eventdata.attendees = input.attendeeEmails.map((email) => ({ email, status: "NEEDS-ACTION" }));
+    eventdata.attendees = input.attendeeEmails.map((email) => ({
+      email,
+      status: input.attendeeStatuses?.get(email.toLowerCase()) ?? "NEEDS-ACTION",
+    }));
   }
 
   return eventdata;
@@ -505,51 +508,123 @@ export async function deleteZohoEvent(
   });
 }
 
-/**
- * There is no dedicated RSVP endpoint. Responding to an invite means: read
- * the event to get its current attendees + etag, flip the responding user's
- * own attendee status, then PUT the full event back with that etag.
- */
-export async function respondToZohoEvent(
-  accessToken: string,
-  apiDomain: string,
-  calendarUid: string,
-  eventId: string,
-  currentUserEmail: string,
-  response: "accept" | "decline" | "tentative",
-): Promise<void> {
-  const event = await getZohoEventById(accessToken, apiDomain, calendarUid, eventId);
+// ── Zoho copies of WinOS events ──────────────────────────────────────────────
+// A WinOS event is copied to its organizer's calendar, or to the organization calendar when they
+// hadn't connected Zoho. Changing the copy needs that same account, and Zoho's current etag (it
+// changes on every edit), so both are looked up fresh each time. These return false when the copy
+// can't be found, e.g. it was deleted in Zoho.
 
-  const updatedAttendees = event.attendees.map((a) =>
-    a.email.toLowerCase() === currentUserEmail.toLowerCase()
-      ? { ...a, status: RSVP_STATUS[response] }
-      : a,
-  );
+type SyncedEvent = { token: ZohoToken & { calendarUid: string }; event: ZohoEvent };
 
-  const eventdata = {
-    title: event.title,
-    description: event.description ?? "",
-    dateandtime: {
-      timezone: event.timezone,
-      start: event.start,
-      end: event.end,
-    },
-    isallday: event.isAllDay,
-    attendees: updatedAttendees,
-    etag: event.etag,
-  };
+async function findSyncedZohoEvent(organizerId: string, zohoEventId: string): Promise<SyncedEvent | null> {
+  const sources = [() => getOwnZohoAccessToken(organizerId), () => getMasterZohoToken()];
+  for (const getToken of sources) {
+    try {
+      const token = await getToken();
+      if (!token?.calendarUid) continue;
+      const { accessToken, apiDomain, calendarUid } = token;
+      const event = await getZohoEventById(accessToken, apiDomain, calendarUid, zohoEventId);
+      if (event.id && event.etag) return { token: { accessToken, apiDomain, calendarUid }, event };
+    } catch (err) {
+      console.warn("[zoho] Event not readable with this account:", err);
+    }
+  }
+  return null;
+}
 
-  await putOrPostEventData(
-    accessToken,
-    apiDomain,
-    `/calendars/${calendarUid}/events/${eventId}`,
-    "PUT",
-    eventdata,
+const statusesOf = (event: ZohoEvent) =>
+  new Map(event.attendees.flatMap((a) => (a.status ? [[a.email.toLowerCase(), a.status] as const] : [])));
+
+export async function updateSyncedZohoEvent(
+  organizerId: string,
+  zohoEventId: string,
+  input: NewZohoEventInput,
+): Promise<boolean> {
+  const found = await findSyncedZohoEvent(organizerId, zohoEventId);
+  if (!found) return false;
+  const { token, event } = found;
+  await updateZohoEvent(
+    token.accessToken,
+    token.apiDomain,
+    token.calendarUid,
+    zohoEventId,
+    { ...input, attendeeStatuses: statusesOf(event) },
     event.etag,
   );
+  return true;
+}
+
+export async function deleteSyncedZohoEvent(organizerId: string, zohoEventId: string): Promise<boolean> {
+  const found = await findSyncedZohoEvent(organizerId, zohoEventId);
+  if (!found) return false;
+  const { token, event } = found;
+  await deleteZohoEvent(token.accessToken, token.apiDomain, token.calendarUid, zohoEventId, event.etag);
+  return true;
+}
+
+/**
+ * There is no dedicated RSVP endpoint: the whole event is sent back with one attendee's status
+ * changed. Everything else (dates, repeat rule, other answers) must be included or Zoho drops it.
+ */
+export async function respondToSyncedZohoEvent(
+  organizerId: string,
+  zohoEventId: string,
+  attendeeEmail: string,
+  response: "accept" | "decline" | "tentative",
+): Promise<boolean> {
+  const found = await findSyncedZohoEvent(organizerId, zohoEventId);
+  if (!found) return false;
+  const { token, event } = found;
+  const start = parseZohoDate(event.start);
+  const end = parseZohoDate(event.end);
+  if (!start || !end) return false;
+
+  await updateZohoEvent(
+    token.accessToken,
+    token.apiDomain,
+    token.calendarUid,
+    zohoEventId,
+    {
+      title: event.title,
+      description: event.description,
+      start,
+      end,
+      isAllDay: event.isAllDay,
+      timezone: event.timezone ?? "Asia/Kolkata",
+      attendeeEmails: event.attendees.map((a) => a.email),
+      attendeeStatuses: statusesOf(event).set(attendeeEmail.toLowerCase(), RSVP_STATUS[response]),
+      rrule: event.rrule,
+    },
+    event.etag,
+  );
+  return true;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Reads the date formats Zoho returns, none of which `new Date()` accepts:
+ * "20170718T205000+0530", "20170718T150000Z", "20170718T205000" and "20170718" (the last two
+ * have no timezone and are taken as IST). Null when it isn't a date.
+ */
+export function parseZohoDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const text = String(value).trim().replace(/%2B/i, "+");
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(text);
+  let iso = text;
+  if (m) {
+    const [, y, mo, d, h = "00", mi = "00", s = "00", zone = "+05:30"] = m;
+    const offset = /^z$/i.test(zone) ? "Z" : `${zone.slice(0, 3)}:${zone.slice(-2)}`;
+    iso = `${y}-${mo}-${d}T${h}:${mi}:${s}${offset}`;
+  }
+  const date = new Date(iso);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+/** yyyyMMdd of the IST date, used for all-day events. */
+function toZohoDateString(date: Date): string {
+  return new Date(date.getTime() + 330 * 60_000).toISOString().slice(0, 10).replace(/-/g, "");
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function normalizeZohoEvent(raw: any): ZohoEvent {

@@ -24,8 +24,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(calendarUrl);
   }
 
-  if (state && expectedState && state !== expectedState) {
-    console.warn(`[zoho:callback] State mismatch (got: ${state}, expected: ${expectedState}). Proceeding with code exchange...`);
+  // The state must match the one this browser was given in /api/auth/zoho/login. Without this,
+  // a crafted link could connect someone else's Zoho account to the signed-in user.
+  if (!state || !expectedState || state !== expectedState) {
+    console.warn("[zoho:callback] OAuth state missing or mismatched — connection refused.");
+    calendarUrl.searchParams.set("error", "The connection request expired or could not be verified.");
+    const response = NextResponse.redirect(calendarUrl);
+    response.cookies.delete(STATE_COOKIE);
+    return response;
   }
 
   try {

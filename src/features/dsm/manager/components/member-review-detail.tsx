@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useRef, useTransition, useEffect, startTransition } from "react";
+import { useActionState, useState, useRef, useTransition, useEffect, startTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -34,9 +34,9 @@ import { updateLearningText, type UpdateLearningState } from "../actions/update-
 import { editBlocker, type EditBlockerState } from "@/features/blockers/actions/edit-blocker";
 import { deleteBlocker, type DeleteBlockerState } from "@/features/blockers/actions/delete-blocker";
 import { addBlocker, type AddBlockerState } from "@/features/blockers/actions/add-blocker";
-import { editSupport, type EditSupportState } from "@/features/support-needed/actions/edit-support";
+import { editSupport } from "@/features/support-needed/actions/edit-support";
 import { deleteSupport, type DeleteSupportState } from "@/features/support-needed/actions/delete-support";
-import { addSupport, type AddSupportState } from "@/features/support-needed/actions/add-support";
+import { addSupport } from "@/features/support-needed/actions/add-support";
 import { parkNewTask, updateParkedTask, removeParkedTask, moveParkedTaskToToday } from "@/features/dsm/actions/parking-lot";
 import { nextFreePriority } from "@/features/dsm/next-priority";
 import { DayPickerChip } from "@/components/shared/day-picker-chip";
@@ -52,7 +52,7 @@ import { renderTextWithMentions } from "@/components/shared/mention-text";
 import { EventDialog } from "@/features/calendar/components/event-dialog";
 import { TaskAuditHistoryPopover } from "@/features/dsm/components/task-audit-history-popover";
 import { deleteCalendarEvent, type DeleteEventState } from "@/features/calendar/actions/delete-event";
-import { linkSupportNeedEvent } from "@/features/support-needed/actions/link-support-event";
+import { defaultMeetingStart } from "@/features/calendar/utils";
 import type { CalendarEventView } from "@/features/calendar/queries";
 import { MemberTaskTimerBadge } from "./member-task-timer-badge";import { ProjectTaskStatusPill } from "@/features/dsm/components/project-task-status-pill";
 import { ProjectTaskSelectors, projectSelectOptions } from "@/features/dsm/components/project-task-selectors";
@@ -145,6 +145,9 @@ function supportEventToView(event: {
   start: Date;
   end: Date;
   isAllDay: boolean;
+  location: string | null;
+  meetingLink: string | null;
+  recurrenceRule: string | null;
   updatedAt: Date;
   organizer: { email: string } | null;
   attendees: { email: string; status: string }[];
@@ -159,6 +162,9 @@ function supportEventToView(event: {
     isAllDay: event.isAllDay,
     organizerEmail: event.organizer?.email,
     attendees: event.attendees,
+    location: event.location ?? "",
+    meetingLink: event.meetingLink ?? "",
+    recurrenceRule: parseRule(event.recurrenceRule),
   };
 }
 
@@ -793,6 +799,8 @@ function AddBlockerRow({ entryId, teamMembers = [] }: { entryId: string; teamMem
 
 // ── Manager: Edit Support Needed ─────────────────────────────────────────────
 
+const SUPPORT_SAVE_FAILED = "Could not save. Please try again.";
+
 function EditSupportRow({
   supportId,
   initialText,
@@ -820,7 +828,29 @@ function EditSupportRow({
   };
 
   const [mentionedUserIds, setMentionedUserIds] = useState<string[]>(getInitialIds);
-  const [, action, pending] = useActionState<EditSupportState, FormData>(editSupport, {});
+  const [pending, startSaving] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  // Closes only once the change is saved; otherwise the text stays, with the reason.
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (pending) return;
+    const formData = new FormData(e.currentTarget);
+    setError(null);
+    startSaving(async () => {
+      try {
+        const result = await editSupport({}, formData);
+        if (result.message === "updated") {
+          setEditing(false);
+          router.refresh();
+        } else {
+          setError(result.message ?? SUPPORT_SAVE_FAILED);
+        }
+      } catch {
+        setError(SUPPORT_SAVE_FAILED);
+      }
+    });
+  };
 
   if (initialText !== prevInitialText) {
     setPrevInitialText(initialText);
@@ -861,14 +891,7 @@ function EditSupportRow({
   }
 
   return (
-    <form
-      action={async (fd) => {
-        await action(fd);
-        setEditing(false);
-        router.refresh();
-      }}
-      className="flex flex-1 items-center gap-1.5"
-    >
+    <form onSubmit={handleSubmit} className="flex flex-1 flex-wrap items-center gap-1.5">
       <input type="hidden" name="supportId" value={supportId} />
       <input type="hidden" name="mentionedUserId" value={mentionedUserIds.join(",")} />
 
@@ -898,12 +921,14 @@ function EditSupportRow({
         onClick={() => {
           setEditing(false);
           setMentionedUserIds(getInitialIds());
+          setError(null);
         }}
         title="Cancel"
         className="rounded-md p-1.5 text-muted-foreground hover:bg-accent transition-colors"
       >
         <X size={16} strokeWidth={2} />
       </button>
+      {error && <p className="basis-full text-xs text-destructive">{error}</p>}
     </form>
   );
 }
@@ -992,11 +1017,14 @@ function AddSupportRow({
   onScheduleMeeting?: (
     title: string,
     participantIds: string[],
-    onCreated?: (eventView: CalendarEventView) => void
+    onSaved?: (eventView: CalendarEventView) => void,
+    /** The meeting already scheduled for this row: edit it instead of creating another. */
+    scheduled?: CalendarEventView
   ) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  const [state, action, pending] = useActionState<AddSupportState, FormData>(addSupport, {});
+  const [pending, startSaving] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [mentionedUserIds, setMentionedUserIds] = useState<string[]>([]);
   const [scheduledEvent, setScheduledEvent] = useState<CalendarEventView | null>(null);
@@ -1006,9 +1034,41 @@ function AddSupportRow({
   const openScheduler = () => {
     const titleText = text.trim() ? `Support Needed: ${text.trim()}` : "Support Needed Meeting";
     schedulingRef.current = true;
-    onScheduleMeeting?.(titleText, mentionedUserIds, (createdView) => {
-      schedulingRef.current = false;
-      setScheduledEvent(createdView);
+    onScheduleMeeting?.(
+      titleText,
+      mentionedUserIds,
+      (savedView) => {
+        schedulingRef.current = false;
+        setScheduledEvent(savedView);
+        // A row needs text to be saved, so one left blank takes the meeting's title.
+        setText((prev) => (prev.trim() ? prev : savedView.title));
+      },
+      scheduledEvent ?? undefined,
+    );
+  };
+
+  const close = () => {
+    setAdding(false);
+    setText("");
+    setMentionedUserIds([]);
+    setScheduledEvent(null);
+    setError(null);
+  };
+
+  // Closes only once the row is saved; otherwise the text stays, with the reason.
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (pending) return;
+    const formData = new FormData(e.currentTarget);
+    setError(null);
+    startSaving(async () => {
+      try {
+        const result = await addSupport({}, formData);
+        if (result.message === "created") close();
+        else setError(result.message ?? SUPPORT_SAVE_FAILED);
+      } catch {
+        setError(SUPPORT_SAVE_FAILED);
+      }
     });
   };
 
@@ -1038,13 +1098,7 @@ function AddSupportRow({
 
   return (
     <form
-      action={async (fd) => {
-        await action(fd);
-        setAdding(false);
-        setText("");
-        setMentionedUserIds([]);
-        setScheduledEvent(null);
-      }}
+      onSubmit={handleSubmit}
       onFocus={() => {
         // Focus is back in the form (dialog closed or cancelled) — blur auto-save is allowed again.
         schedulingRef.current = false;
@@ -1111,12 +1165,7 @@ function AddSupportRow({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setAdding(false);
-              setText("");
-              setMentionedUserIds([]);
-              setScheduledEvent(null);
-            }}
+            onClick={close}
             title="Cancel"
             className="rounded-md p-1.5 text-muted-foreground hover:bg-accent transition-colors"
           >
@@ -1124,9 +1173,7 @@ function AddSupportRow({
           </button>
         </div>
       </div>
-      {state.message && state.message !== "created" && (
-        <p className="text-xs text-destructive">{state.message}</p>
-      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );
 }
@@ -3545,7 +3592,8 @@ function EntryExpanded({
     title: string;
     participantIds: string[];
     event?: CalendarEventView;
-    onCreated?: (eventView: CalendarEventView) => void;
+    /** For a row that isn't saved yet, which keeps the meeting itself. */
+    onSaved?: (eventView: CalendarEventView) => void;
   } | null>(null);
   const [localEvents, setLocalEvents] = useState<Record<string, CalendarEventView>>({});
 
@@ -3794,8 +3842,12 @@ function EntryExpanded({
           <AddSupportRow
             entryId={entry.id}
             teamMembers={teamMembers}
-            onScheduleMeeting={(title, participantIds, onCreated) =>
-              setScheduleModal({ mode: "create", title, participantIds: withMember(participantIds), onCreated })
+            onScheduleMeeting={(title, participantIds, onSaved, scheduled) =>
+              setScheduleModal(
+                scheduled
+                  ? { mode: "edit", title: scheduled.title, participantIds: [], event: scheduled, onSaved }
+                  : { mode: "create", title, participantIds: withMember(participantIds), onSaved },
+              )
             }
           />
       </div>
@@ -3823,11 +3875,8 @@ function EntryExpanded({
           mode={scheduleModal.mode}
           event={scheduleModal.event}
           defaultTitle={scheduleModal.title}
-          defaultStart={scheduleModal.mode === "create" ? (() => {
-            const d = new Date();
-            d.setHours(17, 0, 0, 0);
-            return d;
-          })() : undefined}
+          defaultStart={scheduleModal.mode === "create" ? defaultMeetingStart() : undefined}
+          linkSupportNeedId={scheduleModal.supportId}
           defaultParticipantIds={scheduleModal.participantIds}
           internalUsers={teamMembers.map((m) => ({ id: m.id, name: m.name ?? null, email: m.email }))}
           currentUserId={currentUserId}
@@ -3836,17 +3885,10 @@ function EntryExpanded({
             if (scheduleModal.supportId) {
               const sId = scheduleModal.supportId;
               setLocalEvents((prev) => ({ ...prev, [sId]: view }));
-              if (scheduleModal.mode === "create") {
-                void linkSupportNeedEvent(sId, view.id).then(() => router.refresh());
-              } else {
-                router.refresh();
-              }
-            } else if (scheduleModal.onCreated) {
-              scheduleModal.onCreated(view);
-              router.refresh();
             } else {
-              router.refresh();
+              scheduleModal.onSaved?.(view);
             }
+            router.refresh();
           }}
         />
       )}
