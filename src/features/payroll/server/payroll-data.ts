@@ -16,6 +16,7 @@ import {
   normalizeSaturdaysOff,
 } from "@/features/attendance/utils";
 import { sandwichedDaysOf } from "@/features/leave/sandwich";
+import { ABSENCE_SANDWICH_PAD, loadAbsenceSandwich } from "@/features/leave/absence-sandwich-server";
 import {
   buildPayroll,
   monthIndexYear,
@@ -161,10 +162,12 @@ export async function loadPayroll(userIds: string[], month: string, withDays = t
   const people = users.map((u) => ({ ...u, saturdaysOff: normalizeSaturdaysOff(u.saturdaysOff) }));
 
   const [range, sandwich, salaries] = await Promise.all([
-    loadAttendanceRange(ids, firstKey, lastKey),
+    // Wider than the month: an absence just outside it can sandwich an off day inside it.
+    loadAttendanceRange(ids, addDaysToKey(firstKey, -ABSENCE_SANDWICH_PAD), addDaysToKey(lastKey, ABSENCE_SANDWICH_PAD)),
     sandwichLopByUser(people, firstKey, lastKey),
     loadSalaryHistory(ids),
   ]);
+  const absenceSandwich = await loadAbsenceSandwich(range, ids, firstKey, lastKey);
 
   return {
     month,
@@ -172,6 +175,9 @@ export async function loadPayroll(userIds: string[], month: string, withDays = t
     salaryAvailable: salaries.available,
     people: people.map((u): PersonPayroll => {
       const history = salaries.byUser.get(u.id) ?? [];
+      const sandwichDays = new Map(
+        (absenceSandwich.get(u.id)?.days ?? []).map((d) => [d.key, d.normalised ? ("NORMALISED" as const) : ("CHARGED" as const)])
+      );
       const { summary, days } = buildPayroll({
         month,
         todayKey,
@@ -183,6 +189,8 @@ export async function loadPayroll(userIds: string[], month: string, withDays = t
           resolved: d.resolved,
           isHoliday: Boolean(d.holiday),
           holidayName: d.holiday?.name ?? null,
+          sandwich: sandwichDays.get(d.key),
+          inSandwich: absenceSandwich.get(u.id)?.runKeys.has(d.key),
           checkIn: d.attendance?.checkInTime ?? null,
           checkOut: d.attendance?.checkOutTime ?? null,
           leaveName: d.leave ? `${d.leave.leaveType.name}${d.leave.status === "PENDING" ? " (pending)" : ""}` : null,

@@ -15,6 +15,11 @@ describe("memberDayBadge", () => {
     expect(memberDayBadge({ ...base, isOffDay: true })).toBe("REST_DAY");
   });
 
+  it("calls a Sunday Weekend and an off Saturday Rest Day", () => {
+    expect(memberDayBadge({ ...base, dateKey: "2026-12-13", isOffDay: true })).toBe("WEEKEND");
+    expect(memberDayBadge({ ...base, dateKey: "2026-12-12", isOffDay: true })).toBe("REST_DAY");
+  });
+
   it("shows On Leave on an approved full-day leave", () => {
     expect(memberDayBadge({ ...base, onFullDayLeave: true, nowMinutes: 12 * 60 })).toBe("ON_LEAVE");
   });

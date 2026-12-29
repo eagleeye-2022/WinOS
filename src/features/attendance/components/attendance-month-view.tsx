@@ -3,7 +3,7 @@
 import React from "react";
 import { AttendanceRecord } from "../types";
 import { cn } from "@/lib/utils";
-import { addDaysToKey, istDateKey, monthKeys, weekKeysFor } from "../utils";
+import { addDaysToKey, istDateKey, monthKeys, offDayLabel, weekKeysFor } from "../utils";
 import { TONE_DOT, TONE_TEXT, type PulseTone } from "@/components/pulse/pulse-ui";
 
 interface AttendanceMonthViewProps {
@@ -37,17 +37,23 @@ function cellLook(record: AttendanceRecord, isToday: boolean): { label: string; 
       };
     case "ACTION_REQUIRED":
       return record.actionRequiredType
-        ? { label: record.checkInTime ? "Check-out missing" : "Absent", tone: "red" }
+        ? { label: record.checkInTime ? "Check-out missing" : "Absent", sub: record.inSandwich ? "Sandwich" : undefined, tone: "red" }
         : { label: "Pending review", tone: "amber" };
     case "HOLIDAY":
+      if (record.sandwich && !record.sandwich.normalised) {
+        return { label: "Sandwich", sub: record.holidayInfo?.name || "Holiday", tone: "red" };
+      }
       return { label: "Holiday", sub: record.holidayInfo?.name, tone: "violet" };
     case "WEEKEND":
+      if (record.sandwich && !record.sandwich.normalised) {
+        return { label: "Sandwich", sub: offDayLabel(record.date), tone: "red" };
+      }
       return record.checkInTime
-        ? { label: "Present", sub: "Rest Day", tone: "green" }
-        : { label: "Rest Day", tone: "gray" };
+        ? { label: "Present", sub: offDayLabel(record.date), tone: "green" }
+        : { label: offDayLabel(record.date), tone: "gray" };
     default:
       // A manager marked the day absent (markAttendanceAbsentAction).
-      if (record.markedAbsent) return { label: "Absent", tone: "red" };
+      if (record.markedAbsent) return { label: "Absent", sub: record.inSandwich ? "Sandwich" : undefined, tone: "red" };
       return isToday ? { label: "Yet to check-in", tone: "gray" } : null;
   }
 }
@@ -76,7 +82,7 @@ const LEGEND: { label: string; tone: PulseTone }[] = [
   { label: "Leave / Half day / Early leave", tone: "amber" },
   { label: "Absent / Action required", tone: "red" },
   { label: "Holiday", tone: "violet" },
-  { label: "Rest Day", tone: "gray" },
+  { label: "Weekend / Rest Day", tone: "gray" },
 ];
 
 export function AttendanceMonthView({
@@ -203,6 +209,11 @@ export function AttendanceMonthView({
                     {look.sub && <p className="truncate pl-2.5 text-[11px] text-muted-foreground">{look.sub}</p>}
                   </div>
                 )
+              )}
+
+              {/* Every day of a sandwich, absences included: a vertical line down the left edge, as in the week list */}
+              {cell.isCurrentMonth && record?.inSandwich && (
+                <span aria-hidden className="absolute inset-y-2 left-0.5 w-1 rounded-full bg-rose-500 dark:bg-rose-400" />
               )}
 
               {/* Status strip along the bottom of the cell */}

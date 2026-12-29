@@ -24,7 +24,7 @@ import {
 } from "@/components/pulse/pulse-ui";
 import { TeamMemberAttendance } from "../types";
 import { getTeamAttendanceData } from "../queries/attendance-queries";
-import { formatShortDate, istDateKey } from "../utils";
+import { formatShortDate, istDateKey, offDayLabel } from "../utils";
 import { PersonAvatar } from "./person-avatar";
 import { UserName } from "@/components/shared/user-card";
 
@@ -47,6 +47,8 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
   const [workModeFilter, setWorkModeFilter] = useState("All");
   const [dateKey, setDateKey] = useState(() => istDateKey());
   const dateLabel = dateKey === istDateKey() ? `Today, ${formatShortDate(dateKey)}` : formatShortDate(dateKey);
+  /** What the "Rest Day" status is called on the chosen date (Sunday → "Weekend"). */
+  const offLabel = offDayLabel(dateKey);
   const [teamMembers, setTeamMembers] = useState<TeamMemberAttendance[]>([]);
   const [counts, setCounts] = useState({ total: 0, workingNow: 0, present: 0, halfDay: 0, onLeave: 0, absent: 0, notCheckedIn: 0, restDay: 0 });
   const [isLoading, setIsLoading] = useState(true);
@@ -120,7 +122,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
       value: counts.total,
       tone: "blue",
       icon: <Users className="h-4 w-4" />,
-      note: counts.restDay > 0 ? `${counts.restDay} on a rest day` : undefined,
+      note: counts.restDay > 0 ? `${counts.restDay} on a ${offLabel.toLowerCase()}` : undefined,
       onClick: pickStatus("All"),
       active: statusFilter === "All",
     },
@@ -184,7 +186,7 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
               <option value="On Leave">On Leave</option>
               <option value="Absent">Absent</option>
               <option value="Not Checked In">Not Checked In (today)</option>
-              <option value="Rest Day">Rest Day (incl. holidays)</option>
+              <option value="Rest Day">{offLabel} (incl. holidays)</option>
             </select>
             <select value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)} className={selectCls}>
               <option value="All">All Modes</option>
@@ -265,7 +267,11 @@ export function TeamAttendanceView({ onViewEmployee }: TeamAttendanceViewProps) 
                       {/* Status */}
                       <td className="px-4 py-3">
                         <StatusPill tone={tone}>
-                          {member.status === "On Leave" ? member.leaveType || "On Leave" : member.status}
+                          {member.status === "On Leave"
+                            ? member.leaveType || "On Leave"
+                            : member.status === "Rest Day"
+                            ? offLabel
+                            : member.status}
                         </StatusPill>
                       </td>
 

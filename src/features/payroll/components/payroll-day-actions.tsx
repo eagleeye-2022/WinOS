@@ -14,6 +14,7 @@ import { RegularizeAttendanceModal } from "@/features/attendance/components/regu
 import { ApplyLeaveModal } from "@/features/attendance/components/apply-leave-modal";
 import { CompensatoryRequestModal } from "@/features/attendance/components/compensatory-request-modal";
 import { editAttendanceTimesAction, markAttendanceAbsentAction } from "@/features/attendance/actions/attendance-actions";
+import { normaliseSandwichAction } from "@/features/attendance/actions/sandwich-actions";
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 
 type SelfAction = { kind: "regularize" | "leave" | "compoff"; date: string } | null;
@@ -77,6 +78,19 @@ export function PayrollDayActions({
     }
   };
 
+  const normaliseSandwich = async (r: AttendanceRecord, normalise: boolean, note: string): Promise<string | null> => {
+    try {
+      const res = await normaliseSandwichAction({ userId, date: r.date, normalise, note });
+      if (!res.success) return res.message;
+      toast.success(`${normalise ? "Sandwich days normalised" : "Sandwich days charged again"} — payroll recalculated`);
+      refresh();
+      return null;
+    } catch (err) {
+      console.error("[payroll] normalise sandwich failed:", err);
+      return "Couldn't save — please try again.";
+    }
+  };
+
   const openSelf = (kind: NonNullable<SelfAction>["kind"]) => (r: AttendanceRecord) => {
     onClose();
     setSelfAction({ kind, date: r.date });
@@ -110,6 +124,8 @@ export function PayrollDayActions({
         onRequestCompOff={mode === "my" ? openSelf("compoff") : undefined}
         onEditTimes={canEditAttendance ? editTimes : undefined}
         onMarkAbsent={canEditAttendance ? markAbsent : undefined}
+        // Never on one's own payroll: another manager has to normalise it.
+        onNormaliseSandwich={mode === "member" && canEditAttendance ? normaliseSandwich : undefined}
         historyUserId={userId}
         // The day's report: their own (editable) on My Payroll, the member's (read-only) on Team Payroll.
         report={mode === "my" ? {} : { userId }}

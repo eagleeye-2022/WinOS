@@ -111,7 +111,7 @@ describe("payroll month", () => {
     expect(s.lopDays).toBe(2);
     expect(s.paidDays).toBe(29);
     // 31,000 × (21 present + 1 paid leave + 1 holiday) ÷ (31 − 6 rest days)
-    expect(s.payDays).toEqual({ totalDays: 31, restDays: 6, workingDays: 25, present: 21, paidLeave: 1, festivalLeave: 1, payableDays: 23 });
+    expect(s.payDays).toEqual({ totalDays: 31, restDays: 6, workingDays: 25, present: 21, paidLeave: 1, festivalLeave: 1, sandwich: 0, payableDays: 23 });
     expect(s.pay).toEqual({ gross: 31000, perDay: 1240, lopDeduction: 2480, net: 28520 });
 
     const kind = (k: string) => days.find((d) => d.key === k)!.kind;
@@ -203,6 +203,36 @@ describe("payroll month", () => {
     const base = { month: MONTH, todayKey: "2027-01-15", saturdaysOff: [1, 3], days: monthDays("2027-01-15", [1, 3]) };
     expect(buildPayroll({ ...base, sandwichLop: 2 }).summary.lopDays).toBe(2);
     expect(buildPayroll({ ...base, sandwichLop: 99 }).summary.sandwichLop).toBe(6);
+  });
+});
+
+describe("absence sandwich in payroll", () => {
+  // Absent on Fri 4 Dec; Sat 5 (1st, off) and Sun 6 are next to it.
+  const run = (sandwich?: "CHARGED" | "NORMALISED") =>
+    buildPayroll({
+      month: MONTH,
+      todayKey: "2027-01-15",
+      saturdaysOff: [1, 3],
+      monthlyGross: 31000,
+      days: monthDays("2027-01-15", [1, 3], { absent: ["2026-12-04"] }).map((d) =>
+        d.key === "2026-12-05" || d.key === "2026-12-06" ? { ...d, sandwich } : d
+      ),
+    });
+
+  it("charged days are LOP and reduce the net pay", () => {
+    const { summary: s, days } = run("CHARGED");
+    expect(s).toMatchObject({ absent: 1, sandwichAbsence: 2, sandwichNormalised: 0, lopDays: 3, paidDays: 28 });
+    // 31,000 × (24 present − 2 sandwich) ÷ 25
+    expect(s.payDays).toMatchObject({ present: 24, sandwich: 2, payableDays: 22 });
+    expect(s.pay).toMatchObject({ net: 27280, lopDeduction: 3720 });
+    expect(days.find((d) => d.key === "2026-12-06")).toMatchObject({ kind: "SUNDAY", lop: 1, paid: 0 });
+  });
+
+  it("normalised days cost nothing: only the absence itself is deducted", () => {
+    const { summary: s } = run("NORMALISED");
+    expect(s).toMatchObject({ sandwichAbsence: 0, sandwichNormalised: 2, lopDays: 1 });
+    expect(s.pay).toEqual(run().summary.pay);
+    expect(s.pay?.net).toBe(29760);
   });
 });
 

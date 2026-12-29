@@ -9,6 +9,7 @@ import { effortProjectLabel } from "@/features/whyfi/constants";
 import { isProjectUser, projectUserWhere } from "../project-user";
 import { srijanReach } from "../permissions/server";
 import { openSubtasksOf, openSubtasksMessage } from "../subtask-gate";
+import { isMainTaskTimerBlocked, MAIN_TASK_TIMER_MESSAGE } from "../timer-rules";
 import { getDayEffort } from "@/features/dsm/queries";
 import { istDateKey } from "@/features/attendance/utils";
 import { getTimerBacklogDate } from "@/features/dsr/previous-report";
@@ -91,6 +92,43 @@ function formatTimeSeconds(totalSecs: number): string {
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
 }
 
+/** Why this task can't be timed: it's a main task, or it has open subtasks (any depth). Null = it can. */
+async function timerTaskRefusal(task: { id: string } & Parameters<typeof isMainTaskTimerBlocked>[0]) {
+  if (isMainTaskTimerBlocked(task)) {
+    return { success: false as const, code: "MAIN_TASK_TIMER" as const, error: MAIN_TASK_TIMER_MESSAGE };
+  }
+  const openSubs = await openSubtasksOf(task.id);
+  if (openSubs.length > 0) {
+    return {
+      success: false as const,
+      code: "SUBTASKS_OPEN" as const,
+      error: openSubtasksMessage(openSubs, "timer"),
+    };
+  }
+  return null;
+}
+
+/**
+ * Asked before another running timer is stopped to make way for this task's, so a task that can't
+ * be timed never costs the user the timer they had. Null = go ahead (createActiveTimerAction
+ * checks again, and reports a missing task).
+ */
+export async function getTimerTaskRefusalAction(taskIdOrCode: string) {
+  const { sessionUser } = await getAuthenticatedUser();
+  if (!sessionUser || !taskIdOrCode) return null;
+  const task = await db.projectTask.findFirst({
+    where: { OR: [{ id: taskIdOrCode }, { code: taskIdOrCode }] },
+    select: {
+      id: true,
+      parentTaskId: true,
+      taskListName: true,
+      phaseName: true,
+      project: { select: { code: true, projectCategory: true } },
+    },
+  });
+  return task ? timerTaskRefusal(task) : null;
+}
+
 /**
  * Creates or restarts the ActiveTimer in the database.
  * If the user already has an active timer running, it is deleted first.
@@ -119,6 +157,8 @@ export async function createActiveTimerAction(params: StartActiveTimerParams | a
       ownerId: true,
       owner: true,
       taskListName: true,
+      phaseName: true,
+      parentTaskId: true,
       owners: { select: { userId: true, user: { select: { name: true, email: true } } } },
       project: { select: { ownerId: true, code: true, projectCategory: true } },
     },
@@ -161,11 +201,8 @@ export async function createActiveTimerAction(params: StartActiveTimerParams | a
     };
   }
 
-  // A task with open subtasks (any depth) can't be timed — work is logged on the subtasks.
-  const openSubs = await openSubtasksOf(task.id);
-  if (openSubs.length > 0) {
-    return { success: false, code: "SUBTASKS_OPEN" as const, error: openSubtasksMessage(openSubs, "timer") };
-  }
+  const refusal = await timerTaskRefusal(task);
+  if (refusal) return refusal;
 
   const rawProjectId = params.projectId || params.project || task.projectId;
   let project = await d.project.findFirst({

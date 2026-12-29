@@ -3,7 +3,7 @@
 
 import { Building2, LogIn, LogOut, Wifi } from "lucide-react";
 import { AttendanceRecord } from "../types";
-import { istDateKey } from "../utils";
+import { istDateKey, offDayLabel } from "../utils";
 import { DateTile, TONE_DOT, TONE_SOFT, type PulseTone } from "@/components/pulse/pulse-ui";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,10 @@ interface AttendanceWeekViewProps {
   onCheckIn?: (record: AttendanceRecord) => void;
   onCheckOut?: (record: AttendanceRecord) => void;
   onRegularize?: (record: AttendanceRecord) => void;
+  /** Managers viewing a team member only: "Normalise" on a charged sandwich day. */
+  onNormaliseSandwich?: (record: AttendanceRecord) => void;
+  /** Disables Normalise while one is being saved. */
+  normalising?: boolean;
   /** "YYYY-MM-DD" in IST — today's row gets the check-in button. */
   todayKey?: string;
   /** Disables check-in/out while a punch is in flight. */
@@ -51,16 +55,22 @@ function lookFor(record: AttendanceRecord, isToday: boolean, todayKey: string): 
       }
       return record.checkInTime
         ? { label: "Check-out missing", tone: "red" }
-        : { label: "Absent", tone: "red" };
+        : { label: record.inSandwich ? "Absent (Sandwich)" : "Absent", tone: "red" };
     case "WEEKEND":
+      if (record.sandwich && !record.sandwich.normalised) {
+        return { label: `Sandwich (${offDayLabel(record.date)})`, tone: "red" };
+      }
       return record.checkInTime
-        ? { label: "Present (Rest Day)", tone: "green" }
-        : { label: "Rest Day", tone: "amber" };
+        ? { label: `Present (${offDayLabel(record.date)})`, tone: "green" }
+        : { label: offDayLabel(record.date), tone: "amber" };
     case "HOLIDAY":
+      if (record.sandwich && !record.sandwich.normalised) {
+        return { label: `Sandwich (${record.holidayInfo?.name || "Holiday"})`, tone: "red" };
+      }
       return { label: record.holidayInfo?.name || "Holiday", tone: "violet" };
     default:
       // A manager marked the day absent (markAttendanceAbsentAction) — a real absence.
-      if (record.markedAbsent) return { label: "Absent", tone: "red" };
+      if (record.markedAbsent) return { label: record.inSandwich ? "Absent (Sandwich)" : "Absent", tone: "red" };
       // Otherwise resolveDay leaves a working day without a check-in as plain "ABSENT" only for today,
       // days still to come and days before joining — missed past days are ACTION_REQUIRED (above).
       if (isToday) return { label: "Yet to check-in", tone: "gray" };
@@ -118,6 +128,22 @@ function EffortCell({ effort }: { effort?: AttendanceRecord["effort"] }) {
   );
 }
 
+/** The vertical line down the left edge joining a whole sandwich: its absences, weekends and holidays. */
+function SandwichLine({ first, last }: { first: boolean; last: boolean }) {
+  return (
+    <span
+      aria-hidden
+      title="Sandwich"
+      className={cn(
+        "absolute left-1.5 w-1 bg-rose-500 dark:bg-rose-400",
+        // Runs over the row divider, so the rows read as one line with rounded ends.
+        first ? "top-2 rounded-t-full" : "-top-px",
+        last ? "bottom-2 rounded-b-full" : "bottom-0"
+      )}
+    />
+  );
+}
+
 /** List view: one row per day with its status, work mode, effort logged and actions (no clock times). */
 export function AttendanceWeekView({
   records,
@@ -125,6 +151,8 @@ export function AttendanceWeekView({
   onCheckIn,
   onCheckOut,
   onRegularize,
+  onNormaliseSandwich,
+  normalising = false,
   todayKey,
   isPunching = false,
 }: AttendanceWeekViewProps) {
@@ -143,7 +171,7 @@ export function AttendanceWeekView({
       </div>
 
       <ul className="divide-y divide-border/70">
-        {records.map((record) => {
+        {records.map((record, i) => {
           const isToday = record.date === today;
           const look = lookFor(record, isToday, today);
           const isWorkingNow = record.status === "WORKING_NOW";
@@ -160,12 +188,16 @@ export function AttendanceWeekView({
               key={record.id}
               onClick={() => onSelectDay(record)}
               className={cn(
-                "grid cursor-pointer grid-cols-[64px_minmax(0,1fr)] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40",
+                "relative grid cursor-pointer grid-cols-[64px_minmax(0,1fr)] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40",
                 "md:grid-cols-[120px_minmax(0,1fr)_120px_150px_180px]",
                 isToday && "bg-blue-50/50 shadow-[inset_3px_0_0_#3b82f6] dark:bg-blue-500/10",
                 (isWeekend || isHoliday) && !isToday && "bg-muted/20"
               )}
             >
+              {record.inSandwich && (
+                <SandwichLine first={!records[i - 1]?.inSandwich} last={!records[i + 1]?.inSandwich} />
+              )}
+
               {/* Date */}
               <div className="flex items-center gap-2.5">
                 <DateTile day={dayNum} month={mon} tone={isToday ? "blue" : look.tone} highlighted={isToday} />
@@ -236,6 +268,17 @@ export function AttendanceWeekView({
                     className={cn(btn, "border border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-500/10")}
                   >
                     Regularize
+                  </button>
+                )}
+                {onNormaliseSandwich && record.sandwich && !record.sandwich.normalised && (
+                  <button
+                    type="button"
+                    disabled={normalising}
+                    title="Don't deduct this weekend / holiday stretch"
+                    onClick={() => onNormaliseSandwich(record)}
+                    className={cn(btn, "border border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-500/10")}
+                  >
+                    Normalise
                   </button>
                 )}
               </div>

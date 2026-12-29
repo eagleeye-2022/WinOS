@@ -17,6 +17,7 @@ interface PayrollMonthCalendarProps {
 }
 
 function cellText(d: PayrollDay): { label: string; sub?: string } {
+  if (d.sandwich === "CHARGED") return { label: "Sandwich", sub: d.holidayName ?? PAYROLL_DAY_LABEL[d.kind] };
   switch (d.kind) {
     case "SATURDAY_OFF":
       return { label: "Saturday off", sub: `${ORDINAL[weekOfMonth(d.key)]} Saturday` };

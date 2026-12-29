@@ -437,6 +437,90 @@ function EditHistory({ entries }: { entries: AttendanceEditEntry[] }) {
   );
 }
 
+/**
+ * An off day charged because of an absence next to it, or one a manager normalised. Managers looking at a
+ * team member (`onNormalise`) can normalise it, or charge it again; the person themselves only reads it.
+ */
+function SandwichPanel({
+  record,
+  onNormalise,
+}: {
+  record: AttendanceRecord;
+  onNormalise?: (record: AttendanceRecord, normalise: boolean, note: string) => Promise<string | null>;
+}) {
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const normalised = record.sandwich?.normalised;
+
+  const save = async () => {
+    if (!onNormalise) return;
+    setSaving(true);
+    setError(null);
+    const err = await onNormalise(record, !normalised, normalised ? "" : note);
+    setSaving(false);
+    if (err) setError(err);
+    else setNote("");
+  };
+
+  return (
+    <div
+      className={cn(
+        "space-y-3 rounded-2xl border p-4",
+        normalised
+          ? "border-emerald-100 bg-emerald-50/90 dark:border-emerald-900/50 dark:bg-emerald-950/40"
+          : "border-rose-100 bg-rose-50/90 dark:border-rose-900/50 dark:bg-rose-950/40"
+      )}
+    >
+      <div>
+        <h4 className={cn("text-sm font-bold", normalised ? "text-emerald-800 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>
+          {normalised ? "Sandwich Day – Normalised" : "Sandwich Day"}
+        </h4>
+        <p className={cn("mt-0.5 text-xs", normalised ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600/90 dark:text-rose-400")}>
+          {normalised
+            ? `Normalised by ${normalised.by} – not deducted from pay.`
+            : "This day off is next to an absence, so it's deducted from pay."}
+          {!normalised && !onNormalise && " Only a manager can normalise it."}
+        </p>
+        {normalised?.note && <p className="mt-1.5 whitespace-pre-wrap text-xs text-foreground">“{normalised.note}”</p>}
+      </div>
+
+      {onNormalise && (
+        <>
+          {!normalised && (
+            <textarea
+              aria-label="Reason (optional)"
+              value={note}
+              rows={2}
+              maxLength={300}
+              disabled={saving}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Reason (optional)"
+              className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+            />
+          )}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-muted-foreground">Applies to the whole weekend / holiday stretch.</span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={save}
+              className={cn(
+                "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-60",
+                normalised ? "border border-border bg-background text-foreground hover:bg-accent" : "bg-blue-600 text-white hover:bg-blue-700"
+              )}
+            >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {normalised ? "Charge again" : "Normalise"}
+            </button>
+          </div>
+        </>
+      )}
+      {error && <p className="text-xs font-medium text-rose-700 dark:text-rose-300">{error}</p>}
+    </div>
+  );
+}
+
 interface AttendanceDetailsDrawerProps {
   record: AttendanceRecord | null;
   isOpen: boolean;
@@ -448,6 +532,8 @@ interface AttendanceDetailsDrawerProps {
   onEditTimes?: (record: AttendanceRecord, values: EditAttendanceTimes) => Promise<string | null>;
   /** Managers: shows "Mark as absent" (saves and resolves to an error, or null). */
   onMarkAbsent?: (record: AttendanceRecord, note: string) => Promise<string | null>;
+  /** Managers viewing a team member: normalise a sandwich day / charge it again (resolves to an error, or null). */
+  onNormaliseSandwich?: (record: AttendanceRecord, normalise: boolean, note: string) => Promise<string | null>;
   /** Whose edit history to show — the team member a manager is viewing; omitted = the signed-in user. */
   historyUserId?: string;
   /**
@@ -466,6 +552,7 @@ export function AttendanceDetailsDrawer({
   onRequestCompOff,
   onEditTimes,
   onMarkAbsent,
+  onNormaliseSandwich,
   historyUserId,
   report,
 }: AttendanceDetailsDrawerProps) {
@@ -599,6 +686,9 @@ export function AttendanceDetailsDrawer({
               <Calendar className="w-4 h-4 text-muted-foreground" />
               <span>{record.formattedDate}</span>
             </div>
+
+            {/* Off day charged for an absence next to it (managers can normalise it) */}
+            {record.sandwich && <SandwichPanel key={record.date} record={record} onNormalise={onNormaliseSandwich} />}
 
             {/* Marked absent by a manager */}
             {isMarkedAbsent && (

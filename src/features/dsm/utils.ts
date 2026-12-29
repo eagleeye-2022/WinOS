@@ -348,6 +348,22 @@ export function getTeamRank(teamName: string, department?: string | null): numbe
   return 99;
 }
 
+/** Whether a DSM or report with this status has been submitted (a draft, missed or missing one hasn't). */
+export function isDsmSubmitted(status: string | null | undefined): boolean {
+  return status === "SUBMITTED" || status === "PENDING_REVIEW" || status === "REVIEWED";
+}
+
+/**
+ * All DSM / All Reporting column order: members who haven't submitted (absent, on leave, not yet submitted) go to
+ * the bottom; within each part the usual order (sortTeamMembers) is kept.
+ */
+export function notSubmittedLast<T extends { status: string | null }>(members: T[]): T[] {
+  return [
+    ...members.filter((m) => isDsmSubmitted(m.status)),
+    ...members.filter((m) => !isDsmSubmitted(m.status)),
+  ];
+}
+
 export function sortTeamMembers<
   T extends {
     name?: string | null;

@@ -107,7 +107,7 @@ export function TeamPayrollView({
     downloadCsv(`payroll-${month}.csv`, [
       [
         "Employee code", "Name", "Designation", "Department", "Saturdays off", "Calendar days", "Sundays", "Saturdays off (days)",
-        "Holidays", "Before joining", "Working days", "Present", "Paid leave", "Unpaid leave", "Absent", "Sandwich LOP",
+        "Holidays", "Before joining", "Working days", "Present", "Paid leave", "Unpaid leave", "Absent", "Sandwich (absence)", "Sandwich normalised", "Sandwich LOP",
         "LOP days", "Payable days (so far)", "Working days incl. holidays", "Billable hours", "Non-billable hours", "Effort hours", "Monthly gross", "Per-day rate", "LOP deduction", "Net pay (so far)",
       ],
       ...visible.map((row) => {
@@ -115,7 +115,7 @@ export function TeamPayrollView({
         const pay = s.pay;
         return [
         p.employeeCode, p.name, p.title, p.department, saturdaysLabel(p.saturdaysOff), s.calendarDays, s.sundays, s.saturdaysOff,
-        s.holidays, s.beforeJoining, s.workingDays, s.present, s.paidLeave, s.unpaidLeave, s.absent, s.sandwichLop,
+        s.holidays, s.beforeJoining, s.workingDays, s.present, s.paidLeave, s.unpaidLeave, s.absent, s.sandwichAbsence, s.sandwichNormalised, s.sandwichLop,
         s.lopDays, s.payDays.payableDays, s.payDays.workingDays, (e.billable / 60).toFixed(2), (e.nonBillable / 60).toFixed(2), (e.total / 60).toFixed(2),
         pay?.gross ?? "", pay?.perDay ?? "", pay?.lopDeduction ?? "", pay?.net ?? "",
         ];
@@ -230,7 +230,8 @@ export function TeamPayrollView({
             </button>
           )}
         </div>
-        <Table>
+        {/* Every heading stays on one line; tighter side padding makes room for the columns. */}
+        <Table className="[&_td]:px-3 [&_th]:whitespace-nowrap [&_th]:px-3">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className="h-10">Team Member</TableHead>
@@ -239,7 +240,8 @@ export function TeamPayrollView({
               <TableHead className="h-10 text-center">Present</TableHead>
               <TableHead className="h-10 text-center" title="Late check-ins this month (not deducted)">Late Check-in</TableHead>
               <TableHead className="h-10 text-center" title="Festival leave (company holidays) + leave, whole month">FL / Leave</TableHead>
-              <TableHead className="h-10 text-center" title="Absent / unpaid leave">ABS / UPL</TableHead>
+              <TableHead className="h-10 text-center" title="Rest days / holidays charged under the sandwich rule">Sandwich</TableHead>
+              <TableHead className="h-10 text-center" title="Absent / unpaid leave, sandwich days included">ABS / UPL</TableHead>
               <TableHead className="h-10 text-right">Effort</TableHead>
               <TableHead className="h-10 text-right">Net Pay</TableHead>
               <TableHead className="h-10 w-10" />
@@ -248,7 +250,7 @@ export function TeamPayrollView({
           <TableBody>
             {visible.length === 0 ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
                   No team members.
                 </TableCell>
               </TableRow>
@@ -258,6 +260,7 @@ export function TeamPayrollView({
                 const leaves = s.paidLeave + s.unpaidLeave;
                 // Festival leave = the month's company holidays.
                 const flAndLeave = s.holidays + leaves;
+                const sandwich = s.sandwichAbsence + s.sandwichLop;
                 return (
                   <TableRow key={p.id} onClick={() => router.push(memberHref(p.id))} className="cursor-pointer">
                     <TableCell className="py-2.5">
@@ -281,11 +284,21 @@ export function TeamPayrollView({
                     >
                       {flAndLeave > 0 ? formatDays(flAndLeave) : "—"}
                     </TableCell>
-                    {/* All loss-of-pay days (what Net Pay deducts); the split is in the tooltip. */}
+                    <TableCell
+                      title={
+                        sandwich + s.sandwichNormalised > 0
+                          ? `Next to an absence ${s.sandwichAbsence} · On unpaid leave ${formatDays(s.sandwichLop)} · Normalised ${s.sandwichNormalised}`
+                          : undefined
+                      }
+                      className={cn("py-2.5 text-center tabular-nums", sandwich > 0 ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground")}
+                    >
+                      {sandwich > 0 ? formatDays(sandwich) : "—"}
+                    </TableCell>
+                    {/* All loss-of-pay days; the split is in the tooltip. */}
                     <TableCell
                       title={
                         s.lopDays > 0
-                          ? `Absent ${formatDays(s.absent)} · Unpaid leave ${formatDays(s.unpaidLeave)}${s.sandwichLop > 0 ? ` · Sandwich ${formatDays(s.sandwichLop)}` : ""}`
+                          ? `Absent ${formatDays(s.absent)} · Unpaid leave ${formatDays(s.unpaidLeave)}${sandwich > 0 ? ` · Sandwich ${formatDays(sandwich)}` : ""}`
                           : undefined
                       }
                       className={cn("py-2.5 text-center tabular-nums", s.lopDays > 0 ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground")}

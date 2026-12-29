@@ -171,6 +171,55 @@ export function applySandwich(args: {
   return { days: round(baseDays + sandwichKeys.length), sandwichKeys };
 }
 
+// ── Absences ─────────────────────────────────────────────────────────────────
+
+/** First day the rule applies to absences; earlier (already paid) months are never recalculated. */
+export const ABSENCE_SANDWICH_FROM = "2026-12-01";
+
+/**
+ * The off days charged because of full-day absences (no check-in, no check-out, no leave): the same
+ * run-of-3 rule as leave, each absence counting as one full day away. Off days already charged to a
+ * leave request aren't charged again, and one between two absences is charged once.
+ */
+export function absenceSandwichKeys(args: {
+  absentKeys: string[];
+  /** The person's live (pending / approved) full and half-day leave around the absences. */
+  leaves: SandwichLeave[];
+  isOff: (k: string) => boolean;
+}): string[] {
+  const absences: SandwichLeave[] = args.absentKeys.map((k) => ({ fromKey: k, toKey: k, durationType: "FULL_DAY", durationDays: 1 }));
+  const charged = new Set<string>();
+  for (const a of absences) {
+    const { sandwichKeys } = applySandwich({
+      fromKey: a.fromKey,
+      toKey: a.toKey,
+      durationType: a.durationType,
+      workingKeys: [a.fromKey],
+      baseDays: 1,
+      others: [...args.leaves, ...absences.filter((o) => o !== a)],
+      isOff: args.isOff,
+    });
+    for (const k of sandwichKeys) charged.add(k);
+  }
+  return [...charged].sort();
+}
+
+/**
+ * Every day of the sandwiches, for display: each unbroken stretch of absences and charged off days
+ * (weekends, holidays) that has at least one charged day in it. Absences on their own aren't included.
+ */
+export function sandwichRunKeys(chargedKeys: string[], absentKeys: string[]): Set<string> {
+  const charged = new Set(chargedKeys);
+  const members = new Set([...chargedKeys, ...absentKeys]);
+  const run = new Set<string>();
+  for (const key of charged) {
+    for (const step of [-1, 1]) {
+      for (let k = key; members.has(k); k = addDaysToKey(k, step)) run.add(k);
+    }
+  }
+  return run;
+}
+
 /** Whether only off days (or nothing) lie between two ranges — i.e. they can share a run. */
 export function touchesThroughOffDays(
   a: { fromKey: string; toKey: string; durationType?: string; halfDayType?: string | null },

@@ -114,6 +114,11 @@ export function isWeekendKey(key: string, saturdaysOff: readonly number[] = ALL_
   return day === 6 && saturdaysOff.includes(Math.ceil(d.getUTCDate() / 7));
 }
 
+/** What an off day is called on screen: Sundays are "Weekend", any other (an off Saturday) "Rest Day". Label only. */
+export function offDayLabel(key: string): "Weekend" | "Rest Day" {
+  return dateFromKey(key)?.getUTCDay() === 0 ? "Weekend" : "Rest Day";
+}
+
 /**
  * A day the person isn't expected at work: their weekend, a mandatory holiday, or full-day leave
  * (pass approved and pending leave — neither lets them check in).

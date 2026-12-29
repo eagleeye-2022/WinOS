@@ -15,6 +15,7 @@ import {
   istDateKey,
   formatShortDate,
   MAX_OPEN_SESSION_DAYS,
+  offDayLabel,
   workedMinutesBetween,
 } from "@/features/attendance/utils";
 import type { ActionRequiredItem } from "@/features/attendance/types";
@@ -289,7 +290,7 @@ export async function getPulseHomeData(userId: string): Promise<PulseHomeData | 
   } else if (todayDay.resolved.status === "HOLIDAY") {
     todaySummary = todayDay.holiday?.name || "Holiday";
   } else if (todayDay.resolved.status === "WEEKEND") {
-    todaySummary = "Rest Day";
+    todaySummary = offDayLabel(todayKey);
   }
 
   return {

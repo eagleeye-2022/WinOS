@@ -14,7 +14,7 @@ import {
 import { submitRegularizationAction } from "../actions/attendance-actions";
 import { getMyAttendanceData } from "../queries/attendance-queries";
 import type { AttendanceRecord, EmployeeProfile } from "../types";
-import { dateFromKey, formatLongDate, fullDayName } from "../utils";
+import { dateFromKey, formatLongDate, fullDayName, offDayLabel } from "../utils";
 import { RegularizationFields, useRegularizationForm } from "./regularization-fields";
 
 interface RegularizeAttendanceFormPageProps {
@@ -113,7 +113,7 @@ export function RegularizeAttendanceFormPage({
     ? "You can't regularize a future date."
     : // The loaded day is resolved with this person's work week (their off Saturdays).
     existing?.date === attendanceDate && existing.status === "WEEKEND"
-    ? "That's a rest day — request a comp-off instead."
+    ? `That's a ${offDayLabel(attendanceDate).toLowerCase()} — request a comp-off instead.`
     : null;
 
   const handleSubmit = async (e: React.FormEvent) => {

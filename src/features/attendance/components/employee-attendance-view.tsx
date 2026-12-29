@@ -20,6 +20,7 @@ import { ActionRequiredSection } from "./action-required-section";
 import { AttendanceDetailsDrawer, type EditAttendanceTimes } from "./attendance-details-drawer";
 import { getMyAttendanceData } from "../queries/attendance-queries";
 import { editAttendanceTimesAction, markAttendanceAbsentAction } from "../actions/attendance-actions";
+import { normaliseSandwichAction } from "../actions/sandwich-actions";
 import { toast } from "@/components/shared/toast";
 import {
   MONTH_NAMES,
@@ -117,6 +118,29 @@ export function EmployeeAttendanceView({
       console.error("Failed to mark absent:", err);
       return "Couldn't mark the day absent — please try again.";
     }
+  };
+
+  // Manager normalises a sandwich day, or charges it again (drawer).
+  const handleNormaliseSandwich = async (record: AttendanceRecord, normalise: boolean, note: string): Promise<string | null> => {
+    try {
+      const res = await normaliseSandwichAction({ userId: employee.id, date: record.date, normalise, note });
+      if (!res.success) return res.message;
+      toast.success(normalise ? "Sandwich days normalised" : "Sandwich days charged again");
+      setReloadKey((k) => k + 1);
+      return null;
+    } catch (err) {
+      console.error("Failed to normalise sandwich days:", err);
+      return "Couldn't save — please try again.";
+    }
+  };
+
+  // The week list's Normalise button: straight away, without a reason (the drawer has one, and the undo).
+  const [normalising, setNormalising] = useState(false);
+  const handleNormaliseFromList = async (record: AttendanceRecord) => {
+    setNormalising(true);
+    const err = await handleNormaliseSandwich(record, true, "");
+    setNormalising(false);
+    if (err) toast.error(err);
   };
 
   const weekDates = weekKeysFor(selectedDate);
@@ -296,6 +320,8 @@ export function EmployeeAttendanceView({
             records={currentWeekRecords}
             onSelectDay={handleOpenDrawer}
             onRegularize={handleRegularizeDay}
+            onNormaliseSandwich={handleNormaliseFromList}
+            normalising={normalising}
           />
 
           <MonthlySummaryCard summary={monthlySummary} selectedMonth={monthLabel} />
@@ -324,6 +350,7 @@ export function EmployeeAttendanceView({
         onRegularize={handleRegularizeDay}
         onEditTimes={handleEditTimes}
         onMarkAbsent={handleMarkAbsent}
+        onNormaliseSandwich={handleNormaliseSandwich}
         historyUserId={employee.id}
         // The member's report for the day, read-only (managers).
         report={{ userId: employee.id }}
