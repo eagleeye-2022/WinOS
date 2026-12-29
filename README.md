@@ -63,7 +63,7 @@ Rows use features of the columns marked ●.
 | Run the personal **DSMB / DSM / DSMA** routines and **Short Tasks** | Srijan, SOP | They are Srijan subtasks under EED Core's shared tasks; the "DSMB" SOP is attached to each routine |
 | Raise a **blocker** (with priority, @mentions and a linked project task) | Blockers | `add-blocker` / `edit-blocker` / `delete-blocker` actions |
 | Raise a **support need** | Support needed | `add-support` / `edit-support` / `delete-support` actions |
-| **Schedule a meeting** from a blocker or support need | Calendar | Opens the Calendar `EventDialog` pre-filled with the title and the @mentioned people. For a support need the event is linked back (`linkSupportNeedEvent`), so the card shows the meeting with edit / remove |
+| **Schedule a meeting** from a blocker or support need | Calendar | Opens the Calendar `EventDialog` pre-filled with the title and the @mentioned people. For a support need the event is linked back (in the same write that creates it, `createCalendarEvent`), so the card shows the meeting with edit / remove |
 | See **today's meetings** | Calendar | Events from `calendar/queries` (including recurring ones via `calendar/recurrence`) |
 | Add **learning** tasks and their due dates | WhyFi | `WhyfiTaskSelectors`, `WhyfiLearningAddRow`, `WhyfiDueDate`; a manager can assign a learning task to a member from their DSM page |
 | Tick and edit **iNotes** cards in the notes panel | iNotes | `WorkspaceNotesPanel` uses iNotes' `toggleBoardNoteItem` and `EditNoteModal` |

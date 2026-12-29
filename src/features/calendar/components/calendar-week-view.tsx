@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { getWeekDays, isSameDay, formatTime } from "../utils";
+import { CALENDAR_TIMEZONE, formatTime, getWeekDays, isSameDay, istParts } from "../utils";
+import { isOnDay, isStripEvent, layoutDay, visibleHours } from "../week-layout";
 import type { CalendarEventView } from "../queries";
 
 type Props = {
@@ -11,64 +12,40 @@ type Props = {
   onSelectSlot: (start: Date) => void;
 };
 
-// Hours: 9:00 AM to 8:00 PM (9.0 to 20.0)
-const OFFICE_START_HOUR = 9;
-const OFFICE_END_HOUR = 20;
+const HOUR_HEIGHT = 60; // px, so one minute = 1px
+const MIN_EVENT_HEIGHT = 28;
+const GRID_COLUMNS = "grid grid-cols-[85px_repeat(7,1fr)]";
 
-const OFFICE_SLOTS = [
-  { hour: 9, minute: 0, label: "9:00 am", height: 60 },
-  { hour: 10, minute: 0, label: "10:00 am", height: 60 },
-  { hour: 11, minute: 0, label: "11:00 am", height: 60 },
-  { hour: 12, minute: 0, label: "12:00 pm", height: 60 },
-  { hour: 13, minute: 0, label: "1:00 pm", height: 60 },
-  { hour: 14, minute: 0, label: "2:00 pm", height: 60 },
-  { hour: 15, minute: 0, label: "3:00 pm", height: 60 },
-  { hour: 16, minute: 0, label: "4:00 pm", height: 60 },
-  { hour: 17, minute: 0, label: "5:00 pm", height: 60 },
-  { hour: 18, minute: 0, label: "6:00 pm", height: 60 },
-  { hour: 19, minute: 0, label: "7:00 pm", height: 60 },
-  { hour: 20, minute: 0, label: "8:00 pm", height: 0 },
-];
+function hourLabel(hour: number): string {
+  return `${hour % 12 || 12}:00 ${hour % 24 < 12 ? "am" : "pm"}`;
+}
 
 export function CalendarWeekView({ anchorDate, events, onSelectEvent, onSelectSlot }: Props) {
   const days = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
   const now = new Date();
 
-  function eventsForDay(day: Date) {
-    const seen = new Set<string>();
-    const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, 0, 0);
-    const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
+  const { stripByDay, blocksByDay, startHour, endHour } = useMemo(() => {
+    const valid = events.filter((e) => e?.id && !isNaN(e.start?.getTime()) && !isNaN(e.end?.getTime()));
+    const blocksByDay = days.map((day) => layoutDay(valid, day));
+    return {
+      stripByDay: days.map((day) => valid.filter((e) => isStripEvent(e) && isOnDay(e, day))),
+      blocksByDay,
+      ...visibleHours(blocksByDay.flat()),
+    };
+  }, [days, events]);
 
-    return events
-      .filter((e) => {
-        if (!e?.id || !e?.start) return false;
-        if (seen.has(e.id)) return false;
-        const eStart = e.start instanceof Date ? e.start : new Date(e.start);
-        const eEnd = e.end ? (e.end instanceof Date ? e.end : new Date(e.end)) : new Date(eStart.getTime() + 30 * 60 * 1000);
-        if (isNaN(eStart.getTime()) || isNaN(eEnd.getTime())) return false;
-        
-        // Match any event that overlaps with this day
-        if (eStart.getTime() > dayEnd.getTime() || eEnd.getTime() < dayStart.getTime()) return false;
+  const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
+  const gridHeight = hours.length * HOUR_HEIGHT;
+  const hasStrip = stripByDay.some((list) => list.length > 0);
 
-        seen.add(e.id);
-        return true;
-      })
-      .sort((a, b) => {
-        const aStart = a.start instanceof Date ? a.start : new Date(a.start);
-        const bStart = b.start instanceof Date ? b.start : new Date(b.start);
-        return aStart.getTime() - bStart.getTime();
-      });
-  }
-
-  // Calculate current time line position in hours (9:00 AM to 8:00 PM)
-  const currentHourDec = now.getHours() + now.getMinutes() / 60;
-  const isNowInOfficeHours = currentHourDec >= OFFICE_START_HOUR && currentHourDec <= OFFICE_END_HOUR;
-  const currentTimeTop = (currentHourDec - OFFICE_START_HOUR) * 60; // 60px per hour
+  // Current time line, while it falls inside the hours shown
+  const currentTimeTop = istParts(now).minutes - startHour * 60;
+  const isNowVisible = currentTimeTop >= 0 && currentTimeTop <= gridHeight;
 
   return (
     <div className="flex flex-1 flex-col h-full overflow-hidden bg-background text-foreground">
       {/* Header Row with Day Names & Date Badges */}
-      <div className="grid grid-cols-[85px_repeat(7,1fr)] border-b border-border bg-card sticky top-0 z-10 select-none">
+      <div className={`${GRID_COLUMNS} border-b border-border bg-card sticky top-0 z-10 select-none`}>
         <div className="flex flex-col items-center justify-center border-r border-border py-2.5 px-1 text-center">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">GMT</span>
           <span className="text-xs font-semibold text-primary">+05:30</span>
@@ -76,8 +53,7 @@ export function CalendarWeekView({ anchorDate, events, onSelectEvent, onSelectSl
 
         {days.map((day) => {
           const isToday = isSameDay(day, now);
-          const dayNum = day.getDate();
-          const dayName = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(day);
+          const dayName = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: CALENDAR_TIMEZONE }).format(day);
 
           return (
             <div
@@ -88,7 +64,7 @@ export function CalendarWeekView({ anchorDate, events, onSelectEvent, onSelectSl
             >
               <div className="flex items-center justify-center gap-1.5">
                 <span className={`text-base font-bold ${isToday ? "text-primary" : "text-foreground"}`}>
-                  {dayNum}
+                  {istParts(day).day}
                 </span>
                 <span className={`text-xs font-medium ${isToday ? "text-primary font-semibold" : "text-muted-foreground"}`}>
                   {dayName}
@@ -99,25 +75,49 @@ export function CalendarWeekView({ anchorDate, events, onSelectEvent, onSelectSl
         })}
       </div>
 
-      {/* Office Hours Scrollable Grid Body (9:00 AM - 8:00 PM) */}
+      {/* All-day and multi-day events */}
+      {hasStrip && (
+        <div className={`${GRID_COLUMNS} shrink-0 max-h-28 overflow-y-auto border-b border-border bg-card`}>
+          <div className="border-r border-border py-1.5 pr-3 text-right text-xs font-medium text-muted-foreground">
+            All day
+          </div>
+          {days.map((day, i) => (
+            <div key={day.toISOString()} className="min-w-0 space-y-1 border-r border-border p-1">
+              {stripByDay[i].map((event) => (
+                <button
+                  key={`${event.id}-${event.start.getTime()}`}
+                  type="button"
+                  title={event.title}
+                  onClick={() => onSelectEvent(event)}
+                  className="block w-full truncate rounded-md border border-primary/40 bg-primary/15 px-1.5 py-0.5 text-left text-xs font-semibold text-primary transition-all hover:bg-primary/25"
+                >
+                  {event.title}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Scrollable Grid Body: 9:00 AM - 8:00 PM, longer when an event falls outside */}
       <div className="flex-1 overflow-y-auto relative">
-        <div className="grid grid-cols-[85px_repeat(7,1fr)] min-h-[660px] relative">
-          
-          {/* Time Column (9:00 am to 8:00 pm) */}
+        <div className={`${GRID_COLUMNS} relative`} style={{ minHeight: `${gridHeight}px` }}>
+          {/* Time Column */}
           <div className="flex flex-col border-r border-border bg-muted/20 select-none z-10">
-            {OFFICE_SLOTS.map((slot, idx) => (
+            {hours.map((hour) => (
               <div
-                key={idx}
-                style={{ height: `${slot.height}px` }}
+                key={hour}
+                style={{ height: `${HOUR_HEIGHT}px` }}
                 className="border-b border-border/40 pr-3 pt-1 text-right text-xs font-medium text-muted-foreground relative"
               >
-                {slot.label}
+                {hourLabel(hour)}
               </div>
             ))}
+            <div className="h-0 pr-3 pt-1 text-right text-xs font-medium text-muted-foreground">{hourLabel(endHour)}</div>
           </div>
 
           {/* Current Time Line Indicator across all columns */}
-          {isNowInOfficeHours && (
+          {isNowVisible && (
             <div
               style={{ top: `${currentTimeTop}px` }}
               className="absolute left-0 right-0 z-20 pointer-events-none flex items-center"
@@ -130,88 +130,67 @@ export function CalendarWeekView({ anchorDate, events, onSelectEvent, onSelectSl
           )}
 
           {/* Day Grid Columns */}
-          {days.map((day) => {
-            const dayEvents = eventsForDay(day);
-            const isToday = isSameDay(day, now);
+          {days.map((day, dayIndex) => (
+            <div
+              key={day.toISOString()}
+              className={`relative border-r border-border ${isSameDay(day, now) ? "bg-primary/5" : ""}`}
+            >
+              {/* Hourly Slot Buttons */}
+              {hours.map((hour) => (
+                <button
+                  key={hour}
+                  type="button"
+                  style={{ height: `${HOUR_HEIGHT}px` }}
+                  onClick={() => onSelectSlot(new Date(day.getTime() + hour * 3_600_000))}
+                  className="block w-full border-b border-border/40 hover:bg-primary/10 transition-colors group cursor-pointer"
+                >
+                  <span className="opacity-0 group-hover:opacity-100 text-xs font-semibold text-primary pl-2 pt-1 block text-left">
+                    + Add Event
+                  </span>
+                </button>
+              ))}
 
-            return (
-              <div
-                key={day.toISOString()}
-                className={`relative border-r border-border ${
-                  isToday ? "bg-primary/5" : ""
-                }`}
-              >
-                {/* Office Hourly Slot Buttons */}
-                {OFFICE_SLOTS.slice(0, -1).map((slot, idx) => (
+              {/* Events at their real time; overlapping ones share the width */}
+              {blocksByDay[dayIndex].map(({ event, startMin, endMin, column, columns }) => {
+                const height = Math.max(MIN_EVENT_HEIGHT, endMin - startMin - 2);
+                const top = Math.min(startMin - startHour * 60, gridHeight - height);
+                // Too short for two lines: the time goes in the tooltip only.
+                const isShort = height < 48;
+
+                return (
                   <button
-                    key={idx}
+                    key={`${event.id}-${event.start.getTime()}`}
                     type="button"
-                    style={{ height: `${slot.height}px` }}
-                    onClick={() => {
-                      const slotDate = new Date(day);
-                      slotDate.setHours(slot.hour, slot.minute, 0, 0);
-                      onSelectSlot(slotDate);
+                    title={`${event.title} (${formatTime(event.start)} - ${formatTime(event.end)})`}
+                    onClick={() => onSelectEvent(event)}
+                    style={{
+                      top: `${top}px`,
+                      height: `${height}px`,
+                      left: `calc(${(column / columns) * 100}% + 4px)`,
+                      width: `calc(${100 / columns}% - 8px)`,
                     }}
-                    className="block w-full border-b border-border/40 hover:bg-primary/10 transition-colors group cursor-pointer"
+                    className={`absolute z-10 overflow-hidden rounded-xl bg-primary/15 border border-primary/40 text-left text-xs font-semibold text-primary shadow-2xs hover:bg-primary/25 transition-all flex flex-col justify-between backdrop-blur-xs ${
+                      isShort ? "px-2 py-1" : "p-2"
+                    }`}
                   >
-                    <span className="opacity-0 group-hover:opacity-100 text-xs font-semibold text-primary pl-2 pt-1 block text-left">
-                      + Add Event
-                    </span>
-                  </button>
-                ))}
-
-                {/* Render Events inside Office Hours */}
-                {dayEvents.map((event, idx) => {
-                  const eStart = event.start instanceof Date ? event.start : new Date(event.start);
-                  const eEnd = event.end ? (event.end instanceof Date ? event.end : new Date(event.end)) : new Date(eStart.getTime() + 1800000);
-
-                  const startHourDec = isSameDay(eStart, day)
-                    ? eStart.getHours() + eStart.getMinutes() / 60
-                    : OFFICE_START_HOUR;
-
-                  const endHourDec = isSameDay(eEnd, day)
-                    ? eEnd.getHours() + eEnd.getMinutes() / 60
-                    : OFFICE_END_HOUR;
-
-                  const clampedStart = Math.max(OFFICE_START_HOUR, Math.min(OFFICE_END_HOUR - 0.5, startHourDec));
-                  const clampedEnd = Math.max(clampedStart + 0.5, Math.min(OFFICE_END_HOUR, endHourDec));
-
-                  const top = (clampedStart - OFFICE_START_HOUR) * 60;
-                  const durationHours = clampedEnd - clampedStart;
-                  const height = Math.max(28, durationHours * 60 - 2);
-
-                  return (
-                    <button
-                      key={`${day.toISOString()}-${event.id}-${idx}`}
-                      type="button"
-                      onClick={() => onSelectEvent(event)}
-                      style={{ top: `${top}px`, height: `${height}px` }}
-                      className="absolute left-1 right-1 z-10 overflow-hidden rounded-xl bg-primary/15 border border-primary/40 p-2 text-left text-xs font-semibold text-primary shadow-2xs hover:bg-primary/25 transition-all flex flex-col justify-between backdrop-blur-xs"
-                    >
-                      <div className="space-y-0.5">
-                        <p className="truncate font-bold leading-tight">
-                          {event.title}
-                        </p>
-                        {event.description && (
-                          <p className="truncate text-xs opacity-80 font-normal">
-                            {event.description}
-                          </p>
-                        )}
-                      </div>
-                      <p className="text-xs font-medium opacity-90">
-                        {formatTime(eStart)} - {formatTime(eEnd)}
+                    <div className="w-full space-y-0.5">
+                      <p className="truncate font-bold leading-tight">{event.title}</p>
+                      {!isShort && event.description && (
+                        <p className="truncate text-xs opacity-80 font-normal">{event.description}</p>
+                      )}
+                    </div>
+                    {!isShort && (
+                      <p className="w-full truncate text-xs font-medium opacity-90">
+                        {formatTime(event.start)} - {formatTime(event.end)}
                       </p>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </div>
   );
 }
-
-
-

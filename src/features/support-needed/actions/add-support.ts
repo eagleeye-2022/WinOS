@@ -44,7 +44,12 @@ export async function addSupport(
   const order = maxOrder + 1;
 
   const rawIds = ((formData.get("mentionedUserId") as string) || "").split(",").filter(Boolean);
-  const eventId = (formData.get("eventId") as string)?.trim() || null;
+  // The meeting may have been deleted since it was scheduled: add the row without it then.
+  const requestedEventId = (formData.get("eventId") as string)?.trim() || null;
+  const event = requestedEventId
+    ? await d.calendarEvent.findUnique({ where: { id: requestedEventId }, select: { id: true } })
+    : null;
+  const eventId = event?.id ?? null;
 
   const support = await d.standupSupportNeed.create({
     data: {

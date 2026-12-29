@@ -2,14 +2,15 @@
 
 import { usePageViewState } from "@/lib/navigation/use-url-state";
 import { useMemo, useState, useEffect } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { useNavigationStore } from "@/stores/navigation-store";
 import { ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon } from "lucide-react";
 import { ConnectZohoBanner } from "./connect-zoho-banner";
 import { CalendarWeekView } from "./calendar-week-view";
 import { CalendarMonthView } from "./calendar-month-view";
 import { EventDialog } from "./event-dialog";
 import { EventDetailPopover } from "./event-detail-popover";
-import { getWeekDays } from "../utils";
+import { addMonthsClamped, CALENDAR_TIMEZONE, DAY_MS, getWeekDays } from "../utils";
 import type { CalendarEventView, ZohoConnectionStatus } from "../queries";
 
 type InternalUser = { id: string; name: string | null; email: string };
@@ -24,8 +25,18 @@ type Props = {
   currentUserEmail: string;
   connectedBanner?: boolean;
   errorBanner?: string;
-  focusEventId?: string;
 };
+
+/** Every occurrence of a repeating event has the same id, so the opened one is remembered with its start. */
+function occurrenceKey(event: CalendarEventView): string {
+  return `${event.id}|${event.start.getTime()}`;
+}
+
+/** The occurrence with that key; if its time has changed since, any occurrence of the same event. */
+function findByOccurrenceKey(events: CalendarEventView[], key: string): CalendarEventView | undefined {
+  const id = key.split("|")[0];
+  return events.find((e) => occurrenceKey(e) === key) ?? events.find((e) => e.id === id);
+}
 
 export function CalendarWorkspace({
   events: initialEvents,
@@ -48,10 +59,10 @@ export function CalendarWorkspace({
   // so leaving the page or refreshing comes back to them.
   const [selectedEventId, setSelectedEventId] = usePageViewState<string | null>("CalendarWorkspace:selectedEventId", null);
   const selectedEvent = useMemo(
-    () => (selectedEventId ? localEvents.find((e) => e.id === selectedEventId) ?? null : null),
+    () => (selectedEventId ? findByOccurrenceKey(localEvents, selectedEventId) ?? null : null),
     [selectedEventId, localEvents]
   );
-  const setSelectedEvent = (e: CalendarEventView | null) => setSelectedEventId(e?.id ?? null);
+  const setSelectedEvent = (e: CalendarEventView | null) => setSelectedEventId(e ? occurrenceKey(e) : null);
   const [dialogState, setDialogState] = usePageViewState<{
     mode: "create" | "edit";
     defaultStartIso?: string;
@@ -59,7 +70,7 @@ export function CalendarWorkspace({
   } | null>("CalendarWorkspace:dialog", null);
   const dialog = useMemo(() => {
     if (!dialogState) return null;
-    const event = dialogState.eventId ? localEvents.find((e) => e.id === dialogState.eventId) : undefined;
+    const event = dialogState.eventId ? findByOccurrenceKey(localEvents, dialogState.eventId) : undefined;
     // An event that's no longer loaded (deleted, other week) can't be edited — drop the dialog.
     if (dialogState.mode === "edit" && !event) return null;
     return {
@@ -69,13 +80,34 @@ export function CalendarWorkspace({
     };
   }, [dialogState, localEvents]);
   const setDialog = (d: { mode: "create" | "edit"; defaultStart?: Date; event?: CalendarEventView } | null) =>
-    setDialogState(d && { mode: d.mode, defaultStartIso: d.defaultStart?.toISOString(), eventId: d.event?.id });
+    setDialogState(d && { mode: d.mode, defaultStartIso: d.defaultStart?.toISOString(), eventId: d.event && occurrenceKey(d.event) });
 
   // Keep localEvents in sync with server revalidation
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocalEvents(initialEvents);
   }, [initialEvents]);
+
+  // Opened from an invite notification (?event=…): show that event's details once. The link is then
+  // swapped for a plain dated one, so closing the details and refreshing doesn't reopen them.
+  const focusEventId = useSearchParams().get("event");
+  useEffect(() => {
+    if (!focusEventId) return;
+    const open = () => {
+      // The page picked its date from the event, so the key points at the right occurrence.
+      const target = findByOccurrenceKey(initialEvents, `${focusEventId}|${anchorDate.getTime()}`);
+      if (target) {
+        setDialogState(null);
+        setSelectedEventId(occurrenceKey(target));
+      }
+      const params = new URLSearchParams({ view, date: anchorDateIso });
+      window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+    };
+    // On a full page load the remembered state is restored first, or it would overwrite this.
+    if (useNavigationStore.persist.hasHydrated()) open();
+    else return useNavigationStore.persist.onFinishHydration(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusEventId]);
 
   function handleEventResponded(eventId: string, newStatus: string) {
     setLocalEvents((prev) =>
@@ -91,11 +123,7 @@ export function CalendarWorkspace({
           ? attendees
           : [...attendees, { email: currentUserEmail, status: newStatus }];
 
-        const updated = { ...ev, attendees: finalAttendees };
-        if (selectedEvent?.id === eventId) {
-          setSelectedEvent(updated);
-        }
-        return updated;
+        return { ...ev, attendees: finalAttendees };
       }),
     );
   }
@@ -103,13 +131,11 @@ export function CalendarWorkspace({
   // Computed Date Range Text (e.g. "26 Jul - 01 Aug 2026")
   const weekDays = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
   const dateRangeLabel = useMemo(() => {
-    if (view === "month") {
-      return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(anchorDate);
-    }
-    const startStr = new Intl.DateTimeFormat("en-US", { day: "2-digit", month: "short" }).format(weekDays[0]);
-    const endStr = new Intl.DateTimeFormat("en-US", { day: "2-digit", month: "short", year: "numeric" }).format(
-      weekDays[6],
-    );
+    const format = (date: Date, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat("en-US", { ...options, timeZone: CALENDAR_TIMEZONE }).format(date);
+    if (view === "month") return format(anchorDate, { month: "long", year: "numeric" });
+    const startStr = format(weekDays[0], { day: "2-digit", month: "short" });
+    const endStr = format(weekDays[6], { day: "2-digit", month: "short", year: "numeric" });
     return `${startStr} - ${endStr}`;
   }, [view, anchorDate, weekDays]);
 
@@ -119,16 +145,12 @@ export function CalendarWorkspace({
   }
 
   function step(direction: -1 | 1) {
-    const next = new Date(anchorDate);
-    if (view === "week") next.setDate(next.getDate() + direction * 7);
-    else next.setMonth(next.getMonth() + direction);
-    navigateTo(view, next);
-  }
-
-  function handleEventCreatedLocally(newEvent: CalendarEventView) {
-    setLocalEvents((prev) => [newEvent, ...prev]);
-    setDialog(null);
-    setSelectedEvent(newEvent);
+    navigateTo(
+      view,
+      view === "month"
+        ? addMonthsClamped(anchorDate, direction)
+        : new Date(anchorDate.getTime() + direction * 7 * DAY_MS),
+    );
   }
 
   return (
@@ -287,7 +309,6 @@ export function CalendarWorkspace({
             setDialog(null);
             setSelectedEvent(null);
           }}
-          onEventCreatedLocally={handleEventCreatedLocally}
         />
       )}
     </div>

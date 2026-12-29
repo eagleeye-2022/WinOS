@@ -60,6 +60,9 @@ export async function createSupport(
       resolved: false,
       order,
       entryId: entry.id,
+      // Also read by the DSM form and carry-over, next to the join rows below.
+      mentionedUserId: rawIds[0] ?? null,
+      mentionedUserIds: rawIds.join(",") || null,
     },
   });
   if (rawIds.length > 0 && d.standupSupportNeedMention) {

@@ -47,7 +47,6 @@ type Props = {
   internalUsers: InternalUser[];
   currentUserId: string;
   onClose: () => void;
-  onEventCreatedLocally?: (event: CalendarEventView) => void;
   /** Fired once, after the server confirms the event was created/updated. */
   onSaved?: (event: CalendarEventView) => void;
   /** In "create" mode, atomically links the new event back to this support-need row server-side. */
@@ -71,7 +70,6 @@ export function EventDialog({
   internalUsers,
   currentUserId,
   onClose,
-  onEventCreatedLocally,
   onSaved,
   linkSupportNeedId,
 }: Props) {
@@ -110,7 +108,8 @@ export function EventDialog({
 
   // Local Form UI States matching mockups
   const [meetingType, setMeetingType] = useState<"face-to-face" | "online">("online");
-  const initialTitle = event?.title ?? defaultTitle ?? "";
+  // Title the form opened with (the saved one, when it's reopened from the confirmation).
+  const [initialTitle, setInitialTitle] = useState(event?.title ?? defaultTitle ?? "");
   const [title, setTitle] = useState(initialTitle);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [start, setStart] = useState<Date>(() => {
@@ -160,9 +159,8 @@ export function EventDialog({
   }
 
   const [location, setLocation] = useState(
-    event?.description?.startsWith("Location: ")
-      ? event.description.replace("Location: ", "")
-      : "",
+    event?.location ??
+      (event?.description?.startsWith("Location: ") ? event.description.replace("Location: ", "") : ""),
   );
   const [showRoomPicker, setShowRoomPicker] = useState(false);
   const [meetingMode, setMeetingMode] = useState<"audio" | "video">("audio");
@@ -172,7 +170,12 @@ export function EventDialog({
   const [isAdvancedOpen, setIsAdvancedOpen] = usePageViewState("EventDialog:isAdvancedOpen", true);
   const [assignToTab, setAssignToTab] = useState<"participants" | "conversation">("participants");
   const [participantEmail, setParticipantEmail] = useState("");
-  const [meetingLink, setMeetingLink] = useState("");
+  const [meetingLink, setMeetingLink] = useState(event?.meetingLink ?? "");
+  // When the event came without one of these values, a blank field means "unknown", not "cleared":
+  // it isn't submitted, so the saved value stays.
+  const omitLocation = mode === "edit" && event?.location === undefined && !location.trim();
+  const omitMeetingLink = mode === "edit" && event?.meetingLink === undefined && !meetingLink.trim();
+  const omitRecurrence = mode === "edit" && event?.recurrenceRule === undefined && !recurrenceRule;
   const [alertType, setAlertType] = useState<"none" | "remind" | "zia">("zia");
   const [coHosts, setCoHosts] = useState<string[]>([]);
   const [speakers, setSpeakers] = useState<string[]>([]);
@@ -185,15 +188,19 @@ export function EventDialog({
 
   const initialParticipantIds = Array.from(
     new Set([
-      ...(defaultParticipantIds && defaultParticipantIds.length > 0
-        ? defaultParticipantIds
-        : internalUsers
-            .filter((u) => event?.attendees.some((a) => a.email === u.email))
-            .map((u) => u.id)),
+      // An existing event shows who is actually invited; the defaults are for new ones.
+      ...(event
+        ? internalUsers
+            .filter((u) => event.attendees.some((a) => a.email.toLowerCase() === u.email.toLowerCase()))
+            .map((u) => u.id)
+        : defaultParticipantIds ?? []),
       ...initialTitleMentions,
     ]),
   );
   const [selectedIds, setSelectedIds] = useState<string[]>(initialParticipantIds);
+  // What the form opened with. The server compares against it to know which people were removed
+  // and how far a repeating event was moved.
+  const [baseline, setBaseline] = useState(() => ({ start, participantIds: initialParticipantIds }));
   const prevMentionedIdsRef = useRef<Set<string>>(new Set(initialTitleMentions));
 
   function handleMentionsChange(newTitle: string, chipMentionIds: string[]) {
@@ -245,99 +252,61 @@ export function EventDialog({
       return;
     }
 
+    // The dialog stays open until the server answers, so a refused or failed save shows its message.
     setIsSubmitting(true);
-
-    const selectedUsers = internalUsers.filter((u) => selectedIds.includes(u.id));
-    const attendeeEmails = new Set<string>();
-    selectedUsers.forEach((u) => attendeeEmails.add(u.email));
-    if (participantEmail) attendeeEmails.add(participantEmail.trim());
-
-    const attendeesList = Array.from(attendeeEmails).map((email) => ({
-      email,
-      status: email === currentUser?.email ? "ACCEPTED" : "NEEDS_ACTION",
-    }));
-
-    const newEvt: CalendarEventView = {
-      id: event?.id ?? `local-evt-${Date.now()}`,
-      etag: Date.now(),
-      title: toTitleCase(title) || "Scheduled Event",
-      description: meetingType === "online" ? `Online Meeting (${meetingMode.toUpperCase()})` : `Location: ${location}`,
-      start: new Date(start),
-      end: new Date(end),
-      isAllDay: false,
-      organizerEmail: currentUser?.email ?? "mohit.thakre@zylker.com",
-      attendees: attendeesList,
-      recurrenceRule,
-    };
-
-    if (onEventCreatedLocally) {
-      onEventCreatedLocally(newEvt);
-    }
   }
 
   const successMessage = effectiveMode === "create" ? "created" : "updated";
+  const userEmail = currentUser?.email ?? "";
 
-  const onSavedFiredRef = useRef(false);
-  useEffect(() => {
-    if (state.message !== successMessage) {
-      onSavedFiredRef.current = false;
-      return;
-    }
-    if (onSavedFiredRef.current) return;
-    onSavedFiredRef.current = true;
+  /** The event as just saved, for the confirmation and `onSaved`. */
+  function buildSavedView(): CalendarEventView {
+    const shownEmails = new Set(internalUsers.map((u) => u.email.toLowerCase()));
+    const previousStatus = new Map((event?.attendees ?? []).map((a) => [a.email.toLowerCase(), a.status]));
+    const selectedEmails = internalUsers.filter((u) => selectedIds.includes(u.id)).map((u) => u.email);
+    if (participantEmail) selectedEmails.push(participantEmail.trim());
 
-    const selectedUsers = internalUsers.filter((u) => selectedIds.includes(u.id));
-    const attendeeEmails = new Set<string>();
-    selectedUsers.forEach((u) => attendeeEmails.add(u.email));
-    if (participantEmail) attendeeEmails.add(participantEmail.trim());
-    const userEmail = currentUser?.email ?? "mohit.thakre@zylker.com";
-
-    onSaved?.({
-      id: state.eventId || effectiveEventId || event?.id || `local-evt-${Date.now()}`,
-      etag: Date.now(),
+    return {
+      id: state.eventId || effectiveEventId || "",
+      etag: event?.etag ?? 1,
       title: toTitleCase(title) || "Scheduled Event",
-      description: location ? `Location: ${location}` : meetingType === "online" ? `Online Meeting` : "",
+      description: event?.description ?? "",
       start: new Date(start),
       end: new Date(end),
-      isAllDay: false,
-      organizerEmail: userEmail,
-      attendees: Array.from(attendeeEmails).map((email) => ({
-        email,
-        status: email.toLowerCase() === userEmail.toLowerCase() ? "ACCEPTED" : "NEEDS_ACTION",
-      })),
-      recurrenceRule,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.message]);
-
-  if (state.message === successMessage) {
-    const selectedUsers = internalUsers.filter((u) => selectedIds.includes(u.id));
-    const attendeeEmails = new Set<string>();
-    selectedUsers.forEach((u) => attendeeEmails.add(u.email));
-    if (participantEmail) attendeeEmails.add(participantEmail.trim());
-
-    const userEmail = currentUser?.email ?? "mohit.thakre@zylker.com";
-    const attendeesList = Array.from(attendeeEmails).map((email) => ({
-      email,
-      status: email.toLowerCase() === userEmail.toLowerCase() ? "ACCEPTED" : "NEEDS_ACTION",
-    }));
-
-    const createdEventView: CalendarEventView = {
-      id: state.eventId || effectiveEventId || event?.id || "local-evt-created",
-      etag: 1,
-      title: toTitleCase(title) || "Scheduled Event",
-      description: location ? `Location: ${location}` : meetingType === "online" ? `Online Meeting` : "",
-      start: new Date(start),
-      end: new Date(end),
-      isAllDay: false,
-      organizerEmail: userEmail,
-      attendees: attendeesList,
-      recurrenceRule,
+      isAllDay: event?.isAllDay ?? false,
+      organizerEmail: event?.organizerEmail ?? userEmail,
+      attendees: [
+        ...Array.from(new Set(selectedEmails)).map((email) => ({
+          email,
+          status:
+            previousStatus.get(email.toLowerCase()) ??
+            (email.toLowerCase() === userEmail.toLowerCase() ? "ACCEPTED" : "NEEDS_ACTION"),
+        })),
+        // Guests the picker can't show stay invited.
+        ...(event?.attendees ?? []).filter((a) => !shownEmails.has(a.email.toLowerCase())),
+      ],
+      location: omitLocation ? undefined : location,
+      meetingLink: omitMeetingLink ? undefined : meetingLink,
+      recurrenceRule: omitRecurrence ? undefined : recurrenceRule,
     };
+  }
 
+  // Each save returns a new state object, so a second save is announced again.
+  const savedStateRef = useRef<typeof state | null>(null);
+  useEffect(() => {
+    if (state.message !== successMessage || savedStateRef.current === state) return;
+    savedStateRef.current = state;
+    onSaved?.(buildSavedView());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  // The save whose confirmation was left through "Update Meeting" — back to the form.
+  const [reopenedState, setReopenedState] = useState<typeof state | null>(null);
+
+  if (state.message === successMessage && state !== reopenedState) {
     return (
       <EventDetailPopover
-        event={createdEventView}
+        event={buildSavedView()}
         currentUserEmail={userEmail}
         onClose={() => {
           router.refresh();
@@ -346,6 +315,9 @@ export function EventDialog({
         onEdit={() => {
           setCreatedEventId(state.eventId || effectiveEventId);
           setIsEditingAfterSuccess(true);
+          setReopenedState(state);
+          setInitialTitle(title);
+          setBaseline({ start, participantIds: selectedIds });
         }}
       />
     );
@@ -394,7 +366,7 @@ export function EventDialog({
           <input type="hidden" name="end" value={toDateTimeLocalValue(end)} />
           <input type="hidden" name="meetingType" value={meetingType} />
           <input type="hidden" name="meetingMode" value={meetingMode} />
-          <input type="hidden" name="meetingLink" value={meetingLink} />
+          {!omitMeetingLink && <input type="hidden" name="meetingLink" value={meetingLink} />}
           <input type="hidden" name="alertType" value={alertType} />
           <input type="hidden" name="isRecording" value={String(isRecording)} />
           <input type="hidden" name="participantEmail" value={participantEmail} />
@@ -406,7 +378,8 @@ export function EventDialog({
             <>
               <input type="hidden" name="eventId" value={effectiveEventId} />
               <input type="hidden" name="etag" value={event?.etag ?? 1} />
-              {initialParticipantIds.map((id) => (
+              <input type="hidden" name="occurrenceStart" value={toDateTimeLocalValue(baseline.start)} />
+              {baseline.participantIds.map((id) => (
                 <input key={id} type="hidden" name="previousParticipantIds" value={id} />
               ))}
             </>
@@ -486,10 +459,19 @@ export function EventDialog({
             now={now}
             startError={dtErrors.start ?? state.errors?.start?.[0]}
             endError={dtErrors.end ?? state.errors?.end?.[0]}
+            allowPast={effectiveMode === "edit"}
           />
 
           {/* Recurrence */}
-          <RecurrencePicker value={recurrenceRule} onChange={handleRecurrenceChange} start={start} />
+          <RecurrencePicker
+            value={recurrenceRule}
+            onChange={handleRecurrenceChange}
+            start={start}
+            omitFromForm={omitRecurrence}
+          />
+          {effectiveMode === "edit" && recurrenceRule && (
+            <p className="text-xs text-muted-foreground">Changes apply to every event in this series.</p>
+          )}
 
           {/* Location / Room */}
           <div className="space-y-1.5">
@@ -498,7 +480,7 @@ export function EventDialog({
             </label>
             <input
               type="text"
-              name="location"
+              name={omitLocation ? undefined : "location"}
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="Conference room 10"

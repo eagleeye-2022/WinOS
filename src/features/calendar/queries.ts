@@ -1,10 +1,15 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { getValidZohoAccessToken, listZohoEvents } from "@/lib/zoho-calendar";
-import { expandOccurrences, parseRule, type RecurrenceRule } from "./recurrence";
+import { getOwnZohoAccessToken, listZohoEvents, parseZohoDate } from "@/lib/zoho-calendar";
+import { expandOccurrences, parseRule, parseZohoRule, type RecurrenceRule } from "./recurrence";
+import { DAY_MS, istDayRange } from "./utils";
+
+const sameMeetingKey = (title: string, start: Date) => `${title.trim().toLowerCase()}|${start.getTime()}`;
 
 export type CalendarEventView = {
   id: string;
+  /** "zoho" = made in Zoho Calendar, not in WinOS: view only here (an update from WinOS would drop details it can't see). */
+  source?: "zoho";
   etag: number;
   title: string;
   description: string;
@@ -13,6 +18,9 @@ export type CalendarEventView = {
   isAllDay: boolean;
   organizerEmail?: string;
   attendees: { email: string; status?: string }[];
+  /** Undefined = not loaded (the edit form then leaves the saved value alone). */
+  location?: string;
+  meetingLink?: string;
   /** Null/undefined = one-off event. Every occurrence view of a recurring event shares this. */
   recurrenceRule?: RecurrenceRule | null;
   /** True for a generated occurrence (not the series' own stored start/end). Editing/deleting still targets the whole series via `id`. */
@@ -126,6 +134,8 @@ export async function getCalendarEvents(
         isAllDay: e.isAllDay,
         organizerEmail: e.organizer?.email ?? undefined,
         attendees,
+        location: e.location ?? "",
+        meetingLink: e.meetingLink ?? "",
         recurrenceRule: rule,
       };
 
@@ -147,40 +157,57 @@ export async function getCalendarEvents(
 
   // 2. Fetch Zoho events if connected
   try {
-    const token = await getValidZohoAccessToken(userId);
+    // Only the user's own account: the organization one holds everyone's meetings.
+    const token = await getOwnZohoAccessToken(userId);
     if (token && token.calendarUid) {
       const zohoEvents = await listZohoEvents(token.accessToken, token.apiDomain, token.calendarUid, {
         rangeStart,
         rangeEnd,
       });
 
+      // Copies of WinOS events are already shown from the DB (or were left out on purpose).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const linked: { zohoEventId: string }[] = await (db as any).calendarEvent.findMany({
+        where: { zohoEventId: { in: zohoEvents.map((e) => e.id) } },
+        select: { zohoEventId: true },
+      });
+      linked.forEach((e) => seenIds.add(e.zohoEventId));
+      // An invited person's Zoho may hold its own copy under another id: same title, same time.
+      const shown = new Set(results.map((r) => sameMeetingKey(r.title, r.start)));
+
       zohoEvents.forEach((e) => {
-        if (!seenIds.has(e.id)) {
+        const eventStart = parseZohoDate(e.start);
+        const parsedEnd = parseZohoDate(e.end);
+        if (!eventStart || !parsedEnd) {
+          console.warn(`[calendar] Zoho event ${e.id} skipped: unreadable date`, e.start, e.end);
+          return;
+        }
+        if (!seenIds.has(e.id) && !shown.has(sameMeetingKey(e.title, eventStart))) {
           seenIds.add(e.id);
-          const rule = parseRule(e.rrule);
-          const eventStart = new Date(e.start);
-          const eventEnd = new Date(e.end);
+          // An all-day event ends at the last moment of its last day.
+          const eventEnd = e.isAllDay
+            ? new Date(Math.max(parsedEnd.getTime(), eventStart.getTime() + DAY_MS) - 1)
+            : parsedEnd;
+          const rule = parseZohoRule(e.rrule, eventStart, eventEnd);
           const base = {
+            source: "zoho" as const,
             id: e.id,
             etag: e.etag,
             title: e.title,
             description: e.description ?? "",
             isAllDay: e.isAllDay,
             organizerEmail: e.organizerEmail,
-            attendees: e.attendees,
+            // Zoho writes "NEEDS-ACTION", WinOS "NEEDS_ACTION".
+            attendees: e.attendees.map((a) => ({ ...a, status: a.status?.toUpperCase().replace(/-/g, "_") })),
             recurrenceRule: rule,
           };
 
           if (!rule) {
             results.push({ ...base, start: eventStart, end: eventEnd });
           } else {
-            const occurrences = expandOccurrences(eventStart, eventEnd, rule, rangeStart, rangeEnd);
-            occurrences.forEach((occ) => {
+            expandOccurrences(eventStart, eventEnd, rule, rangeStart, rangeEnd).forEach((occ) => {
               results.push({ ...base, start: occ.start, end: occ.end, isRecurringInstance: true });
             });
-            if (occurrences.length === 0) {
-              results.push({ ...base, start: eventStart, end: eventEnd });
-            }
           }
         }
       });
@@ -192,11 +219,46 @@ export async function getCalendarEvents(
   return results;
 }
 
+/**
+ * The date the calendar should show to open this event (from an invite notification): its start,
+ * or the next occurrence of a repeating one. Null when it's gone or the user isn't part of it.
+ */
+export async function getEventFocusDate(eventId: string): Promise<Date | null> {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const userId = session.user.id;
+  const userEmail = session.user.email;
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const event = await (db as any).calendarEvent.findFirst({
+      where: {
+        id: eventId,
+        OR: [
+          { organizerId: userId },
+          { attendees: { some: { userId } } },
+          ...(userEmail
+            ? [{ attendees: { some: { email: { equals: userEmail, mode: "insensitive" } } } }]
+            : []),
+        ],
+      },
+      select: { start: true, end: true, recurrenceRule: true },
+    });
+    if (!event) return null;
+
+    const rule = parseRule(event.recurrenceRule);
+    if (!rule) return event.start;
+    const now = new Date();
+    const horizon = new Date(now.getTime() + 366 * 24 * 60 * 60 * 1000);
+    return expandOccurrences(event.start, event.end, rule, now, horizon)[0]?.start ?? event.start;
+  } catch (error) {
+    console.error("[calendar] failed to find event to open:", error);
+    return null;
+  }
+}
+
 export async function getTodayCalendarEvents(): Promise<CalendarEventView[]> {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
+  const { start, end } = istDayRange(new Date());
   return getCalendarEvents(start, end);
 }
 

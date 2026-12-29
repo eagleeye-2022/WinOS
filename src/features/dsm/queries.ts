@@ -21,6 +21,7 @@ import {
 import { ensurePersonalRoutines, istDayStart } from "./personal-dsmb";
 import { findShortTasksParents } from "./short-tasks";
 import { cardShareGrantsEdit } from "@/features/notes/card-share-access";
+import { taggedUserIds } from "@/features/support-needed/sync";
 import { matchesDsmRecurrence, parseRule } from "./recurring-utils";
 import {
   LEARNING_PROJECT_CATEGORY,
@@ -116,6 +117,9 @@ export type EntrySupportNeed = {
     start: Date;
     end: Date;
     isAllDay: boolean;
+    location: string | null;
+    meetingLink: string | null;
+    recurrenceRule: string | null;
     updatedAt: Date;
     organizer: { email: string } | null;
     attendees: { email: string; status: string }[];
@@ -224,6 +228,9 @@ const entryInclude = {
           start: true,
           end: true,
           isAllDay: true,
+          location: true,
+          meetingLink: true,
+          recurrenceRule: true,
           updatedAt: true,
           organizer: { select: { email: true } },
           attendees: { select: { email: true, status: true } },
@@ -1016,7 +1023,7 @@ export async function getYesterdayBlockers(): Promise<{ text: string; priority: 
  * Unresolved support needs from the most recent *submitted* entry before today.
  * Carrying these forward mirrors getYesterdayBlockers() for the support-needed section.
  */
-export async function getYesterdaySupportNeeds(): Promise<{ text: string; mentionedUserId?: string | null }[]> {
+export async function getYesterdaySupportNeeds(): Promise<{ text: string; mentionedUserIds: string[] }[]> {
   const session = await auth();
   if (!session?.user?.id) return [];
 
@@ -1030,7 +1037,13 @@ export async function getYesterdaySupportNeeds(): Promise<{ text: string; mentio
       date: { lt: today },
       status: { in: ["SUBMITTED", "PENDING_REVIEW", "REVIEWED"] },
     },
-    include: { supportNeeds: { where: { resolved: false } } },
+    include: {
+      supportNeeds: {
+        where: { resolved: false },
+        orderBy: { order: "asc" },
+        include: { mentions: { select: { userId: true } } },
+      },
+    },
     orderBy: { date: "desc" },
   });
 
@@ -1049,10 +1062,10 @@ export async function getYesterdaySupportNeeds(): Promise<{ text: string; mentio
   );
 
   return (entry.supportNeeds ?? [])
-    .filter((s: { resolved: boolean; text: string; mentionedUserId?: string | null }) => !s.resolved && !completedInDsrTexts.has(s.text.trim().toLowerCase()))
-    .map((s: { text: string; mentionedUserId?: string | null }) => ({
+    .filter((s: { resolved: boolean; text: string }) => !s.resolved && !completedInDsrTexts.has(s.text.trim().toLowerCase()))
+    .map((s: { text: string } & Parameters<typeof taggedUserIds>[0]) => ({
       text: s.text,
-      mentionedUserId: s.mentionedUserId,
+      mentionedUserIds: taggedUserIds(s),
     }));
 }
 

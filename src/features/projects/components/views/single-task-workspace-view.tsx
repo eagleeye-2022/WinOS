@@ -1873,11 +1873,11 @@ export function SingleTaskWorkspaceView({
           </div>
 
           {/* Right Header Action Icons */}
-          <div className="flex items-center gap-2 relative">
+          <div className="ml-3 flex shrink-0 items-center gap-2 relative">
             <button
               type="button"
               onClick={() => setIsTimeLogModalOpen(true)}
-              className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
             >
               <Plus size={14} />
               <span>Effort Log</span>

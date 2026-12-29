@@ -11,6 +11,7 @@ import { syncDueDatesFromDsm } from "../due-date-sync";
 import { adoptProjectRecurrence } from "../recurrence-sync";
 import { getOwedPreviousReportDate } from "@/features/dsr/previous-report";
 import { formatShortDate } from "@/features/dsr/reporting";
+import { syncSupportNeeds } from "@/features/support-needed/sync-server";
 
 export type SaveDsmState = {
   errors?: { tasks?: string[]; learningText?: string[] };
@@ -99,6 +100,7 @@ export async function saveDsm(
   // Each blockerUserId value is a comma-separated list of mentioned user IDs
   const blockerUserIdRaw = formData.getAll("blockerUserId") as string[];
   const supportTexts = (formData.getAll("supportText") as string[]).map((t) => t.trim());
+  const supportIdRaw = formData.getAll("supportId") as string[];
   // Each supportUserId value is a comma-separated list of mentioned user IDs
   const supportUserIdRaw = formData.getAll("supportUserId") as string[];
   // Each supportEventId value links the row to a previously scheduled calendar event
@@ -258,30 +260,17 @@ export async function saveDsm(
       }
     }
 
-    // Sync support needs (replace)
-    await d.standupSupportNeed.deleteMany({ where: { entryId: entry.id } });
-    for (let i = 0; i < supportTexts.length; i++) {
-      const text = supportTexts[i];
-      if (!text) continue;
-      const rawIds = supportUserIdRaw[i] ? supportUserIdRaw[i].split(",").filter(Boolean) : [];
-      const eventId = supportEventIdRaw[i]?.trim() || null;
-      const support = await d.standupSupportNeed.create({
-        data: {
-          entryId: entry.id,
-          text,
-          order: i,
-          resolved: false,
-          mentionedUserId: rawIds[0] ?? null,
-          mentionedUserIds: rawIds.length > 0 ? rawIds.join(",") : null,
-          eventId,
-        },
-      });
-      if (rawIds.length > 0 && d.standupSupportNeedMention) {
-        await d.standupSupportNeedMention.createMany({
-          data: rawIds.map((userId: string) => ({ supportNeedId: support.id, userId })),
-        });
-      }
-    }
+    // Sync support needs — in place, so comments, resolved marks and meetings added by a manager stay
+    await syncSupportNeeds(
+      entry.id,
+      userId,
+      supportTexts.map((text, i) => ({
+        id: supportIdRaw[i]?.trim() || null,
+        text,
+        mentionedUserIds: supportUserIdRaw[i] ? supportUserIdRaw[i].split(",").filter(Boolean) : [],
+        eventId: supportEventIdRaw[i]?.trim() || null,
+      })),
+    );
   } catch (err) {
     const e = err as Record<string, unknown>;
     const code = (e?.code ?? e?.errorCode) as string | undefined;

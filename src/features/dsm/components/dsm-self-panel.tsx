@@ -20,7 +20,7 @@ type DsmSelfPanelProps = {
   yesterdayAdditionalWork?: AdditionalWorkItem[];
   yesterdayIncompleteTasks: string[];
   yesterdayBlockers: { text: string; priority: "LOW" | "MEDIUM" | "HIGH"; mentionedUserId?: string | null }[];
-  yesterdaySupportNeeds: { text: string; mentionedUserId?: string | null }[];
+  yesterdaySupportNeeds: { text: string; mentionedUserIds: string[] }[];
   yesterdayIncompleteLearningItems: string[];
   teamMembers: TeamMember[];
   todayDateStr: string;

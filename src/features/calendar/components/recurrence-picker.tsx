@@ -19,6 +19,8 @@ type Props = {
   onChange: (rule: RecurrenceRule | null) => void;
   /** The event's start date — recurrence is always anchored to it (weekday, day-of-month, etc). */
   start: Date;
+  /** Don't submit the rule — for an event whose saved rule wasn't loaded, so saving can't clear it. */
+  omitFromForm?: boolean;
 };
 
 const WEEKDAY_CHIPS: { code: Weekday; label: string }[] = [
@@ -31,7 +33,7 @@ const WEEKDAY_CHIPS: { code: Weekday; label: string }[] = [
   { code: "SA", label: "S" },
 ];
 
-export function RecurrencePicker({ value, onChange, start }: Props) {
+export function RecurrencePicker({ value, onChange, start, omitFromForm }: Props) {
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export function RecurrencePicker({ value, onChange, start }: Props) {
     <div className="space-y-1.5">
       <label className="block text-xs font-medium text-foreground">Recurrence</label>
 
-      <input type="hidden" name="recurrenceRule" value={serializeRule(value) ?? ""} />
+      {!omitFromForm && <input type="hidden" name="recurrenceRule" value={serializeRule(value) ?? ""} />}
 
       <div ref={containerRef} className="relative">
         <button

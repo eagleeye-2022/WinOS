@@ -319,6 +319,9 @@ export type MemberReviewEntry = {
       start: Date;
       end: Date;
       isAllDay: boolean;
+      location: string | null;
+      meetingLink: string | null;
+      recurrenceRule: string | null;
       updatedAt: Date;
       organizer: { email: string } | null;
       attendees: { email: string; status: string }[];
@@ -773,6 +776,9 @@ export async function getMemberReview(
               start: true,
               end: true,
               isAllDay: true,
+              location: true,
+              meetingLink: true,
+              recurrenceRule: true,
               updatedAt: true,
               organizer: { select: { email: true } },
               attendees: { select: { email: true, status: true } },
@@ -839,6 +845,9 @@ export async function getMemberReview(
                   start: true,
                   end: true,
                   isAllDay: true,
+                  location: true,
+                  meetingLink: true,
+                  recurrenceRule: true,
                   updatedAt: true,
                   organizer: { select: { email: true } },
                   attendees: { select: { email: true, status: true } },
@@ -915,6 +924,9 @@ export async function getMemberReview(
                 start: true,
                 end: true,
                 isAllDay: true,
+                location: true,
+                meetingLink: true,
+                recurrenceRule: true,
                 updatedAt: true,
                 organizer: { select: { email: true } },
                 attendees: { select: { email: true, status: true } },
@@ -996,6 +1008,9 @@ export async function getMemberReview(
           start: true,
           end: true,
           isAllDay: true,
+          location: true,
+          meetingLink: true,
+          recurrenceRule: true,
           updatedAt: true,
           organizer: { select: { email: true } },
           attendees: { select: { email: true, status: true } },

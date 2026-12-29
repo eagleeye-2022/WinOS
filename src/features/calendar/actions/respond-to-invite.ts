@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { getStr } from "@/lib/action-utils";
-import { getValidZohoAccessToken, respondToZohoEvent } from "@/lib/zoho-calendar";
+import { respondToSyncedZohoEvent } from "@/lib/zoho-calendar";
 
 export type RespondToInviteState = {
   message?: string;
@@ -37,7 +37,7 @@ export async function respondToCalendarInvite(
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (db as any).calendarEventAttendee.updateMany({
+    const updated = await (db as any).calendarEventAttendee.updateMany({
       where: {
         eventId,
         OR: OR_conditions,
@@ -47,30 +47,24 @@ export async function respondToCalendarInvite(
         userId,
       },
     });
+    if (updated.count === 0) return { message: "You're no longer invited to this event." };
   } catch (err) {
-    console.warn("[calendar] DB RSVP update skipped or failed:", err);
+    console.error("[calendar] RSVP update failed:", err);
+    return { message: "Could not save your answer. Please try again." };
   }
 
-  // Update Zoho Calendar if connected
+  // Update the Zoho copy, if there is one
   try {
-    const token = await getValidZohoAccessToken(userId);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const dbEvent = await (db as any).calendarEvent.findUnique({
       where: { id: eventId },
-      select: { zohoEventId: true },
+      select: { zohoEventId: true, organizerId: true },
     });
-    if (token && token.calendarUid && userEmail && dbEvent?.zohoEventId) {
-      await respondToZohoEvent(
-        token.accessToken,
-        token.apiDomain,
-        token.calendarUid,
-        dbEvent.zohoEventId,
-        userEmail,
-        response,
-      );
+    if (userEmail && dbEvent?.zohoEventId) {
+      await respondToSyncedZohoEvent(dbEvent.organizerId, dbEvent.zohoEventId, userEmail, response);
     }
   } catch (err) {
-    console.warn("[calendar] Zoho RSVP skipped or failed:", err);
+    console.error("[calendar] Zoho RSVP failed:", err);
   }
 
   revalidatePath("/calendar");

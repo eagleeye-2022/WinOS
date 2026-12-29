@@ -32,7 +32,8 @@ import { YesterdayAdditionalWork, type AdditionalWorkItem } from "./yesterday-ad
 import { YesterdayTaskList } from "./yesterday-task-list";
 import type { YesterdaySummary } from "../queries";
 import type { CalendarEventView } from "@/features/calendar/queries";
-import { formatTime } from "@/features/calendar/utils";
+import { defaultMeetingStart, formatShortDate, formatTime } from "@/features/calendar/utils";
+import { UNTITLED_MEETING_TEXT } from "@/features/support-needed/sync";
 import { EventDialog } from "@/features/calendar/components/event-dialog";
 import { deleteCalendarEvent, type DeleteEventState } from "@/features/calendar/actions/delete-event";
 import { SupportNeededIcon } from "@/components/icons/support-needed-icon";
@@ -82,6 +83,9 @@ function supportEventToView(event: NonNullable<EntryWithDetails["supportNeeds"][
     isAllDay: event.isAllDay,
     organizerEmail: event.organizer?.email,
     attendees: event.attendees,
+    location: event.location ?? "",
+    meetingLink: event.meetingLink ?? "",
+    recurrenceRule: parseRule(event.recurrenceRule),
   };
 }
 
@@ -1041,6 +1045,7 @@ function BlockerRows({
 // ── Support rows ──────────────────────────────────────────────────────────────
 
 type SupportItem = {
+  /** Saved as the row's DB id, so saving again updates the same row. */
   id: string;
   text: string;
   mentionedUserIds: string[];
@@ -1050,10 +1055,13 @@ type SupportItem = {
 
 function ScheduledMeetingActions({
   event,
+  canEdit,
   onEdit,
   onDeleted,
 }: {
   event: CalendarEventView;
+  /** False for a meeting someone else organized: the server would refuse the edit. */
+  canEdit: boolean;
   onEdit: () => void;
   onDeleted: () => void;
 }) {
@@ -1086,15 +1094,22 @@ function ScheduledMeetingActions({
       <span className="text-xs text-muted-foreground font-medium truncate max-w-[140px]" title={event.title}>
         {event.title}
       </span>
-      <button
-        type="button"
-        onClick={onEdit}
-        title="Edit meeting"
-        className="flex items-center gap-1.5 rounded-lg border border-border bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer"
-      >
-        <Pencil size={11} className="text-muted-foreground" />
-        Edit Meeting
-      </button>
+      {canEdit ? (
+        <button
+          type="button"
+          onClick={onEdit}
+          title="Edit meeting"
+          className="flex items-center gap-1.5 rounded-lg border border-border bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer"
+        >
+          <Pencil size={11} className="text-muted-foreground" />
+          Edit Meeting
+        </button>
+      ) : (
+        <span className="text-xs text-muted-foreground">
+          {formatShortDate(event.start)}
+          {event.isAllDay ? "" : `, ${formatTime(event.start)}`} · Organized by {event.organizerEmail?.split("@")[0]}
+        </span>
+      )}
       {/* <button
         type="button"
         disabled={isDeleting}
@@ -1112,11 +1127,13 @@ function ScheduledMeetingActions({
 function SupportRows({
   supports,
   teamMembers,
+  currentUserId,
   onChange,
   onScheduleMeeting,
 }: {
   supports: SupportItem[];
   teamMembers: TeamMember[];
+  currentUserId: string;
   onChange: (s: SupportItem[]) => void;
   onScheduleMeeting?: (index: number) => void;
 }) {
@@ -1135,6 +1152,14 @@ function SupportRows({
 
   const memberById = (id: string) => teamMembers.find((m) => m.id === id);
 
+  // Same rule as the server (`canManageEvent`): the organizer, or a manager.
+  const me = memberById(currentUserId);
+  const canEditMeeting = (event: CalendarEventView) =>
+    !me ||
+    me.role === "MANAGER" ||
+    !event.organizerEmail ||
+    event.organizerEmail.toLowerCase() === me.email.toLowerCase();
+
   return (
     <div className="flex flex-col gap-2">
       {supports.map((s, i) => {
@@ -1142,6 +1167,7 @@ function SupportRows({
         return (
           <div key={s.id} className="flex items-start gap-2">
             {/* Emit comma-separated user IDs in a single hidden input to preserve row-index alignment */}
+            <input type="hidden" name="supportId" value={s.id} />
             <input type="hidden" name="supportUserId" value={s.mentionedUserIds.join(",")} />
             <input type="hidden" name="supportEventId" value={s.scheduledEvent?.id ?? ""} />
 
@@ -1173,6 +1199,7 @@ function SupportRows({
                 {s.scheduledEvent ? (
                   <ScheduledMeetingActions
                     event={s.scheduledEvent}
+                    canEdit={canEditMeeting(s.scheduledEvent)}
                     onEdit={() => onScheduleMeeting?.(i)}
                     onDeleted={() => clearScheduledEvent(i)}
                   />
@@ -1541,7 +1568,7 @@ type SubmitDsmFormProps = {
   yesterdayAdditionalWork?: AdditionalWorkItem[];
   yesterdayIncompleteTasks: string[];
   yesterdayBlockers: { text: string; priority: "LOW" | "MEDIUM" | "HIGH"; mentionedUserId?: string | null }[];
-  yesterdaySupportNeeds: { text: string; mentionedUserId?: string | null }[];
+  yesterdaySupportNeeds: { text: string; mentionedUserIds: string[] }[];
   yesterdayIncompleteLearningItems: string[];
   teamMembers: TeamMember[];
   todayDateStr: string; // "YYYY-MM-DD"
@@ -1836,16 +1863,19 @@ export function SubmitDsmForm({
 
   const [supports, setSupports] = useState<SupportItem[]>(() => {
     if (savedDraft?.supports?.length) {
-      // Dates come back from localStorage as strings — revive them.
-      return (savedDraft.supports as SupportItem[]).map((s) =>
-        s.scheduledEvent
+      return (savedDraft.supports as SupportItem[]).map((s) => {
+        // The saved meeting wins: a manager may have scheduled or moved it since the draft was kept.
+        const savedEvent = entry?.supportNeeds?.find((n) => n.id === s.id)?.event;
+        if (savedEvent) return { ...s, scheduledEvent: supportEventToView(savedEvent) };
+        // Dates come back from localStorage as strings — revive them.
+        return s.scheduledEvent
           ? { ...s, scheduledEvent: { ...s.scheduledEvent, start: new Date(s.scheduledEvent.start), end: new Date(s.scheduledEvent.end) } }
-          : s,
-      );
+          : s;
+      });
     }
     if (entry?.supportNeeds && entry.supportNeeds.length > 0) {
       return entry.supportNeeds.map((s) => ({
-        id: crypto.randomUUID(),
+        id: s.id,
         text: s.text,
         mentionedUserIds: s.mentionedUserIds
           ? s.mentionedUserIds.split(",").filter(Boolean)
@@ -1860,7 +1890,7 @@ export function SubmitDsmForm({
       return yesterdaySupportNeeds.map((s) => ({
         id: crypto.randomUUID(),
         text: s.text,
-        mentionedUserIds: s.mentionedUserId ? [s.mentionedUserId] : [],
+        mentionedUserIds: s.mentionedUserIds,
         carried: true,
       }));
     }
@@ -2296,6 +2326,7 @@ export function SubmitDsmForm({
           <SupportRows
             supports={supports}
             teamMembers={teamMembers}
+            currentUserId={currentUserId}
             onChange={setSupports}
             onScheduleMeeting={(index) => {
               const s = supports[index];
@@ -2308,7 +2339,7 @@ export function SubmitDsmForm({
                   event: s.scheduledEvent,
                 });
               } else {
-                const titleText = s.text.trim() ? `Support Needed: ${s.text.trim()}` : "Support Needed Meeting";
+                const titleText = s.text.trim() ? `Support Needed: ${s.text.trim()}` : UNTITLED_MEETING_TEXT;
                 setScheduleModal({ index, mode: "create", title: titleText, participantIds: s.mentionedUserIds });
               }
             }}
@@ -2365,18 +2396,17 @@ export function SubmitDsmForm({
           mode={scheduleModal.mode}
           event={scheduleModal.event}
           defaultTitle={scheduleModal.title}
-          defaultStart={scheduleModal.mode === "create" ? (() => {
-            const d = new Date();
-            d.setHours(17, 0, 0, 0);
-            return d;
-          })() : undefined}
+          defaultStart={scheduleModal.mode === "create" ? defaultMeetingStart() : undefined}
           defaultParticipantIds={scheduleModal.participantIds}
           internalUsers={teamMembers.map((m) => ({ id: m.id, name: m.name ?? null, email: m.email }))}
           currentUserId={currentUserId}
           onClose={() => setScheduleModal(null)}
           onSaved={(view) => {
             const idx = scheduleModal.index;
-            setSupports((prev) => prev.map((s, i) => (i === idx ? { ...s, scheduledEvent: view } : s)));
+            // A row needs text to be saved, so one left blank takes the meeting's title.
+            setSupports((prev) =>
+              prev.map((s, i) => (i === idx ? { ...s, text: s.text.trim() ? s.text : view.title, scheduledEvent: view } : s)),
+            );
           }}
         />
       )}

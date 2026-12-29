@@ -4,11 +4,14 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { getStr } from "@/lib/action-utils";
-import { getValidZohoAccessToken, deleteZohoEvent } from "@/lib/zoho-calendar";
+import { deleteSyncedZohoEvent } from "@/lib/zoho-calendar";
+import { canManageEvent } from "../event-edit";
 
 export type DeleteEventState = {
   message?: string;
 };
+
+const DELETE_FAILED = "Could not delete the event. Please try again.";
 
 export async function deleteCalendarEvent(
   _prevState: DeleteEventState,
@@ -17,15 +20,44 @@ export async function deleteCalendarEvent(
   const session = await auth();
   if (!session?.user?.id) return { message: "Unauthorized" };
 
+  const userId = session.user.id;
   const eventId = getStr(formData, "eventId");
   const supportNeedId = getStr(formData, "supportNeedId");
 
-  // 0. If this event was scheduled from a support-need row, unlink it first.
+  // 0. Only the organizer (or a manager, for a support-needed meeting) may delete it.
+  let zohoEventId: string | null = null;
+  let organizerId = userId;
+  if (eventId) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const existing = await (db as any).calendarEvent.findUnique({
+        where: { id: eventId },
+        select: { organizerId: true, zohoEventId: true, supportNeeds: { select: { id: true }, take: 1 } },
+      });
+      if (!existing) return { message: "This event no longer exists." };
+      const allowed = canManageEvent(
+        { organizerId: existing.organizerId, linkedToSupportNeed: existing.supportNeeds.length > 0 },
+        { id: userId, role: session.user.role },
+      );
+      if (!allowed) return { message: "Only the organizer can delete this event." };
+      // Kept for the Zoho delete below, once the DB row is gone.
+      zohoEventId = existing.zohoEventId;
+      organizerId = existing.organizerId;
+    } catch (err) {
+      console.error("[calendar:delete] Failed to load event:", err);
+      return { message: DELETE_FAILED };
+    }
+  }
+
+  // 1. If this event was scheduled from a support-need row, unlink it first (row owner or manager).
   if (supportNeedId) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (db as any).standupSupportNeed.update({
-        where: { id: supportNeedId },
+      await (db as any).standupSupportNeed.updateMany({
+        where: {
+          id: supportNeedId,
+          ...(session.user.role === "MANAGER" ? {} : { entry: { userId } }),
+        },
         data: { eventId: null },
       });
       revalidatePath("/support");
@@ -40,39 +72,22 @@ export async function deleteCalendarEvent(
 
   if (!eventId) return { message: "deleted" };
 
-  console.log(`[calendar:delete] Deleting event ID: ${eventId}...`);
-
-  // 1. Look up the Zoho-side ID before the DB row is gone, then delete DB event
-  let zohoEventId: string | null = null;
+  // 2. Delete the DB event
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const dbEvent = await (db as any).calendarEvent.findUnique({
-      where: { id: eventId },
-      select: { zohoEventId: true },
-    });
-    zohoEventId = dbEvent?.zohoEventId ?? null;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res = await (db as any).calendarEvent.deleteMany({
-      where: { id: eventId },
-    });
-    console.log(`[calendar:delete] DB delete count: ${res.count}`);
+    await (db as any).calendarEvent.deleteMany({ where: { id: eventId } });
   } catch (err) {
-    console.warn("[calendar:delete] DB event delete error:", err);
+    console.error("[calendar:delete] DB event delete error:", err);
+    return { message: DELETE_FAILED };
   }
 
-  // 2. Delete from Zoho if connected and this event was actually synced there
+  // 3. Delete from Zoho if connected and this event was actually synced there
   try {
-    const etagStr = getStr(formData, "etag");
-    const etagNum = etagStr ? Number(etagStr) : 1;
-    const token = await getValidZohoAccessToken(session.user.id);
-    if (token && token.calendarUid && zohoEventId) {
-      console.log(`[calendar:delete] Deleting event ${zohoEventId} from Zoho Calendar (UID: ${token.calendarUid})...`);
-      await deleteZohoEvent(token.accessToken, token.apiDomain, token.calendarUid, zohoEventId, isNaN(etagNum) ? 1 : etagNum);
-      console.log(`[calendar:delete] Successfully deleted event from Zoho Calendar`);
+    if (zohoEventId && !(await deleteSyncedZohoEvent(organizerId, zohoEventId))) {
+      console.warn(`[calendar:delete] Zoho copy ${zohoEventId} not found; nothing to delete there.`);
     }
   } catch (err) {
-    console.warn("[calendar:delete] Zoho delete error:", err);
+    console.error("[calendar:delete] Zoho delete failed:", err);
   }
 
   revalidatePath("/calendar");
