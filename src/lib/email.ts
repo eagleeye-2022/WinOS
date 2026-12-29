@@ -1,5 +1,18 @@
 import path from "node:path";
 import nodemailer from "nodemailer";
+import { toTitleCaseText } from "@/lib/title-case";
+
+/**
+ * Emails read in title case, like the app (whose <TitleCaseEnforcer /> can't reach them): fixed text below is
+ * written that way, text passed in goes through this. toTitleCaseText only knows ASCII words, so letters after a
+ * curly apostrophe or an accented letter keep their case ("don’t" → "Don’t", not "Don’T").
+ */
+function emailCase(text: string): string {
+  const cased = toTitleCaseText(text.replace(/’/g, "'"));
+  return cased.replace(/[\s\S]/g, (c, i: number) =>
+    text[i] === "’" || /[^\P{L}A-Za-z]/u.test(text[i - 1] ?? "") ? text[i] : c
+  );
+}
 
 // ── Zoho SMTP configuration ───────────────────────────────────────────────────
 // Production: set these env vars in your deployment environment.
@@ -61,12 +74,12 @@ export async function sendOtpEmail(to: string, otp: string): Promise<void> {
     return;
   }
 
-  const subject = "Your WinOS sign-in code";
+  const subject = "Your WinOS Sign-in Code";
   const text = [
-    `Your WinOS sign-in code is: ${otp}`,
+    `Your WinOS Sign-in Code Is: ${otp}`,
     "",
-    "This code expires in 10 minutes and is single-use.",
-    "If you did not request this, you can safely ignore this email.",
+    "This Code Expires in 10 Minutes and Is Single-Use.",
+    "If You Did Not Request This, You Can Safely Ignore This Email.",
   ].join("\n");
 
   const fromEmail = getFromEmail();
@@ -90,7 +103,11 @@ export type CalendarInviteEmailParams = {
  * Send a structured calendar invitation email to an assigned attendee.
  */
 export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams): Promise<void> {
-  const { to, organizerName, organizerEmail, title, description, start, end, meetingLink, location } = params;
+  const { to, organizerEmail, start, end, meetingLink } = params;
+  const title = emailCase(params.title);
+  const organizerName = emailCase(params.organizerName);
+  const description = params.description && emailCase(params.description);
+  const location = params.location && emailCase(params.location);
   const transport = buildTransport();
 
   const formattedStart = new Intl.DateTimeFormat("en-US", {
@@ -111,7 +128,7 @@ export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams)
 
   const subject = `Calendar Invite: ${title} from ${organizerName}`;
   const text = [
-    `You have been invited to a meeting on WinOS Calendar!`,
+    `You Have Been Invited to a Meeting on WinOS Calendar!`,
     ``,
     `Title: ${title}`,
     `Organizer: ${organizerName} (${organizerEmail})`,
@@ -120,7 +137,7 @@ export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams)
     meetingLink ? `Meeting Link: ${meetingLink}` : "",
     description ? `Description: ${description}` : "",
     ``,
-    `Log into WinOS Calendar to view details and respond (Accept / Decline).`,
+    `Log into WinOS Calendar to View Details and Respond (Accept / Decline).`,
   ].filter(Boolean).join("\n");
 
   const html = `
@@ -131,7 +148,7 @@ export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams)
       </div>
       <div style="padding: 24px; color: #18181b; font-size: 14px; line-height: 1.6;">
         <p style="margin-top: 0;">Hi,</p>
-        <p><strong>${organizerName}</strong> has invited you to a scheduled meeting on <strong>WinOS Calendar</strong>.</p>
+        <p><strong>${organizerName}</strong> Has Invited You to a Scheduled Meeting on <strong>WinOS Calendar</strong>.</p>
         <div style="background: #f4f4f5; border-left: 4px solid #10b981; padding: 16px; border-radius: 8px; margin: 20px 0;">
           <p style="margin: 0 0 8px 0; font-weight: bold; font-size: 16px; color: #09090b;">${title}</p>
           <p style="margin: 4px 0; color: #3f3f46;">📅 <strong>Date & Time:</strong> ${formattedStart} – ${formattedEnd} (Asia/Kolkata)</p>
@@ -139,7 +156,7 @@ export async function sendCalendarInviteEmail(params: CalendarInviteEmailParams)
           ${meetingLink ? `<p style="margin: 4px 0; color: #3f3f46;">🔗 <strong>Meeting Link:</strong> <a href="${meetingLink}" style="color: #2563eb;">${meetingLink}</a></p>` : ""}
           ${description ? `<p style="margin: 8px 0 0 0; color: #52525b; font-style: italic;">"${description}"</p>` : ""}
         </div>
-        <p>Log in to your WinOS Calendar workspace to accept or decline this meeting invitation.</p>
+        <p>Log in to Your WinOS Calendar Workspace to Accept or Decline This Meeting Invitation.</p>
       </div>
       <div style="background: #fafafa; border-top: 1px solid #e4e4e7; padding: 12px 24px; text-align: center; font-size: 12px; color: #71717a;">
         Sent via WinOS Collaborative Calendar
@@ -254,7 +271,7 @@ function statusFor(actorLabel: string): { label: string; fg: string; bg: string 
   if (actorLabel.startsWith("Approved")) return { label: "Approved", fg: "#047857", bg: "#ecfdf5" };
   if (actorLabel.startsWith("Rejected")) return { label: "Rejected", fg: "#be123c", bg: "#fff1f2" };
   if (actorLabel.startsWith("Cancelled")) return { label: "Cancelled", fg: "#475569", bg: "#f1f5f9" };
-  if (actorLabel.startsWith("Requested")) return { label: "Pending approval", fg: "#b45309", bg: "#fffbeb" };
+  if (actorLabel.startsWith("Requested")) return { label: "Pending Approval", fg: "#b45309", bg: "#fffbeb" };
   return { label: "Update", fg: THEME.primary, bg: "#eff6ff" };
 }
 
@@ -271,20 +288,25 @@ export function renderRequestUpdateEmail(
   params: RequestUpdateEmailParams,
   logoSrc: string
 ): { subject: string; text: string; html: string } {
-  const { recipientName, title, message, actorName, actorLabel = "By", url, actions = "view" } = params;
+  const { url, actions = "view" } = params;
+  const recipientName = emailCase(params.recipientName ?? "");
+  const actorName = emailCase(params.actorName ?? "");
+  const title = emailCase(params.title);
+  const message = emailCase(params.message);
+  const actorLabel = emailCase(params.actorLabel ?? "By");
   const subject = `WinOS: ${title}`;
   const review = actions === "review";
   const status = statusFor(actorLabel);
 
   const text = [
-    `Hi ${recipientName || "there"},`,
+    `Hi ${recipientName || "There"},`,
     ``,
     message,
     ...(actorName ? [`${actorLabel}: ${actorName}`] : []),
-    ...(url ? [``, `View request: ${url}`] : []),
+    ...(url ? [``, `View Request: ${url}`] : []),
   ].join("\n");
 
-  const buttons = url ? button(url, "View request", "primary") : "";
+  const buttons = url ? button(url, "View Request", "primary") : "";
 
   const html = `<!doctype html>
 <html>
@@ -305,7 +327,7 @@ export function renderRequestUpdateEmail(
         <tr><td style="background:${THEME.card};border:1px solid ${THEME.border};border-radius:12px;padding:28px;">
           <span style="display:inline-block;background:${status.bg};color:${status.fg};font-size:12px;font-weight:600;padding:4px 12px;border-radius:999px;">${escapeHtml(status.label)}</span>
           <h1 style="margin:14px 0 6px;font-size:20px;line-height:28px;font-weight:600;color:${THEME.text};">${escapeHtml(title)}</h1>
-          <p style="margin:0 0 18px;font-size:14px;line-height:22px;color:${THEME.muted};">Hi ${escapeHtml(recipientName || "there")},</p>
+          <p style="margin:0 0 18px;font-size:14px;line-height:22px;color:${THEME.muted};">Hi ${escapeHtml(recipientName || "There")},</p>
           <p style="margin:0 0 20px;font-size:15px;line-height:24px;color:${THEME.text};">${escapeHtml(message)}</p>
           ${
             actorName
@@ -320,12 +342,12 @@ export function renderRequestUpdateEmail(
           ${buttons ? `<div style="margin:24px 0 0;">${buttons}</div>` : ""}
           ${
             review && url
-              ? `<p style="margin:14px 0 0;font-size:12px;line-height:18px;color:${THEME.muted};">Open the request in WinOS to approve or reject it.</p>`
+              ? `<p style="margin:14px 0 0;font-size:12px;line-height:18px;color:${THEME.muted};">Open the Request in WinOS to Approve or Reject It.</p>`
               : ""
           }
         </td></tr>
         <tr><td align="center" style="padding:20px 0 0;font-size:12px;line-height:18px;color:${THEME.muted};">
-          Sent by WinOS Pulse · Eagle Eye Digital<br>You're receiving this because a request involves you.
+          Sent by WinOS Pulse · Eagle Eye Digital<br>You're Receiving This Because a Request Involves You.
         </td></tr>
       </table>
     </td></tr>
@@ -349,7 +371,10 @@ export type ClientInvitationEmailParams = {
  * Send a secure client invitation email containing an invitation link.
  */
 export async function sendClientInvitationEmail(params: ClientInvitationEmailParams): Promise<void> {
-  const { to, clientName, inviterName, projectNames, acceptUrl, expiresAt } = params;
+  const { to, acceptUrl, expiresAt } = params;
+  const clientName = emailCase(params.clientName ?? "");
+  const inviterName = emailCase(params.inviterName);
+  const projectNames = params.projectNames.map(emailCase);
   const transport = buildTransport();
 
   const formattedExpiry = new Intl.DateTimeFormat("en-US", {
@@ -358,18 +383,18 @@ export async function sendClientInvitationEmail(params: ClientInvitationEmailPar
     year: "numeric",
   }).format(expiresAt);
 
-  const subject = `You're invited to collaborate on WinOS Projects`;
+  const subject = `You're Invited to Collaborate on WinOS Projects`;
 
   const projectListText = projectNames.map((p) => `• ${p}`).join("\n");
   const text = [
-    `Hi ${clientName || "there"},`,
+    `Hi ${clientName || "There"},`,
     ``,
-    `${inviterName} has invited you to collaborate on the following project(s):`,
+    `${inviterName} Has Invited You to Collaborate on the Following Project(s):`,
     projectListText,
     ``,
-    `Accept your invitation here: ${acceptUrl}`,
+    `Accept Your Invitation Here: ${acceptUrl}`,
     ``,
-    `This invitation expires on ${formattedExpiry}.`,
+    `This Invitation Expires on ${formattedExpiry}.`,
   ].join("\n");
 
   const projectListHtml = projectNames
@@ -387,7 +412,7 @@ export async function sendClientInvitationEmail(params: ClientInvitationEmailPar
       </div>
       <div style="padding: 28px; color: #27272a; font-size: 14px; line-height: 1.6;">
         <p style="margin-top: 0; font-size: 15px;">Hello <strong>${clientName || "Client"}</strong>,</p>
-        <p><strong>${inviterName}</strong> has invited you to join the client portal and collaborate on the following project(s):</p>
+        <p><strong>${inviterName}</strong> Has Invited You to Join the Client Portal and Collaborate on the Following Project(s):</p>
         <div style="background: #f4f4f5; border-left: 4px solid #2563eb; padding: 16px 20px; border-radius: 8px; margin: 20px 0;">
           <ul style="margin: 0; padding-left: 18px;">
             ${projectListHtml}
@@ -397,7 +422,7 @@ export async function sendClientInvitationEmail(params: ClientInvitationEmailPar
           <a href="${acceptUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; font-weight: 600; font-size: 14px; padding: 12px 28px; border-radius: 8px; text-decoration: none; box-shadow: 0 2px 4px rgba(37,99,235,0.2);">Accept Invitation</a>
         </div>
         <p style="font-size: 12px; color: #71717a; margin-bottom: 0;">
-          This invitation is secure and expires on <strong>${formattedExpiry}</strong>. If you did not expect this email, you can safely ignore it.
+          This Invitation Is Secure and Expires on <strong>${formattedExpiry}</strong>. If You Did Not Expect This Email, You Can Safely Ignore It.
         </p>
       </div>
       <div style="background: #fafafa; border-top: 1px solid #f4f4f5; padding: 14px 28px; text-align: center; font-size: 12px; color: #a1a1aa;">
