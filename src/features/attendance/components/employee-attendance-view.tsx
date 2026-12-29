@@ -18,6 +18,7 @@ import { AttendanceMonthView } from "./attendance-month-view";
 import { MonthlySummaryCard } from "./monthly-summary-card";
 import { ActionRequiredSection } from "./action-required-section";
 import { AttendanceDetailsDrawer, type EditAttendanceTimes } from "./attendance-details-drawer";
+import { NormaliseSandwichDialog } from "./normalise-sandwich-dialog";
 import { getMyAttendanceData } from "../queries/attendance-queries";
 import { editAttendanceTimesAction, markAttendanceAbsentAction } from "../actions/attendance-actions";
 import { normaliseSandwichAction } from "../actions/sandwich-actions";
@@ -134,14 +135,8 @@ export function EmployeeAttendanceView({
     }
   };
 
-  // The week list's Normalise button: straight away, without a reason (the drawer has one, and the undo).
-  const [normalising, setNormalising] = useState(false);
-  const handleNormaliseFromList = async (record: AttendanceRecord) => {
-    setNormalising(true);
-    const err = await handleNormaliseSandwich(record, true, "");
-    setNormalising(false);
-    if (err) toast.error(err);
-  };
+  // The week list's Normalise button asks for an optional comment first (the drawer has its own box, and the undo).
+  const [normaliseTarget, setNormaliseTarget] = useState<AttendanceRecord | null>(null);
 
   const weekDates = weekKeysFor(selectedDate);
   const currentWeekRecords = weekDates.map((d) => recordsMap[d]).filter(Boolean);
@@ -320,8 +315,7 @@ export function EmployeeAttendanceView({
             records={currentWeekRecords}
             onSelectDay={handleOpenDrawer}
             onRegularize={handleRegularizeDay}
-            onNormaliseSandwich={handleNormaliseFromList}
-            normalising={normalising}
+            onNormaliseSandwich={setNormaliseTarget}
           />
 
           <MonthlySummaryCard summary={monthlySummary} selectedMonth={monthLabel} />
@@ -341,6 +335,12 @@ export function EmployeeAttendanceView({
           year={year}
         />
       )}
+
+      <NormaliseSandwichDialog
+        record={normaliseTarget}
+        onClose={() => setNormaliseTarget(null)}
+        onConfirm={(record, comment) => handleNormaliseSandwich(record, true, comment)}
+      />
 
       {/* Slide-over Drawer for Attendance Details */}
       <AttendanceDetailsDrawer
