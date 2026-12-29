@@ -15,8 +15,6 @@ interface AttendanceWeekViewProps {
   onRegularize?: (record: AttendanceRecord) => void;
   /** Managers viewing a team member only: "Normalise" on a charged sandwich day. */
   onNormaliseSandwich?: (record: AttendanceRecord) => void;
-  /** Disables Normalise while one is being saved. */
-  normalising?: boolean;
   /** "YYYY-MM-DD" in IST — today's row gets the check-in button. */
   todayKey?: string;
   /** Disables check-in/out while a punch is in flight. */
@@ -152,7 +150,6 @@ export function AttendanceWeekView({
   onCheckOut,
   onRegularize,
   onNormaliseSandwich,
-  normalising = false,
   todayKey,
   isPunching = false,
 }: AttendanceWeekViewProps) {
@@ -273,7 +270,6 @@ export function AttendanceWeekView({
                 {onNormaliseSandwich && record.sandwich && !record.sandwich.normalised && (
                   <button
                     type="button"
-                    disabled={normalising}
                     title="Don't deduct this weekend / holiday stretch"
                     onClick={() => onNormaliseSandwich(record)}
                     className={cn(btn, "border border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-500/10")}

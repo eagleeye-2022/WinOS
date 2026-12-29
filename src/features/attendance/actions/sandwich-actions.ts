@@ -89,7 +89,7 @@ export async function normaliseSandwichAction(payload: {
         userId: payload.userId,
         title: payload.normalise ? "Your sandwich days have been normalised" : "Your sandwich days are charged again",
         message: payload.normalise
-          ? `${name} normalised your sandwich days (${labels}). They are no longer deducted from your pay.${note ? ` Note: “${note}”` : ""}`
+          ? `${name} normalised your sandwich days (${labels}).${note ? ` Comment: “${note}”` : ""}`
           : `${name} removed the normalisation of your sandwich days (${labels}). They are deducted from your pay again.`,
       },
     ],
