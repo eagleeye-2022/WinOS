@@ -163,13 +163,14 @@ export default async function DashboardLayout({
       <ChecklistGateHost />
       {/* ── Floating glass top bar ───────────────────────────────────────────
           Floats over the content (absolute) so the page scrolls under it and the backdrop blur
-          shows it, frosted. Its space is kept by HEADER_OFFSET_PX (sidebar padding below, and
-          UnderHeaderOffset inside each page's scroller). */}
+          shows it, frosted. Its space is kept by the sidebar column's padding below and by
+          HEADER_OFFSET_PX (UnderHeaderOffset inside each page's scroller). */}
       <RouteDarkScope match="/dsm">
         <header
           className={[
-            "absolute inset-x-2 top-0 z-50 flex h-14 items-center rounded-b-2xl",
-            "border border-t-0 border-black/[0.07] bg-white/55 backdrop-blur-xl backdrop-saturate-150",
+            // Edge to edge, so the brand's divider lines up with the sidebar's right border (both w-56).
+            "absolute inset-x-0 top-0 z-50 flex h-14 items-center",
+            "border-b border-black/[0.07] bg-white/55 backdrop-blur-xl backdrop-saturate-150",
             "shadow-[0_8px_30px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.7)]",
             "dark:border-white/10 dark:bg-neutral-900/55 dark:shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.06)]",
           ].join(" ")}
@@ -178,7 +179,7 @@ export default async function DashboardLayout({
           <MobileNavToggle className="ml-2" />
 
           {/* Brand — same visual width as the sidebar (hidden on phones to make room) */}
-          <div className="hidden h-full w-56 shrink-0 items-center border-r border-black/[0.07] px-4 md:flex dark:border-white/10">
+          <div className="hidden h-full w-56 shrink-0 items-center border-r px-4 md:flex">
             <WinOSBrand />
           </div>
 
@@ -246,8 +247,9 @@ export default async function DashboardLayout({
 
       {/* ── Sidebar + content row ───────────────────────────────────────────── */}
       <div className="flex flex-1 justify-start w-full min-h-0">
-        {/* md+: the sidebar column starts below the floating top bar (pt = HEADER_OFFSET_PX). */}
-        <div className="shrink-0 md:h-full md:pt-[64px]">
+        {/* md+: the sidebar column starts right under the top bar (h-14), so its right border and the
+            brand's divider read as one continuous line. */}
+        <div className="shrink-0 md:h-full md:pt-14">
           <RouteDarkScope match="/dsm">
             <MobileNavDrawer>
               <AppSidebar
