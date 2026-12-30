@@ -35,7 +35,7 @@ export default async function LoginPage({
       </div>
 
       <p className="mb-1 text-sm font-medium text-foreground pb-2.5">
-        Sign In with Your Eagleeye Digital Account
+        Sign In with Your Eagleeye Digital Account.
       </p>
 
       <LoginForm error={error} captcha={captcha} />
