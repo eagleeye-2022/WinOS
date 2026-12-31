@@ -24,8 +24,8 @@ function emailCase(text: string): string {
 
 function buildTransport() {
   const host = process.env.SMTP_HOST || "smtp.zoho.in";
-  const user = process.env.SMTP_USER || process.env.MAIL_USER || "ishita.vishwakarma@eagleeyedigital.io";
-  const pass = process.env.SMTP_PASS || process.env.MAIL_PASS || "TsTHEvxZEG3C";
+  const user = process.env.SMTP_USER || process.env.MAIL_USER;
+  const pass = process.env.SMTP_PASS || process.env.MAIL_PASS;
   const port = Number(process.env.SMTP_PORT ?? 587);
   const secure = process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === "true" : port === 465;
 
@@ -35,10 +35,9 @@ function buildTransport() {
     host,
     port,
     secure,
+    // On port 587 never send the login or an OTP over a connection that didn't upgrade to TLS.
+    requireTLS: !secure,
     auth: { user, pass },
-    tls: {
-      rejectUnauthorized: false,
-    },
   });
 }
 

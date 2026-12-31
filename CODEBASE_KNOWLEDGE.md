@@ -791,18 +791,12 @@ carrying `error.message` when available.
   also throws in production without SMTP, and `sendCalendarInviteEmail`
   merely logs and returns (silent no-op in prod without SMTP — inconsistent
   with the other two, **CONFIRMED** by reading all three functions).
-  **Security flag (see §19)**: `buildTransport()` hardcodes real-looking
-  fallback SMTP credentials directly in source
-  (`src/lib/email.ts:13-14`: `user = process.env.SMTP_USER ||
-  process.env.MAIL_USER || "ishita.vishwakarma@eagleeyedigital.io"`, `pass =
-  process.env.SMTP_PASS || process.env.MAIL_PASS || "TsTHEvxZEG3C"`) — i.e.
-  if none of the four env vars are set, the app silently authenticates to
-  Zoho SMTP as this specific mailbox using a password committed to the repo.
-  The same fallback account name also appears hardcoded in two frontend
-  components (`invite-client-modal.tsx`, `users-table-view.tsx`) as a display
-  fallback string. This looks like a live/working credential left in source
-  rather than a placeholder — worth confirming with the team and rotating if
-  so.
+  `buildTransport()` has no built-in credentials: without `SMTP_USER`/`SMTP_PASS`
+  (or `MAIL_USER`/`MAIL_PASS`) it returns `null`. It requires TLS and checks the
+  server's certificate. A fallback mailbox password used to be hardcoded here
+  and is still in git history (see §19). The old fallback account name also
+  appears hardcoded in two frontend components (`invite-client-modal.tsx`,
+  `users-table-view.tsx`) as a display fallback string.
 - **Figma API**: `.env` contains a `FIGMA_API_KEY` — no source-code usage of
   it was found in this exploration; likely tooling/design-sync related
   rather than a runtime app dependency (**UNCLEAR** actual usage — possibly
@@ -1200,16 +1194,9 @@ currently unreachable from the UI's normal navigation.
    differ from an LLM's training data; this is a standing instruction to
    consult `node_modules/next/dist/docs/` before writing new code against
    the framework.
-9. **(New 09-04, CONFIRMED) Hardcoded SMTP credentials in `src/lib/email.ts`**:
-   `buildTransport()` falls back to a literal email address
-   (`ishita.vishwakarma@eagleeyedigital.io`) and password
-   (`TsTHEvxZEG3C`) when `SMTP_USER`/`SMTP_PASS` (or `MAIL_USER`/`MAIL_PASS`)
-   aren't set, rather than returning `null`/failing closed. This means the
-   app can silently send real email through a specific personal-looking
-   mailbox using a credential committed to source — worth flagging to the
-   team for rotation regardless of whether it's still valid, and worth
-   changing the fallback to `null` so a missing env var fails loudly instead
-   of using a hardcoded account.
+9. **SMTP password in git history**: `src/lib/email.ts` used to fall back to a
+   hardcoded mailbox password. It was removed from the code on 2026-12-31, but
+   it is still in git history, so that password must be changed in Zoho.
 10. **(New 09-04, CONFIRMED) Client-invitation actions have no role/manager
     gate**: `createClientInvitationAction`, `resendClientInvitationAction`,
     `revokeClientInvitationAction`, `deactivateClientUserAction`,
