@@ -1656,7 +1656,7 @@ export function TasksBoardView({
                     }}
                     className="mt-1 flex w-full items-center gap-1.5 rounded-md border-t px-2 py-1.5 pt-2 text-left text-xs font-semibold text-primary hover:bg-accent cursor-pointer"
                   >
-                    <ArrowRightLeft size={12} /> Move to Another Project…
+                    <ArrowRightLeft size={12} /> Move to Project / WhyFi…
                   </button>
                 )}
               </PopoverContent>
@@ -2742,6 +2742,7 @@ export function TasksBoardView({
           taskCode={moveToProjectTask.code}
           taskTitle={moveToProjectTask.title}
           currentProjectId={realProjectId}
+          allowWhyfi
           onMoved={async () => {
             const movedId = moveToProjectTask.id;
             setMoveToProjectTask(null);

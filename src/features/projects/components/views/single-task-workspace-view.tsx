@@ -670,7 +670,7 @@ export function SingleTaskWorkspaceView({
   >("SUBTASKS");
 
   // `?tab=checklist` (links from the project's Checklist overview) scrolls to the SOPs/Checklist section.
-  const openChecklistFromUrl = !isLearningList && searchParams.get("tab") === "checklist";
+  const openChecklistFromUrl = searchParams.get("tab") === "checklist";
   useEffect(() => {
     if (openChecklistFromUrl) openChecklistSection();
   }, [openChecklistFromUrl, openChecklistSection]);
@@ -1931,7 +1931,7 @@ export function SingleTaskWorkspaceView({
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer dark:text-zinc-200"
                     >
                       <ArrowRightLeft size={14} className="shrink-0 text-primary" />
-                      <span className="whitespace-nowrap">Move to Another Project</span>
+                      <span className="whitespace-nowrap">Move to Project / WhyFi</span>
                     </button>
                   )}
                   {canDeleteTask && (
@@ -2132,29 +2132,28 @@ export function SingleTaskWorkspaceView({
             )}
           </div>
 
-          {/* SOPs/Checklist Collapsible Section — open by default. Srijan tasks only, not WhyFi School cards. */}
-          {!isLearningList && (
-            <div
-              ref={checklistSectionRef}
-              className="scroll-mt-4 border border-border rounded-xl bg-card overflow-hidden dark:border-zinc-800 dark:bg-[#121215]"
+          {/* SOPs/Checklist Collapsible Section — open by default. On WhyFi School cards an SOP is
+              optional: it never blocks closing the card (isChecklistExemptTask). */}
+          <div
+            ref={checklistSectionRef}
+            className="scroll-mt-4 border border-border rounded-xl bg-card overflow-hidden dark:border-zinc-800 dark:bg-[#121215]"
+          >
+            <button
+              type="button"
+              onClick={() => setChecklistOpen(!checklistOpen)}
+              className="flex w-full items-center justify-between p-3.5 hover:bg-accent/40 text-xs font-bold text-foreground transition-colors dark:hover:bg-zinc-800/40 dark:text-zinc-200"
             >
-              <button
-                type="button"
-                onClick={() => setChecklistOpen(!checklistOpen)}
-                className="flex w-full items-center justify-between p-3.5 hover:bg-accent/40 text-xs font-bold text-foreground transition-colors dark:hover:bg-zinc-800/40 dark:text-zinc-200"
-              >
-                <span className="flex items-center gap-2">
-                  {checklistOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  SOPs/Checklist
-                </span>
-              </button>
-              {checklistOpen && (
-                <div className="border-t border-border/60 dark:border-zinc-800/60">
-                  <TaskChecklistTab taskId={activeTask.id} locked={isTaskLocked} />
-                </div>
-              )}
-            </div>
-          )}
+              <span className="flex items-center gap-2">
+                {checklistOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                SOPs/Checklist
+              </span>
+            </button>
+            {checklistOpen && (
+              <div className="border-t border-border/60 dark:border-zinc-800/60">
+                <TaskChecklistTab taskId={activeTask.id} locked={isTaskLocked} optional={isLearningList} />
+              </div>
+            )}
+          </div>
 
           {/* Task Information Collapsible Section */}
           <div className="border border-border rounded-xl bg-card dark:border-zinc-800 dark:bg-[#121215]">
@@ -3058,10 +3057,11 @@ export function SingleTaskWorkspaceView({
         taskCode={activeTask.code}
         taskTitle={activeTask.title}
         currentProjectId={projectId}
-        onMoved={({ projectId: movedTo, code }) => {
+        allowWhyfi
+        onMoved={({ href }) => {
           setMoveToProjectOpen(false);
-          // The task now lives in the other project — open it there.
-          router.push(`/projects/${movedTo}/tasks/${code}`);
+          // The task now lives in the other project (or WhyFi School list) — open it there.
+          router.push(href);
         }}
       />
       <AddSubtaskDrawer

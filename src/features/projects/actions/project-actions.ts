@@ -3445,10 +3445,22 @@ export async function addTemplateTaskToProjectAction(
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${target.code || target.id}`);
-  return { success: true, projectId: target.code || target.id, code: created.code };
+  return {
+    success: true,
+    projectId: target.code || target.id,
+    code: created.code,
+    href: `/projects/${target.code || target.id}/tasks/${encodeURIComponent(created.code)}`,
+  };
 }
 
-export type MoveTaskTarget ={ id: string; code: string | null; name: string; lists: { code: string; name: string }[] };
+export type MoveTaskTarget = {
+  id: string;
+  code: string | null;
+  name: string;
+  /** A WhyFi School task list (only returned with `includeWhyfi`, to managers). */
+  isWhyfi: boolean;
+  lists: { code: string; name: string }[];
+};
 
 /**
  * Whether a non-manager may move this task: only their own task (owner or co-owner) sitting in the
@@ -3470,8 +3482,12 @@ async function canMoveOwnUnassignedTask(userId: string, taskId: string): Promise
  * Projects (and their task lists) a task can be moved to (see moveTaskToProjectAction). Managers:
  * every active project. A member moving their own Unassigned Work task (`taskId`): the projects
  * they belong to — the same ones their DSM project picker shows.
+ * `includeWhyfi`: also the WhyFi School task lists (managers only, hidden lists left out).
  */
-export async function getMoveTaskTargetsAction(taskId?: string): Promise<MoveTaskTarget[]> {
+export async function getMoveTaskTargetsAction(
+  taskId?: string,
+  options?: { includeWhyfi?: boolean }
+): Promise<MoveTaskTarget[]> {
   const session = await requireAuth();
   const userId = session.user.id;
   // Srijan "Move a task to another project": All → any task, anywhere; Own → their own Unassigned
@@ -3492,15 +3508,17 @@ export async function getMoveTaskTargetsAction(taskId?: string): Promise<MoveTas
           ],
         },
       ];
+  const withWhyfi = Boolean(options?.includeWhyfi) && privileged && (await isPrivilegedViewer(userId));
   const projects = await db.project.findMany({
     where: {
       status: "ACTIVE",
-      AND: [{ OR: [{ projectCategory: null }, { projectCategory: { not: LEARNING_PROJECT_CATEGORY } }] }, ...memberScope],
+      AND: [...(withWhyfi ? [] : [NOT_LEARNING_PROJECT]), ...memberScope],
     },
     select: {
       id: true,
       code: true,
       name: true,
+      projectCategory: true,
       phases: { select: { code: true, name: true }, orderBy: { order: "asc" } },
       taskLists: { where: { status: DELETED_TASK_LIST_STATUS }, select: { phaseCode: true } },
     },
@@ -3512,12 +3530,16 @@ export async function getMoveTaskTargetsAction(taskId?: string): Promise<MoveTas
       id: p.id,
       code: p.code,
       name: p.name,
+      isWhyfi: p.projectCategory === LEARNING_PROJECT_CATEGORY,
       lists: p.phases.filter((ph) => !deleted.has(ph.code)).map((ph) => ({ code: ph.code, name: ph.name })),
     };
   });
 }
 
-export type MoveTaskResult = { success: true; projectId: string; code: string } | { success: false; error: string };
+export type MoveTaskResult =
+  /** `href`: the task's page in its new home (Srijan, or WhyFi School under Pulse). */
+  | { success: true; projectId: string; code: string; href: string }
+  | { success: false; error: string };
 
 /**
  * Moves a task — with all its subtasks, at any depth — into a task list of another project.
@@ -3526,6 +3548,9 @@ export type MoveTaskResult = { success: true; projectId: string; code: string } 
  * TTG-T14.1, TTG-T14.1.1…); its time logs and any running timer move with it, so both projects'
  * effort totals stay right; DSM rows linked to it stay linked and show the new project.
  * A subtask that's moved becomes a top-level task there. One transaction: all or nothing.
+ *
+ * Into a WhyFi School task list (managers only): every task gets a "WIFI<n>" code, and the list is
+ * shared with the task's owners so they can still see it and run its timer.
  */
 export async function moveTaskToProjectAction(
   taskId: string,
@@ -3548,17 +3573,22 @@ export async function moveTaskToProjectAction(
 
   const task = await db.projectTask.findFirst({
     where: { OR: [{ id: taskId }, { code: taskId }] },
-    select: { id: true, code: true, title: true, projectId: true, project: { select: { name: true } } },
+    select: { id: true, code: true, title: true, projectId: true, project: { select: { name: true, projectCategory: true } } },
   });
   if (!task) return { success: false, error: "Task not found." };
 
   const target = await db.project.findFirst({
     where: { OR: [{ id: targetProjectId }, { code: targetProjectId }] },
-    select: { id: true, code: true, name: true, projectCategory: true },
+    select: { id: true, code: true, name: true, status: true, projectCategory: true },
   });
   if (!target) return { success: false, error: "Project not found." };
-  if (target.projectCategory === LEARNING_PROJECT_CATEGORY) {
-    return { success: false, error: "Tasks can't be moved into a WhyFi School list." };
+  const toWhyfi = target.projectCategory === LEARNING_PROJECT_CATEGORY;
+  if (toWhyfi) {
+    if (!privileged || !(await isPrivilegedViewer(session.user.id))) {
+      return { success: false, error: "Only a manager can move a task into a WhyFi School list." };
+    }
+    // Hidden or deleted since the picker was opened.
+    if (target.status !== "ACTIVE") return { success: false, error: "That WhyFi School list isn't available any more." };
   }
   if (target.id === task.projectId) {
     return { success: false, error: "The task is already in this project — use Move to Phase to change its list." };
@@ -3590,16 +3620,51 @@ export async function moveTaskToProjectAction(
     frontier = fresh.flatMap((c) => [c.id, c.code]);
   }
 
-  const existingCodes = (
-    await db.projectTask.findMany({ where: { projectId: target.id }, select: { code: true } })
-  ).map((t) => t.code);
-  const newCode = nextTaskCode(target.code || target.id, existingCodes, existingCodes.length);
-  // A subtask keeps its position under the task: OLD-T5.2.1 → NEW-T14.2.1.
-  let fallback = 0;
-  const codeFor = (oldCode: string) =>
-    oldCode.startsWith(`${task.code}.`) ? `${newCode}${oldCode.slice(task.code.length)}` : `${newCode}.${++fallback}`;
+  let newCode: string;
+  let codeFor: (oldCode: string) => string;
+  if (toWhyfi) {
+    // WhyFi School: one running "WIFI<n>" number across all lists, subtasks included. A card moving
+    // between two WhyFi lists keeps its code, so DSM learning lines ("[WIFI12] …") stay linked.
+    const fromWhyfi = task.project?.projectCategory === LEARNING_PROJECT_CATEGORY;
+    const whyfiCodes = (
+      await db.projectTask.findMany({
+        where: { code: { startsWith: WHYFI_TASK_CODE_PREFIX, mode: "insensitive" } },
+        select: { code: true },
+      })
+    ).map((t) => t.code);
+    codeFor = (oldCode) => {
+      if (fromWhyfi) return oldCode;
+      const code = nextWhyfiTaskCode(whyfiCodes);
+      whyfiCodes.push(code);
+      return code;
+    };
+    newCode = codeFor(task.code);
+  } else {
+    const existingCodes = (
+      await db.projectTask.findMany({ where: { projectId: target.id }, select: { code: true } })
+    ).map((t) => t.code);
+    newCode = nextTaskCode(target.code || target.id, existingCodes, existingCodes.length);
+    // A subtask keeps its position under the task: OLD-T5.2.1 → NEW-T14.2.1.
+    let fallback = 0;
+    codeFor = (oldCode) =>
+      oldCode.startsWith(`${task.code}.`) ? `${newCode}${oldCode.slice(task.code.length)}` : `${newCode}.${++fallback}`;
+  }
 
   const allIds = [task.id, ...descendants.map((d) => d.id)];
+  // Members only see WhyFi lists shared with them: share this one with everyone who owns a moved task.
+  let learnerIds: string[] = [];
+  if (toWhyfi) {
+    const owned = await db.projectTask.findMany({
+      where: { id: { in: allIds } },
+      select: { ownerId: true, owners: { select: { userId: true } } },
+    });
+    const ownerIds = owned.flatMap((t) => [t.ownerId, ...t.owners.map((o) => o.userId)]).filter((id): id is string => !!id);
+    const owners = await db.user.findMany({
+      where: { id: { in: [...new Set(ownerIds)] }, isActive: true },
+      select: { id: true, profileRole: true },
+    });
+    learnerIds = owners.filter((u) => u.profileRole !== "CLIENT").map((u) => u.id);
+  }
   const placement = {
     projectId: target.id,
     phaseId: phase.id,
@@ -3618,9 +3683,18 @@ export async function moveTaskToProjectAction(
     db.projectTimeLog.updateMany({ where: { taskId: { in: allIds } }, data: { projectId: target.id, phaseId: phase.id } }),
     db.activeTimer.updateMany({ where: { taskId: { in: allIds } }, data: { projectId: target.id, phaseId: phase.id } }),
     db.standupTask.updateMany({ where: { projectTaskId: { in: allIds } }, data: { projectId: target.id } }),
+    ...(toWhyfi
+      ? [
+          db.projectMember.createMany({
+            data: learnerIds.map((userId) => ({ projectId: target.id, userId, projectRole: "Learner" })),
+            skipDuplicates: true,
+          }),
+        ]
+      : []),
   ]);
 
   const fromName = task.project?.name || "another project";
+  const toName = toWhyfi ? `WhyFi School → ${target.name}` : `${target.name} → ${phase.name}`;
   const actorName = session.user.name || "User";
   await db.projectTaskActivity
     .create({
@@ -3629,7 +3703,7 @@ export async function moveTaskToProjectAction(
         userId: session.user.id,
         userName: actorName,
         userInitials: actorName.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase(),
-        actionText: `moved this task from ${fromName} (${task.code}) to ${target.name} → ${phase.name} (${newCode})`,
+        actionText: `moved this task from ${fromName} (${task.code}) to ${toName} (${newCode})`,
       },
     })
     .catch((err) => console.error("[moveTaskToProjectAction] activity log failed:", err));
@@ -3656,7 +3730,11 @@ export async function moveTaskToProjectAction(
   revalidatePath("/projects/effort-log-report");
   // DSM rows linked to it now show the new project (e.g. moved out of Unassigned Work).
   revalidatePath("/dsm", "layout");
-  return { success: true, projectId: target.id, code: newCode };
+  if (toWhyfi || task.project?.projectCategory === LEARNING_PROJECT_CATEGORY) revalidatePath("/pulse/whyfi-learning", "layout");
+  const href = toWhyfi
+    ? `/pulse/whyfi-learning/${target.id}/tasks/${encodeURIComponent(newCode)}`
+    : `/projects/${target.id}/tasks/${encodeURIComponent(newCode)}`;
+  return { success: true, projectId: target.id, code: newCode, href };
 }
 
 export async function deleteTaskAction(taskId: string): Promise<boolean> {

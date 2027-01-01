@@ -339,7 +339,7 @@ export function TaskSidebarTree({
           onClick={() => setMoveToProjectTask(item)}
           className="mt-1 flex w-full items-center gap-1.5 rounded-md border-t px-2 py-1.5 pt-2 text-left text-xs font-semibold text-primary hover:bg-accent cursor-pointer"
         >
-          <ArrowRightLeft size={12} /> Move to Another Project…
+          <ArrowRightLeft size={12} /> Move to Project / WhyFi…
         </button>
       )}
     </>
@@ -656,10 +656,11 @@ export function TaskSidebarTree({
           taskCode={moveToProjectTask.code}
           taskTitle={moveToProjectTask.title}
           currentProjectId={projectId}
-          onMoved={({ projectId: movedTo, code }) => {
+          allowWhyfi
+          onMoved={({ href }) => {
             setMoveToProjectTask(null);
-            // The task now lives in the other project — open it there.
-            router.push(`/projects/${movedTo}/tasks/${code}`);
+            // The task now lives in the other project (or WhyFi School list) — open it there.
+            router.push(href);
           }}
         />
       )}

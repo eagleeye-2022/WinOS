@@ -57,9 +57,11 @@ interface TaskChecklistTabProps {
   taskId: string;
   /** The task is done: the checklist is view-only (reopen the task to change it). */
   locked?: boolean;
+  /** The task can close without its checklist (WhyFi School cards). Only changes the hint text. */
+  optional?: boolean;
 }
 
-export function TaskChecklistTab({ taskId, locked = false }: TaskChecklistTabProps) {
+export function TaskChecklistTab({ taskId, locked = false, optional = false }: TaskChecklistTabProps) {
   const { confirm, ConfirmDialog } = useConfirm();
   const [checklists, setChecklists] = useState<TaskChecklistView[]>([]);
   const [canManageRaw, setCanManage] = useState(false);
@@ -335,7 +337,11 @@ export function TaskChecklistTab({ taskId, locked = false }: TaskChecklistTabPro
             {locked
               ? "This task is done — reopen it to add a checklist."
               : canCheck
-              ? "Select an SOP checklist above (pick a department to narrow the list). The task can't be closed until its checklist is complete."
+              ? `Select an SOP checklist above (pick a department to narrow the list). ${
+                  optional
+                    ? "It's optional here — the task can be closed without it."
+                    : "The task can't be closed until its checklist is complete."
+                }`
               : "Only this task's owners, project users and managers can add a checklist."}
           </p>
         </div>
