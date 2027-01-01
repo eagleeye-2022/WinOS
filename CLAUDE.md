@@ -138,6 +138,12 @@ shown as a pop-up asking for a subtask. Still timed directly: EED Core's daily t
 started with no task picked) and WhyFi School cards. `TimerWidget` asks `getTimerTaskRefusalAction` before stopping another
 running timer. A timer already running on a main task can still be stopped, and time can still be added by hand. Ledger's copy has no such rule.
 
+**Srijan → WhyFi School move**: managers (role manager + Srijan `tasks.move` at All) can move a Srijan task into a WhyFi School
+list from the same dialog as "move to project" (`MoveTaskToProjectDialog` with `allowWhyfi`; `moveTaskToProjectAction`). Codes become
+`WIFI<n>`, subtasks / time logs / SOP checklists go along, and the list is shared with the task's owners. The DSM "Move to project"
+buttons and the template menu don't offer WhyFi lists. WhyFi task pages show the SOPs/Checklist section too, but an SOP there is
+optional (never blocks closing).
+
 **Setu (BNI networking)**: `src/features/setu/` ↔ `/setu/*` (`/setu` and `/sales` → `/setu/my-day`). Concept from the
 original Setu artefact, visuals from the Setu Figma. Five feature tabs under one header (`components/bni/setu-shell.tsx`:
 title, chapter chip, live stats) and in the sidebar (`nav.ts`), plus a read-only **Insights** tab (`/setu/insights`, `components/bni/insights-view.tsx`, pure maths in
