@@ -117,8 +117,11 @@ describe("access", () => {
 });
 
 describe("deals", () => {
+  // Codes restart at 0001 each year, so the "last code" in these tests must be from this year.
+  const year = new Date().getFullYear();
+
   it("creates a lead with the next LD code, owned by the signed-in user", async () => {
-    d.crmDeal.findFirst.mockResolvedValue({ leadCode: "LD-2026-0041", dealCode: null });
+    d.crmDeal.findFirst.mockResolvedValue({ leadCode: `LD-${year}-0041`, dealCode: null });
     d.crmDeal.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => dealRow({ ...data }));
     const res = await createDealAction(input);
     expect(res.ok).toBe(true);
@@ -140,7 +143,7 @@ describe("deals", () => {
 
   it("assigns a DEAL code the first time a lead reaches Proposal", async () => {
     d.crmDeal.findUnique.mockResolvedValue({ stage: "DISCUSSION", dealCode: null });
-    d.crmDeal.findFirst.mockResolvedValue({ leadCode: "x", dealCode: "DEAL-2026-0007" });
+    d.crmDeal.findFirst.mockResolvedValue({ leadCode: "x", dealCode: `DEAL-${year}-0007` });
     d.crmDeal.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => dealRow({ ...data }));
     const res = await moveDealAction("d1", "PROPOSAL");
     expect(res.ok).toBe(true);
